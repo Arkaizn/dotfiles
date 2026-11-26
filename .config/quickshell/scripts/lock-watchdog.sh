@@ -50,7 +50,7 @@ no_lock_needed() {
     [ -n "${XDG_RUNTIME_DIR:-}" ] && { read -r want sock < "$XDG_RUNTIME_DIR/quickshell-login-lock"; } 2>/dev/null
     [ "$want" = none ] && [ -n "${NIRI_SOCKET:-}" ] && [ "$sock" = "$NIRI_SOCKET" ]
 }
-# a qs process of ours, or start-shell.sh (which execs qs) still waiting for niri's GPU
+# a qs process of ours, or start-shell.sh (which runs qs as its child) still waiting for niri's GPU
 starting() {
     pgrep -u "$(id -u)" -x qs >/dev/null && return 0
     local pid=""
