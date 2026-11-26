@@ -80,8 +80,8 @@ ColumnLayout {
                         implicitHeight: 24
                         radius: Tokens.radius.xl
                         color: lock ? Colors.fade(0.14) : Colors.fade(0.05)
-                        border.width: 1
-                        border.color: lock ? Colors.color6 : Colors.fade(0.12)
+                        border.width: Tokens.border.thin
+                        border.color: lock ? Colors.accent : Colors.fade(0.12)
                         Text {
                             id: chip
                             anchors.centerIn: parent

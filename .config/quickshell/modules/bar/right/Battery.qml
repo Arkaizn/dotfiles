@@ -21,7 +21,7 @@ BarButton {
         if (isCharging)       return Colors.success
         if (batteryLevel <= 10) return Colors.danger
         if (batteryLevel <= 20) return Colors.orange
-        return root.hovered ? Colors.color6 : Colors.foreground
+        return root.hovered ? Colors.accent : Colors.foreground
     }
 
     readonly property string batteryIcon: {
@@ -34,7 +34,13 @@ BarButton {
         return Icons.get("batFull") + " "
     }
 
+    // a theme's HP bar (SAO: extras.hpBar, HpBar.qml) replaces the icon and number
+    readonly property bool hpOn: (Looks.parts.extras ?? {}).hpBar === true
+    minContentWidth: hpOn && hasBattery ? 156 : 0
     textColor: root.batteryColor
-    text: hasBattery ? batteryIcon + batteryLevel + "%" : ""
+    text: hasBattery && !hpOn ? batteryIcon + batteryLevel + "%" : ""
     onClicked: Panels.toggle("controlCenter", (QsWindow.window as QsWindow)?.screen)
+
+    // the theme's battery look (ThemeParts.js: extras hpBar, SAO)
+    PartSlots { anchors.fill: parent; part: "extras"; fields: ["hpBar"]; host: root }
 }

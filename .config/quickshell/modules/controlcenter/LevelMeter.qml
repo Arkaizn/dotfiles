@@ -15,7 +15,7 @@ Item {
     property var node: null
     property bool muted: false
     property real volume: 1          // the node's volume (0 … 1.5), scales the level
-    property color color: Colors.color6
+    property color color: Colors.accent
 
     readonly property bool live: node !== null && !muted && visible && (Window.window?.visible ?? false)
 

@@ -31,7 +31,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: Tokens.space.s16
-        Text { text: "󰇚 " + root.rate(SysStats.rxRate); color: Colors.color6; font.pixelSize: 15; font.bold: true; font.family: Properties.fontFamily }
+        Text { text: "󰇚 " + root.rate(SysStats.rxRate); color: Colors.accent; font.pixelSize: 15; font.bold: true; font.family: Properties.fontFamily }
         Text { text: "󰕒 " + root.rate(SysStats.txRate); color: Colors.color4; font.pixelSize: 15; font.bold: true; font.family: Properties.fontFamily }
     }
     Item {
@@ -40,7 +40,7 @@ ColumnLayout {
         implicitHeight: 54
         // one scale for both lines
         readonly property real peak: Math.max(1024, ...root.down, ...root.upl)
-        Spark { anchors.fill: parent; values: root.down; max: parent.peak; color: Colors.color6 }
+        Spark { anchors.fill: parent; values: root.down; max: parent.peak; color: Colors.accent }
         Spark { anchors.fill: parent; values: root.upl; max: parent.peak; color: Colors.color4 }
     }
 }

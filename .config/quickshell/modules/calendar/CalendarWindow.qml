@@ -727,7 +727,7 @@ Scope {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "󰋺"
-                                color: Colors.color6
+                                color: Colors.accent
                                 font.pixelSize: 40
                                 font.family: Properties.fontFamily
                             }
@@ -767,7 +767,7 @@ Scope {
                         height: 40
                         radius: 20
                         color: Colors.surfacePopover
-                        border.width: 1
+                        border.width: Tokens.border.thin
                         border.color: Colors.red
                         Text {
                             id: errText

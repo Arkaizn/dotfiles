@@ -28,7 +28,7 @@ ClippingRectangle {
         visible: img.status !== Image.Ready
         text: (root.opts.path ?? "") === "" ? "󰋩  Choose a picture" : "󰋩  Can't load the picture"
         color: Colors.fade(0.5)
-        font.pixelSize: 13
+        font.pixelSize: Tokens.font.body
         font.family: Properties.fontFamily
     }
 }

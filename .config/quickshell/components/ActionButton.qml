@@ -23,6 +23,11 @@ Pressable {
     property string variant: primary ? "primary" : "default"
     property bool primary: false
     property color textColor: variant === "danger" ? Colors.danger : Colors.ink
+    // on a theme's paper (AoT dialogs): a 1.5 px outline in this ink, the primary one filled with it and
+    // written in `inkOn`; transparent = the normal button
+    property color ink: "transparent"
+    property color inkOn: Colors.background
+    readonly property bool inked: ink.a > 0
 
     readonly property bool _primary: variant === "primary"
     readonly property bool _ghost: variant === "ghost"
@@ -41,10 +46,25 @@ Pressable {
          : hovered ? 1 + Math.min((Properties.onEnteredButtonScale - 1) * 0.4, 8 / Math.max(1, width)) : 1
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
-    ButtonBackground {
-        visible: !root._ghost || root.hovered || root.activeFocus
-        hovered: root.interactive && (root._primary || root.hovered || root.activeFocus)
+    Rectangle {
+        visible: root.inked
+        anchors.fill: parent
+        radius: 2
+        color: root._primary ? (root.hovered ? Qt.darker(root.ink, 1.2) : root.ink) : root.hovered ? Colors.alpha(root.ink, 0.1) : "transparent"
+        border { width: 1.5; color: root.ink }
+        opacity: root.interactive ? 1 : 0.5
+        Behavior on color { ColorAnimation { duration: Anim.fast } }
     }
+    ButtonBackground {
+        id: actionBg
+        visible: !root.inked && (!root._ghost || root.hovered || root.activeFocus)
+        hovered: root.interactive && (edged ? root.hovered : (root._primary || root.hovered || root.activeFocus))
+        variant: root.variant === "danger" || root._primary ? root.variant : "default"
+        focused: root.activeFocus
+        pressed: root.pressed
+    }
+    // a theme's button edge shows focus on the button itself (ORV v10): no separate ring
+    showFocusRing: !actionBg.edged
 
     RowLayout {
         id: row
@@ -53,7 +73,7 @@ Pressable {
         Text {
             visible: root.icon !== "" && !root.busy
             text: root.icon
-            color: root._primary ? Colors.accent : Icons.tint(root.icon, root.textColor)
+            color: root.inked ? (root._primary ? root.inkOn : root.ink) : actionBg.solid ? actionBg.contentColor(root.textColor) : root._primary && !actionBg.edged ? Colors.accent : root._primary ? Colors.ink : Icons.tint(root.icon, root.textColor)
             font.pixelSize: Tokens.font.label
             font.family: Properties.fontFamily
         }
@@ -62,11 +82,11 @@ Pressable {
             running: root.busy
             glyph: root.icon || "󰑓"
             size: Tokens.font.label
-            color: root._primary ? Colors.accent : root.textColor
+            color: actionBg.solid ? actionBg.contentColor(root.textColor) : root._primary && !actionBg.edged ? Colors.accent : root._primary ? Colors.ink : root.textColor
         }
         Text {
             text: root.text
-            color: root.textColor
+            color: root.inked ? (root._primary ? root.inkOn : root.ink) : actionBg.contentColor(root.textColor)
             font.pixelSize: Tokens.font.small
             font.bold: root._primary
             font.family: Properties.fontFamily

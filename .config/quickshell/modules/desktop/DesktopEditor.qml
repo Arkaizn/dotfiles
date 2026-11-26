@@ -144,7 +144,7 @@ PanelWindow {
                     radius: 24
                     color: "transparent"
                     border.width: (it.selected ? 2 : 1) / it.sc
-                    border.color: it.selected ? Colors.color6 : Colors.fade(drag.containsMouse ? 0.6 : 0.3)
+                    border.color: it.selected ? Colors.accent : Colors.fade(drag.containsMouse ? 0.6 : 0.3)
                 }
                 MouseArea {
                     id: drag
@@ -176,14 +176,14 @@ PanelWindow {
                     visible: it.selected
                     width: 2 / it.sc; height: 26 / it.sc
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top }
-                    color: Colors.color6
+                    color: Colors.accent
                 }
                 Rectangle {
                     id: rotKnob
                     visible: it.selected
                     width: 22 / it.sc; height: width; radius: width / 2
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: 22 / it.sc }
-                    color: Colors.color6
+                    color: Colors.accent
                     Text { anchors.centerIn: parent; text: "󰑓"; color: Colors.background; font.pixelSize: 12 / it.sc; font.family: Properties.fontFamily }
                     MouseArea {
                         id: rotArea
@@ -204,7 +204,7 @@ PanelWindow {
                     visible: it.selected
                     width: 18 / it.sc; height: width; radius: 5 / it.sc
                     x: parent.width - width / 2; y: parent.height - height / 2
-                    color: Colors.color6
+                    color: Colors.accent
                     border.width: 2 / it.sc
                     border.color: Colors.background
                     MouseArea {
@@ -254,7 +254,7 @@ PanelWindow {
             y: modelData.axis === "y" ? Math.round(modelData.pos) - 0.5 : 0
             width: modelData.axis === "x" ? 1 : ed.width
             height: modelData.axis === "y" ? 1 : ed.height
-            color: Colors.color6
+            color: Colors.accent
             opacity: 0.85
         }
     }
@@ -268,7 +268,7 @@ PanelWindow {
         height: 48
         radius: 24
         color: Properties.panelColor
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Properties.cardBorder
         MouseArea { anchors.fill: parent }          // not the backdrop
         RowLayout {
@@ -319,7 +319,7 @@ PanelWindow {
         height: monCol.implicitHeight + 28
         radius: Tokens.radius.dialog
         color: Properties.panelColor
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Properties.cardBorder
         MouseArea { anchors.fill: parent }
         ColumnLayout {
@@ -352,7 +352,7 @@ PanelWindow {
         height: palGrid.implicitHeight + 24
         radius: Tokens.radius.dialog
         color: Properties.panelColor
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Properties.cardBorder
         MouseArea { anchors.fill: parent }
         GridLayout {
@@ -373,7 +373,7 @@ PanelWindow {
                     RowLayout {
                         anchors { fill: parent; leftMargin: Tokens.space.s12; rightMargin: Tokens.space.s10 }
                         spacing: Tokens.space.s10
-                        Text { text: tcell.modelData.icon; color: Colors.color6; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
+                        Text { text: tcell.modelData.icon; color: Colors.accent; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: Tokens.space.s1
@@ -410,7 +410,7 @@ PanelWindow {
         height: Math.min(ed.height - 120, panelCol.implicitHeight + 28)
         radius: 20
         color: Properties.panelColor
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Properties.cardBorder
         MouseArea { anchors.fill: parent; onPressed: DesktopWidgets.editScreen = ed.screenName }
         Flickable {
@@ -425,7 +425,7 @@ PanelWindow {
                 spacing: Tokens.space.s10
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: DesktopWidgets.typeInfo(ed.sel?.type ?? "").icon; color: Colors.color6; font.pixelSize: Tokens.font.title; font.family: Properties.fontFamily }
+                    Text { text: DesktopWidgets.typeInfo(ed.sel?.type ?? "").icon; color: Colors.accent; font.pixelSize: Tokens.font.title; font.family: Properties.fontFamily }
                     Text {
                         Layout.fillWidth: true
                         text: DesktopWidgets.typeInfo(ed.sel?.type ?? "").name + "  ·  " + (ed.sel?.id ?? "")
@@ -447,7 +447,7 @@ PanelWindow {
                     implicitHeight: opts.implicitHeight
                     radius: Tokens.radius.card
                     color: Colors.card
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Properties.cardBorder
                     WidgetOptions {
                         id: opts

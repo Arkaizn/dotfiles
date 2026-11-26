@@ -396,7 +396,7 @@ Scope {
                         height: 40
                         radius: 20
                         color: Colors.surfacePopover
-                        border.width: 1
+                        border.width: Tokens.border.thin
                         border.color: Colors.red
                         z: 50
                         RowLayout {

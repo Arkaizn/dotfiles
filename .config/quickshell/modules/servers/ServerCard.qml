@@ -198,7 +198,7 @@ Pressable {
         implicitHeight: 20
         radius: 10
         color: Colors.alpha(tone, 0.16)
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Colors.alpha(tone, 0.32)
         // pops in when it appears / its number changes
         scale: 1

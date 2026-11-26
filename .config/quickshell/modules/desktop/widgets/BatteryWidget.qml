@@ -16,7 +16,7 @@ RowLayout {
     readonly property int level: Math.round((bat?.percentage ?? 0) * 100)
     readonly property bool charging: bat?.state === UPowerDeviceState.Charging
     readonly property bool full: bat?.state === UPowerDeviceState.FullyCharged
-    readonly property color tint: charging || full ? Colors.green : level <= 15 ? Colors.red : level <= 30 ? Colors.yellow : Colors.color6
+    readonly property color tint: charging || full ? Colors.green : level <= 15 ? Colors.red : level <= 30 ? Colors.yellow : Colors.accent
     function dur(s) { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return (h > 0 ? h + " h " : "") + m + " min" }
 
     // the battery shape
@@ -41,7 +41,7 @@ RowLayout {
             visible: root.charging
             text: "󱐋"
             color: Colors.ink
-            font.pixelSize: 16
+            font.pixelSize: Tokens.font.subtitle
             font.family: Properties.fontFamily
         }
     }
@@ -60,7 +60,7 @@ RowLayout {
                 : root.charging ? (root.bat.timeToFull > 0 ? "Full in " + root.dur(root.bat.timeToFull) : "Charging")
                 : root.bat.timeToEmpty > 0 ? root.dur(root.bat.timeToEmpty) + " left" : "On battery"
             color: Colors.fade(0.6)
-            font.pixelSize: 12
+            font.pixelSize: Tokens.font.small
             font.family: Properties.fontFamily
         }
     }

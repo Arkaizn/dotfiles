@@ -132,7 +132,7 @@ Scope {
         "power": "power/PowerPage.qml",
         "audio": "audio/AudioPage.qml",
         "media": "media/MediaPage.qml",
-        "theme": "theme/ThemePage.qml",
+        "theme": "theme/LooksPage.qml",
         "notifications": "notifications/NotificationsPage.qml",
         "dotfiles": "dotfiles/DotfilesPage.qml",
         "connections": "connections/ConnectionsPage.qml",
@@ -223,8 +223,8 @@ Scope {
           keywords: "profile profiles preset snapshot switch work gaming save settings mode export import share icon",
           desc: "Save settings under a name and switch between them" },
         { id: "theme", group: "Shell", icon: "󰏘", title: "Theme", custom: "theme",
-          keywords: "pywal wal colors color scheme palette light dark mode saturation backend saved themes base16",
-          desc: "pywal colors: preview, light / dark, saved and built-in themes" },
+          keywords: "theme themes look orv omniscient ghoul bleach attack titan ninjago cyberpunk sao sword art online re zero spider variant parts mix colours colors from wallpaper transition animation preview reset pywal wal color scheme palette light dark mode saturation backend saved base16",
+          desc: "the theme: cards, variants, parts, colours from the wallpaper, switch animation; pywal colours" },
         { id: "notifications", group: "Shell", icon: "󰂚", title: "Notifications", custom: "notifications",
           keywords: "do not disturb dnd quiet silent schedule night popup position timeout rules mute app test",
           desc: "Do not disturb, popups and per-app rules" },
@@ -1036,9 +1036,11 @@ Scope {
                                         width: target?.width ?? 0
                                         height: target?.height ?? 0
                                         radius: Tokens.radius.lg
-                                        border.width: 1.5
+                                        border.width: sface1.on ? 0 : (1.5)
                                         border.color: Colors.line(0.24)
-                                        gradient: ButtonGradient { hovered: true }
+                                        gradient: ButtonGradient { hovered: true; clear: sface1.on }
+                                        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                                        ButtonFace { id: sface1; hovered: true }
                                         opacity: on ? 1 : 0
                                         scale: travel.running ? 0.97 : 1
                                         onTargetChanged: if (opacity > 0) travel.restart()

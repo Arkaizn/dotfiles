@@ -125,7 +125,12 @@ Popup {
                     visible: !entry.modelData.sep
                     anchors.fill: parent
                     radius: Tokens.radius.md
-                    color: entry.lit ? (entry.modelData.danger ? Colors.alpha(Colors.danger, 0.14) : Colors.fillHover) : "transparent"
+                    // a theme's hovered row: solid in its button colours (Bleach, Cyberpunk, Spider), or ORV v10's
+                    // tint with a 2 px bar on the left; Blur and the rest: today's soft fill
+                    readonly property bool solidRow: Colors.hasRole("buttonHover") && Colors.hasRole("onButton") && !entry.modelData.danger
+                    readonly property bool barRow: (Properties.themeShape ?? {}).buttonEdge === "ticks" && !entry.modelData.danger
+                    color: entry.lit ? (entry.modelData.danger ? Colors.alpha(Colors.danger, 0.14) : solidRow ? Colors.buttonHover : barRow ? Colors.alpha(Colors.frame, 0.12) : Colors.fillHover) : "transparent"
+                    Rectangle { visible: entry.lit && parent.barRow; width: 2; height: parent.height; color: Colors.frame }
                     Behavior on color { ColorAnimation { duration: Anim.instant } }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
@@ -135,7 +140,7 @@ Popup {
                             width: 16
                             horizontalAlignment: Text.AlignHCenter
                             text: entry.modelData.icon ?? ""
-                            color: entry.modelData.danger ? Colors.danger : entry.modelData.iconColor ?? Icons.tint(text, entry.lit ? Colors.accent : Colors.fade(0.55))
+                            color: entry.modelData.danger ? Colors.danger : entry.lit && parent.parent.solidRow ? Colors.buttonText : entry.modelData.iconColor ?? Icons.tint(text, entry.lit ? Colors.accent : Colors.fade(0.55))
                             font.pixelSize: Tokens.font.body
                             font.family: Properties.fontFamily
                         }
@@ -143,7 +148,7 @@ Popup {
                             width: entry.width - 9 - 16 - Tokens.space.s10 - 9
                             elide: Text.ElideMiddle
                             text: entry.modelData.label ?? ""
-                            color: entry.modelData.danger ? Colors.danger : Colors.fade(0.88)
+                            color: entry.modelData.danger ? Colors.danger : entry.lit && parent.parent.solidRow ? Colors.buttonText : Colors.fade(0.88)
                             font.pixelSize: Tokens.font.small
                             font.family: Properties.fontFamily
                         }

@@ -316,14 +316,14 @@ PerfCard {
             spacing: Tokens.space.s4
             Text {
                 text: sh.label
-                color: sh.current ? Colors.color6 : shMouse.containsMouse ? Colors.fade(0.75) : Colors.fade(0.45)
+                color: sh.current ? Colors.accent : shMouse.containsMouse ? Colors.fade(0.75) : Colors.fade(0.45)
                 font.pixelSize: Tokens.font.caption
                 font.bold: true
                 font.family: Properties.fontFamily
             }
             Text {
                 text: sh.current ? (root.desc ? "󰅀" : "󰅃") : ""
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: Tokens.font.small
                 font.family: Properties.fontFamily
             }

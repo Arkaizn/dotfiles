@@ -189,7 +189,7 @@ Modal {
                             Layout.preferredWidth: 24
                             horizontalAlignment: Text.AlignHCenter
                             text: kindCard.modelData.icon
-                            color: Colors.color6
+                            color: Colors.accent
                             font.pixelSize: Tokens.font.titleLarge
                             font.family: Properties.fontFamily
                         }
@@ -242,9 +242,9 @@ Modal {
                 visible: hint.text !== ""
                 implicitHeight: hint.implicitHeight + 20
                 radius: Tokens.radius.xl
-                color: Colors.alpha(Colors.color6, 0.08)
+                color: Colors.alpha(Colors.accent, 0.08)
                 border.width: Properties.panelBorderWidth
-                border.color: Colors.alpha(Colors.color6, 0.25)
+                border.color: Colors.alpha(Colors.accent, 0.25)
                 Text {
                     id: hint
                     anchors.fill: parent
@@ -259,7 +259,7 @@ Modal {
                         : root.kind === "local" ? "The file is created if it doesn't exist. Point it at an existing .ics to use that."
                         : root.kind === "m365" ? "Signs in through microsoft.com with a one-time code, so your password and MFA stay with Microsoft. Events can be edited here.<br>Some organizations only allow apps their admin approved. Then ask IT, or use an own app registration under Advanced." : ""
                     textFormat: Text.StyledText
-                    linkColor: Colors.color6
+                    linkColor: Colors.accent
                     color: Colors.fade(0.75)
                     font.pixelSize: Tokens.font.caption
                     font.family: Properties.fontFamily

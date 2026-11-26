@@ -24,9 +24,11 @@ Flickable {
         z: -2
         anchors.fill: parent
         radius: Tokens.radius.lg
-        border.width: 1.5
+        border.width: mlface1.on ? 0 : (1.5)
         border.color: Colors.line(0.14)
-        gradient: ButtonGradient { hovered: false }
+        gradient: ButtonGradient { hovered: false; clear: mlface1.on }
+        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+        ButtonFace { id: mlface1; hovered: false }
         opacity: shown ? 0.6 : 0
         Behavior on opacity { NumberAnimation { duration: Anim.fast } }
     }
@@ -53,9 +55,11 @@ Flickable {
         width: target?.width ?? 0
         height: target?.height ?? 0
         radius: Tokens.radius.lg
-        border.width: 1.5
+        border.width: mlface2.on ? 0 : (1.5)
         border.color: Colors.line(0.24)
-        gradient: ButtonGradient { hovered: true }
+        gradient: ButtonGradient { hovered: true; clear: mlface2.on }
+        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+        ButtonFace { id: mlface2; hovered: true }
         opacity: on ? 1 : 0
         scale: travel.running ? 0.97 : 1
         onTargetChanged: if (opacity > 0) travel.restart()
@@ -147,7 +151,7 @@ Flickable {
                         spacing: Tokens.space.s8
                         Rectangle {
                             implicitWidth: 20; implicitHeight: 20; radius: Tokens.radius.lg
-                            color: acc.modelData.color || Colors.color6
+                            color: acc.modelData.color || Colors.accent
                             opacity: acc.on ? 1 : 0.35
                             Text {
                                 anchors.centerIn: parent
@@ -194,12 +198,12 @@ Flickable {
                             implicitWidth: Math.max(18, unreadText.implicitWidth + 10)
                             implicitHeight: 16
                             radius: Tokens.radius.md
-                            color: Colors.alpha(Colors.color6, 0.18)
+                            color: Colors.alpha(Colors.accent, 0.18)
                             Text {
                                 id: unreadText
                                 anchors.centerIn: parent
                                 text: acc.unread > 999 ? "999+" : acc.unread
-                                color: Colors.color6
+                                color: Colors.accent
                                 font.pixelSize: Tokens.font.micro
                                 font.bold: true
                                 font.family: Properties.fontFamily
@@ -358,7 +362,7 @@ Flickable {
             spacing: 9
             Text {
                 text: e.icon
-                color: Icons.tint(e.icon, e.current ? Colors.color6 : Colors.fade(0.55))
+                color: Icons.tint(e.icon, e.current ? Colors.onFill(true, Colors.accent) : Colors.fade(0.55))
                 font.pixelSize: Tokens.font.label
                 font.family: Properties.fontFamily
                 Rectangle {
@@ -366,7 +370,7 @@ Flickable {
                     anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: 0 }
                     width: 6; height: 6; radius: 3
                     color: e.dot || "transparent"
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Colors.background
                 }
             }
@@ -374,7 +378,7 @@ Flickable {
                 Layout.fillWidth: true
                 text: e.label + (e.hint ? '<font color="' + Colors.fade(0.4) + '">  ·  ' + e.hint + '</font>' : "")
                 textFormat: e.hint ? Text.StyledText : Text.PlainText
-                color: e.current ? Colors.ink : Colors.fade(0.78)
+                color: e.current ? Colors.onFill(true, Colors.ink) : Colors.fade(0.78)
                 font.pixelSize: Tokens.font.small
                 font.bold: e.current || (e.count > 0 && !e.muted)
                 font.family: Properties.fontFamily
@@ -384,7 +388,7 @@ Flickable {
             Text {
                 visible: e.pinnable && e.hovered
                 text: e.pinned ? "󰤰" : "󰐃"
-                color: pinHover.containsMouse ? Colors.color6 : Colors.fade(0.5)
+                color: pinHover.containsMouse ? Colors.accent : Colors.fade(0.5)
                 font.pixelSize: Tokens.font.small
                 font.family: Properties.fontFamily
                 // a MouseArea (not a TapHandler): the click must not also open the folder
@@ -403,7 +407,7 @@ Flickable {
                 visible: e.count > 0 && !(e.pinnable && e.hovered)
                 Layout.leftMargin: Tokens.space.s4
                 text: e.count > 999 ? "999+" : e.count
-                color: e.muted ? Colors.fade(0.45) : Colors.color6
+                color: e.muted ? Colors.fade(0.45) : Colors.accent
                 font.pixelSize: Tokens.font.caption
                 font.bold: !e.muted
                 font.family: Properties.fontFamily

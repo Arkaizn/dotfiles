@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.components
 import qs.services
 
 // Small labelled stat tile used in DashboardStats (uptime, OS age, disk).
@@ -16,9 +17,17 @@ Rectangle {
     // never shrink below the content (text + optional bar)
     Layout.minimumHeight: col.implicitHeight + 20
     radius: Tokens.radius.lg
-    color: Colors.fade(0.05)
-    border.width: Properties.panelBorderWidth
+    color: cutBg.on ? "transparent" : Colors.fade(0.05)
+    border.width: cutBg.on ? 0 : Properties.panelBorderWidth
     border.color: Properties.cardBorder
+
+    // the theme's cut corners (TH-D12); off with Blur
+    CutCard {
+        id: cutBg
+        fill: Colors.fade(0.05)
+        stroke: Properties.cardBorder
+        strokeWidth: Properties.panelBorderWidth
+    }
 
     // content stays compact and vertically centred when the tile is taller
     ColumnLayout {

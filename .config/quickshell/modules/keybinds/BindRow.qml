@@ -56,7 +56,7 @@ Rectangle {
                         Text {
                             visible: row.editable
                             text: "󰏫"
-                            color: editMouse.containsMouse ? Colors.color6 : Colors.fade(0.6)
+                            color: editMouse.containsMouse ? Colors.accent : Colors.fade(0.6)
                             opacity: rowHover.hovered ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: Anim.fast } }
                             font.pixelSize: Tokens.font.body

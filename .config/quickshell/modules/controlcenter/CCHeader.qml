@@ -37,8 +37,9 @@ RowLayout {
             text: Time.format("HH:mm:ss")
             color: Colors.ink
             font.pixelSize: 30
-            font.bold: true
-            font.family: Properties.fontFamily
+            font.weight: Tokens.font.clockWeight(Font.Bold)
+            font.family: Tokens.font.displayFamily
+            font.letterSpacing: Tokens.font.displayTracking * 30
         }
         Text {
             font.family: Properties.fontFamily
@@ -81,29 +82,45 @@ RowLayout {
     // buttons sit flush right with the same margin as the time on the left
     Item { Layout.fillWidth: true }
 
-    ColumnLayout {
-        id: buttons
+    // a plain Item round the grid: the strip's frame can't sit inside the layout (it would take a slot)
+    Item {
         Layout.alignment: Qt.AlignVCenter
         Layout.minimumWidth: root.host.editButtons ? Properties.buttonHeight * 2 + 6 : 0
         Layout.minimumHeight: root.host.editButtons ? Properties.buttonHeight : 0
-        spacing: Tokens.space.s6
+        implicitWidth: buttons.implicitWidth
+        implicitHeight: buttons.implicitHeight
+        ButtonEdge { kind: "strip"; wanted: buttons.strip }
+
+    ColumnLayout {
+        id: buttons
+        anchors.fill: parent
+        // a theme's icon strip (ORV v10): one frame round both rows, hairline dividers, no gaps
+        readonly property bool strip: (Properties.themeShape ?? {}).iconStrip === true && root.rows.length > 0
+        spacing: strip ? 0 : Tokens.space.s6
 
         Repeater {
             model: root.rows
             RowLayout {
+                id: stripRow
                 required property var modelData
+                required property int index
                 Layout.alignment: Qt.AlignRight
-                spacing: Tokens.space.s6
+                spacing: buttons.strip ? 0 : Tokens.space.s6
                 Repeater {
-                    model: parent.modelData
+                    model: stripRow.modelData
                     CCItem {
                         required property string modelData
+                        required property int index
                         itemId: modelData
                         host: root.host
                         compact: true
+                        stripped: true
+                        stripFirst: index === 0
+                        stripTop: stripRow.index > 0       // the second row's top border
                     }
                 }
             }
         }
+    }
     }
 }

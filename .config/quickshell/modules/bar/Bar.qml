@@ -45,11 +45,30 @@ PanelWindow {
     readonly property int thickness: liveThickness > 0 ? liveThickness : PanelGeometry.barThickness
     property int liveThickness: 0
     // the surface across the edge (its depth): the bar, or nearly the screen while editing
-    readonly property int depth: editing ? Math.max(thickness, EdgeMap.across(edge, screen?.width ?? 2560, screen?.height ?? 1440) - 20) : thickness
+    readonly property int depth: editing ? Math.max(thickness, EdgeMap.across(edge, screen?.width ?? 2560, screen?.height ?? 1440) - 20) : thickness + overhang
+    // a theme's bar decoration that hangs below the bar (Cyberpunk's ticks / status line, Spider's spider;
+    // ThemeParts.LOOKS overhang): the surface grows by it, the exclusive zone doesn't, and the strip takes
+    // no input except `decoInput` (an item a decoration hands over). Top bar only; 0 with Blur.
+    readonly property int overhang: edge === "top" ? Math.max(shadowRoom, ThemeParts.look(Looks.parts.decorations, "decorations", ["bar", "lily", "crystals", "spider", "texture"]).overhang ?? 0) : 0
+    // the theme's shadow under the bar (stage 4, SurfaceShadow; top bar only, 0 with Blur): part of the overhang
+    readonly property int shadowRoom: edge === "top" ? ThemeParts.shadowSpec(Looks.parts.effects, Looks.parts.shape, "bar").room : 0
+    readonly property string shadowOutline: shadowRoom <= 0 ? ""
+        : themedOutline ? Outline.shaped(rectangle.width, thickness, corners, 0, false, lean)
+        : Outline.shaped(rectangle.width, rectangle.height, { tl: rectangle.topLeftRadius, tr: rectangle.topRightRadius,
+                                                              br: rectangle.bottomRightRadius, bl: rectangle.bottomLeftRadius }, 0, false, 0)
+    property Item decoInput: null
+    // the bar body's outline for a theme texture (decorations.texture, AoT's stone), in the body's coordinates
+    readonly property string textureOutline: (Looks.parts.decorations ?? {}).texture
+        ? Outline.shaped(rectangle.width, rectangle.height, { tl: rectangle.topLeftRadius, tr: rectangle.topRightRadius,
+                                                              br: rectangle.bottomRightRadius, bl: rectangle.bottomLeftRadius }, 0, false, 0) : ""
     implicitHeight: vertical ? 0 : depth
     implicitWidth: vertical ? depth : 0
     exclusiveZone: PanelGeometry.barThickness
-    mask: editing ? editRegion : null
+    mask: editing ? editRegion : overhang > 0 ? decoRegion : null
+    property Region decoRegion: Region {
+        item: barContent
+        Region { item: bar.decoInput }
+    }
     property Region editRegion: Region {
         item: barContent
         Region { item: editToolbar }
@@ -67,12 +86,59 @@ PanelWindow {
     readonly property bool squareStart: attached.some(a => a.side === "left")
     readonly property bool squareEnd: attached.some(a => a.side === "right")
 
-    BackgroundEffect.blurRegion: Region {
+    // ── theme shape (Looks.parts.shape; unset with Blur and the rounded themes) ──
+    // square / cut / hud corners or a parallelogram (lean) replace the rounded
+    // rectangle: the outline is then drawn as one path, fill and border.
+    readonly property var shapePart: Looks.parts.shape ?? {}
+    readonly property bool themedOutline: ["square", "cut", "hud", "parallelogram"].includes(shapePart.outline)
+    readonly property real lean: shapePart.outline === "parallelogram" ? (shapePart.lean ?? 7) * 2 : 0
+    readonly property var corners: {
+        const c = shapePart.outline === "cut" || shapePart.outline === "hud" ? (shapePart.cuts?.bar ?? 0) : 0
+        const v = c > 0 ? { cut: Math.min(c, thickness / 2) } : 0
+        return { tl: v, tr: v, br: v, bl: v }
+    }
+    // always blurred behind (TH-D9): a theme without blur (effects.blur false: Bleach,
+    // Spider) only gets a nearly opaque fill on top (Properties.panelAlphaFloor)
+    readonly property bool blurOn: true
+    // cut corners / a parallelogram's outside corners out of the blur region as
+    // stairs, in the surface's coordinates (a leaning vertical bar keeps the rectangle)
+    readonly property var stairs: !themedOutline || (lean > 0 && bar.vertical) ? []
+        : (lean > 0 ? Outline.leanStairs(rectangle.width, rectangle.height, lean, 6)
+                    : Outline.cutStairs(rectangle.width, rectangle.height, corners, 3))
+            .map(s => ({ x: rectangle.x + barContent.x + s.x, y: rectangle.y + barContent.y + s.y, w: s.w, h: s.h }))
+
+    BackgroundEffect.blurRegion: blurOn ? barBlur : null
+    property Region barBlur: Region {
         item: rectangle
         topLeftRadius: rectangle.topLeftRadius
         topRightRadius: rectangle.topRightRadius
         bottomRightRadius: rectangle.bottomRightRadius
         bottomLeftRadius: rectangle.bottomLeftRadius
+        // a theme's cut corners (none with Blur: every stair has size 0)
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[0] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[1] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[2] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[3] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[4] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[5] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[6] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[7] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[8] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[9] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[10] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: bar.stairs[11] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
     }
 
     // Everything on the bar lives in here, so this one HoverHandler sees the
@@ -91,6 +157,14 @@ PanelWindow {
             onHoveredChanged: BarState.setBarHovered(bar.screen?.name ?? "", hovered)
         }
 
+        // the theme's shadow under the bar (SAO / Ghoul … soft, Spider hard)
+        SurfaceShadow {
+            visible: !bar.editing
+            x: rectangle.x; y: rectangle.y; width: rectangle.width; height: rectangle.height
+            surface: "bar"
+            path: bar.shadowOutline
+        }
+
         Rectangle {
             id: rectangle
             anchors.fill: parent
@@ -98,13 +172,15 @@ PanelWindow {
             anchors.rightMargin: bar.vertical ? 0 : Properties.barInset
             anchors.topMargin: bar.vertical ? Properties.barInset : 0
             anchors.bottomMargin: bar.vertical ? Properties.barInset : 0
-            color: Properties.panelColor
+            // a theme outline paints its own fill (the path below)
+            color: bar.themedOutline ? "transparent" : Properties.panelColor
             // the side facing the screen is squared off where a popup hangs flush from that end
-            property real innerStart: bar.squareStart ? 0 : Properties.barRadius
-            property real innerEnd: bar.squareEnd ? 0 : Properties.barRadius
+            property real innerStart: bar.themedOutline || bar.squareStart ? 0 : Properties.barRadius
+            property real innerEnd: bar.themedOutline || bar.squareEnd ? 0 : Properties.barRadius
             Behavior on innerStart { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
             Behavior on innerEnd { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
-            readonly property var c: EdgeMap.corners(bar.edge, { outerStart: Properties.barRadius, outerEnd: Properties.barRadius,
+            readonly property real outerR: bar.themedOutline ? 0 : Properties.barRadius
+            readonly property var c: EdgeMap.corners(bar.edge, { outerStart: outerR, outerEnd: outerR,
                                                                   innerEnd: innerEnd, innerStart: innerStart })
             topLeftRadius: c.tl
             topRightRadius: c.tr
@@ -129,21 +205,47 @@ PanelWindow {
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer
 
+                    // a theme outline: its fill (Blur: no fill here, the Rectangle paints it)
+                    ShapePath {
+                        fillColor: bar.themedOutline ? Properties.panelColor : "transparent"
+                        strokeColor: "transparent"
+                        PathSvg { path: bar.themedOutline ? Outline.shaped(borderBox.len, bar.thickness, bar.corners, 0, false, bar.lean) : "" }
+                    }
                     ShapePath {
                         fillColor: "transparent"
-                        strokeColor: Properties.panelBorder
-                        strokeWidth: Properties.panelBorderWidth
+                        strokeColor: barRails.on ? "transparent" : Properties.panelBorder
+                        strokeWidth: Tokens.border.bar
                         PathSvg {
-                            path: Outline.bar(
+                            path: bar.themedOutline
+                                ? Outline.shaped(borderBox.len, bar.thickness, bar.corners, Tokens.border.bar / 2, false, bar.lean)
+                                : Outline.bar(
                                 borderBox.len, bar.thickness,
                                 Properties.barRadius, Properties.barRadius,
                                 rectangle.innerEnd, rectangle.innerStart,
                                 bar.attached.map(a => [a.x0 - Properties.barInset, a.x1 - Properties.barInset]),
-                                Properties.panelBorderWidth / 2)
+                                Tokens.border.bar / 2)
                         }
                     }
                 }
             }
+
+            // a theme's double rail + ornaments (ORV v10), in the outline's coordinates
+            Item {
+                width: borderBox.len
+                height: bar.thickness
+                transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(bar.edge, bar.thickness)) }
+                RailFrame {
+                    id: barRails
+                    anchors.fill: parent
+                    corners: bar.corners
+                    readonly property var deco: Looks.parts.decorations ?? {}
+                    diamond: deco.corners === "diamonds" ? 7 : 0
+                    barChevronX: (deco.bar ?? []).includes("chevron") ? parent.width / 2 : -1
+                }
+            }
+
+            // the theme's bar decorations (ThemeParts.js), behind the sections
+            PartSlots { anchors.fill: parent; part: "decorations"; fields: ["bar", "lily", "crystals", "spider", "texture"]; host: bar }
         }
 
         // Call Bar Buttons

@@ -16,23 +16,27 @@ import qs.services
 QtObject {
     // ── Master speed ─────────────────────────────────────────────────────────
     // 1.0 = normal, 0.5 = twice as fast, 0 = instant (reduce motion)
-    readonly property real scale: Properties.reduceMotion ? 0 : Math.max(0.25, Properties.animSpeed)
+    // a theme's own base durations and speed (services/Looks.qml writes them; empty with Blur)
+    property var themeDurations: ({})
+    property real themeScale: 1
+    readonly property real scale: Properties.reduceMotion ? 0 : Math.max(0.25, Properties.animSpeed) * themeScale
     readonly property bool ambient: !Properties.reduceMotion
 
     function ms(base) { return Math.round(base * scale) }
 
     // ── Durations (ms) ───────────────────────────────────────────────────────
-    readonly property int instant: ms(80)      // press feedback, tiny fades
-    readonly property int fast: ms(120)        // hover colour / scale
-    readonly property int normal: ms(180)      // show / hide, toggles, small moves
-    readonly property int medium: ms(240)      // popups and pages in, height changes
-    readonly property int slow: ms(340)        // drawers, page slides, expands
-    readonly property int slower: ms(500)      // lockscreen stage, wizard steps
-    readonly property int theme: ms(600)       // pywal crossfade, album art
+    readonly property int instant: ms(themeDurations.instant ?? 80)      // press feedback, tiny fades
+    readonly property int fast: ms(themeDurations.fast ?? 120)        // hover colour / scale
+    readonly property int normal: ms(themeDurations.normal ?? 180)      // show / hide, toggles, small moves
+    readonly property int medium: ms(themeDurations.medium ?? 240)      // popups and pages in, height changes
+    readonly property int slow: ms(themeDurations.slow ?? 340)        // drawers, page slides, expands
+    readonly property int slower: ms(themeDurations.slower ?? 500)      // lockscreen stage, wizard steps
+    readonly property int theme: ms(themeDurations.theme ?? 600)       // pywal crossfade, album art
     // panels hanging from the bar (dashboard, control center, launcher, …):
     // all open and close with the same pair
-    readonly property int panelIn: ms(290)
-    readonly property int panelOut: ms(190)
+    readonly property int panelIn: ms(themeDurations.panelIn ?? 290)
+    readonly property int panelOut: ms(themeDurations.panelOut ?? 190)
+    readonly property int workspace: ms(themeDurations.workspace ?? 180)   // a theme's workspace switch (WorkspaceMarker)
     // buttons follow the user's "Animation length (ms)" (Settings → Motion → Buttons)
     readonly property int button: ms(Properties.bDuration)
 

@@ -26,9 +26,12 @@ Item {
     property int cursorShape: Qt.PointingHandCursor
     property bool wheelEnabled: false       // emit wheel() (otherwise the wheel passes through)
     // width of own content (children); with `text` the text's width is used
-    property real contentWidth: background.implicitWidth
+    property real contentWidth: Math.max(background.implicitWidth, minContentWidth)
+    property real minContentWidth: 0         // own content drawn over an empty text (a theme's HP bar)
 
     readonly property bool hovered: mouse.containsMouse
+    // the colour for own content (Clock): onButton on a theme's solid hover fill (Bleach, Cyberpunk), else textColor
+    readonly property color fg: background.contentColor(textColor)
     readonly property bool pressed: mouse.pressed
     default property alias content: face.data
 
@@ -54,7 +57,9 @@ Item {
 
         ButtonBackground {
             id: background
+            cornerRadius: Tokens.radius.barButton
             hovered: root.hovered
+            pressed: root.pressed
             iconText: root.text
             iconSize: root.iconSize
             textColor: root.textColor

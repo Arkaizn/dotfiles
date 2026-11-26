@@ -68,7 +68,7 @@ RowLayout {
             Layout.fillWidth: true
             text: root.idle ? "Start some music" : (root.player.trackArtist || root.player.identity || "")
             color: Colors.fade(0.6)
-            font.pixelSize: 12
+            font.pixelSize: Tokens.font.small
             font.family: Properties.fontFamily
             elide: Text.ElideRight
         }
@@ -85,7 +85,7 @@ RowLayout {
                 Rectangle {
                     width: parent.width * Math.min(1, root.position / Math.max(1, root.length))
                     height: parent.height; radius: Tokens.radius.xs
-                    color: Colors.color6
+                    color: Colors.accent
                 }
             }
             MouseArea {

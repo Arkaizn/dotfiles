@@ -186,7 +186,7 @@ Item {
         width: editor.vertical ? editor.width - 20 : 3
         height: editor.vertical ? 3 : editor.height - 20
         radius: 1.5
-        color: Colors.color6
+        color: Colors.accent
     }
 
     // ── one handle per module ───────────────────────────────────────────────

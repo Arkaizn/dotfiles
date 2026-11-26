@@ -343,8 +343,9 @@ ColumnLayout {
                     anchors.margins: Tokens.space.s4
                     radius: 6
                     visible: recHover.hovered
-                    color: Colors.fade(0.08)
+                    color: recCut.on ? "transparent" : Colors.fade(0.08)
                     Behavior on color { ColorAnimation { duration: Anim.instant } }
+                    CutCard { id: recCut; fill: Colors.fade(0.08) }
                 }
 
                 ColumnLayout {
@@ -359,6 +360,8 @@ ColumnLayout {
                         implicitWidth: 32
                         implicitHeight: 32
                         source: Quickshell.iconPath(recCell.modelData.icon, "AppImage")
+                        layer.enabled: Looks.iconFilter
+                        layer.effect: IconFilter {}
                     }
 
                     Text {
@@ -467,9 +470,10 @@ ColumnLayout {
                 anchors.margins: Tokens.space.s2
                 radius: Tokens.radius.xl
                 visible: resultCell.isCurrent
-                color: Colors.fade(0.13)
+                color: curCut.on ? "transparent" : Colors.fade(0.13)
                 border.color: Colors.line(0.22)
-                border.width: 0.5
+                border.width: curCut.on ? 0 : 0.5
+                CutCard { id: curCut; fill: Colors.fade(0.13); stroke: Colors.line(0.22); strokeWidth: 0.5 }
             }
 
             // ── Pointer hover — soft fill only, hidden on the already-selected row ──
@@ -478,8 +482,9 @@ ColumnLayout {
                 anchors.margins: Tokens.space.s2
                 radius: Tokens.radius.xl
                 visible: resultHover.hovered && !resultCell.isCurrent
-                color: Colors.fade(0.08)
+                color: hoverCut.on ? "transparent" : Colors.fade(0.08)
                 Behavior on color { ColorAnimation { duration: Anim.instant } }
+                CutCard { id: hoverCut; fill: Colors.fade(0.08) }
             }
 
             RowLayout {
@@ -491,6 +496,8 @@ ColumnLayout {
                     implicitWidth: 20
                     implicitHeight: 20
                     source: Quickshell.iconPath(resultCell.entry.icon, "AppImage")
+                    layer.enabled: Looks.iconFilter
+                    layer.effect: IconFilter {}
                 }
 
                 Text {
@@ -532,7 +539,7 @@ ColumnLayout {
                     height: 26
                     radius: 6
                     color: switchHover.hovered ? Colors.fade(0.16) : Colors.fade(0.08)
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: switchHover.hovered ? Colors.fade(0.28) : Colors.fade(0.14)
                     width: switchLabel.implicitWidth + 16
 

@@ -6,7 +6,7 @@ Text {
     property string modId
     property bool strong: false
     text: BarLayout.module(modId).icon
-    color: strong ? Colors.color6 : Colors.fade(0.8)
+    color: strong ? Colors.accent : Colors.fade(0.8)
     font.pixelSize: 15
     font.family: Properties.fontFamily
 }

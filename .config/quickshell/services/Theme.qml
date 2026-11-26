@@ -303,5 +303,14 @@ Singleton {
         }
         function apply(file: string): string { root.apply(file); return "applying " + file }
         function undo(): string { if (!root.hasUndo) return "nothing to undo"; root.undo(); return "undoing" }
+        // the theme engine (services/Looks.qml): themes in themes/, not pywal schemes
+        function looksList(): string { return Looks.list.map(t => t.id + (t.id === Looks.active ? " *" : "") + "\t" + t.name).join("\n") }
+        function looksGet(): string { return JSON.stringify({ active: Looks.active, sources: Looks.sources, warnings: Looks.warnings }) }
+        function looksSet(id: string): string {
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || !Looks.themes[id]) return "unknown theme: " + id + " (qs ipc call theme looksList)"
+            Looks.setTheme(id)
+            return "theme: " + id
+        }
+        function looksRescan(): string { Looks.rescan(); return "scanning " + Looks.dir }
     }
 }

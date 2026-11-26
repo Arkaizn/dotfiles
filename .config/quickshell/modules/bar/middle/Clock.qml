@@ -16,7 +16,7 @@ BarButton {
         Text {
             id: hoursText
             text: Time.format("hh")
-            color: Properties.color
+            color: clock.fg
             font.pixelSize: Tokens.font.small
             font.weight: Font.Bold
             font.family: Properties.fontFamily
@@ -39,7 +39,7 @@ BarButton {
         Text {
             id: minutesText
             text: Time.format("mm")
-            color: Properties.color
+            color: clock.fg
             font.pixelSize: Tokens.font.small
             font.weight: Font.Bold
             font.family: Properties.fontFamily
@@ -49,7 +49,7 @@ BarButton {
             anchors.verticalCenter: parent.verticalCenter
             text: Time.format("ddd d")
             leftPadding: Tokens.space.s4   // a gap after the minutes
-            color: Properties.color
+            color: clock.fg
             font.pixelSize: Tokens.font.micro
             font.weight: Font.Medium
             font.family: Properties.fontFamily

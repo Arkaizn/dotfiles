@@ -42,6 +42,18 @@ Rectangle {
     // swallow clicks so they don't hit the background MouseArea
     MouseArea { anchors.fill: parent }
 
+    // a theme's hard offset shadow (Properties.themeLock.cardShadow: Spider, kit .lockcard 6 px); none with Blur
+    Rectangle {
+        visible: (Properties.themeLock.cardShadow ?? "") !== ""
+        z: -1
+        x: 6
+        y: 6
+        width: parent.width
+        height: parent.height
+        radius: parent.radius
+        color: Properties.themeLock.cardShadow ?? "transparent"
+    }
+
     ColumnLayout {
         id: cardCol
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: Tokens.space.s24 }
@@ -79,12 +91,19 @@ Rectangle {
         }
 
         Text {
+            // a theme's greeting (Properties.themeLock.words: hello / greet) is set in its display type
+            readonly property bool themed: Properties.themeLock.words !== undefined
             visible: root.showAvatar && root.greeting !== ""
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: cardCol.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
             text: root.greeting
             color: Colors.ink
             font.pixelSize: Tokens.font.title
             font.bold: true
+            font.family: themed ? Tokens.font.displayFamily : Qt.application.font.family
         }
 
         ColumnLayout {
@@ -130,7 +149,7 @@ Rectangle {
             implicitHeight: root.lock.capsLock ? 24 : 0
             radius: Tokens.radius.xl
             color: Colors.alpha(Colors.orange, 0.2)
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Colors.alpha(Colors.orange, 0.4)
             opacity: root.lock.capsLock ? 1 : 0
             visible: implicitHeight > 0.5

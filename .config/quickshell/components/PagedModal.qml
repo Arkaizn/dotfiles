@@ -171,9 +171,11 @@ Modal {
                         y: target ? target.parent.y + target.y : 0
                         height: 34
                         radius: Tokens.radius.lg
-                        border.width: 1.5
+                        border.width: pmface1.on ? 0 : (1.5)
                         border.color: Colors.line(0.24)
-                        gradient: ButtonGradient { hovered: true }
+                        gradient: ButtonGradient { hovered: true; clear: pmface1.on }
+                        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                        ButtonFace { id: pmface1; hovered: true }
                         opacity: target && root.query === "" ? 1 : 0
                         scale: travel.running ? 0.97 : 1
                         onYChanged: if (opacity > 0) travel.restart()
@@ -222,9 +224,11 @@ Modal {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: Tokens.radius.lg
-                                        border.width: 1.5
+                                        border.width: pmface2.on ? 0 : (1.5)
                                         border.color: Colors.line(0.14)
-                                        gradient: ButtonGradient { hovered: false }
+                                        gradient: ButtonGradient { hovered: false; clear: pmface2.on }
+                                        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                                        ButtonFace { id: pmface2; hovered: false }
                                         opacity: !navRow.selected && navMouse.containsMouse ? 0.6 : 0
                                         Behavior on opacity { NumberAnimation { duration: Anim.fast } }
                                     }
@@ -256,7 +260,7 @@ Modal {
                                                 visible: !navRow.modelData.color
                                                 anchors.centerIn: parent
                                                 text: navRow.modelData.icon ?? ""
-                                                color: navRow.selected || (navRow.modelData.action && navMouse.containsMouse) ? Colors.accent : Colors.fade(0.55)
+                                                color: navRow.selected ? Colors.onFill(true, Colors.accent) : navRow.modelData.action && navMouse.containsMouse ? Colors.accent : Colors.fade(0.55)
                                                 Behavior on color { ColorAnimation { duration: Anim.normal } }
                                                 font.pixelSize: 15
                                                 font.family: Properties.fontFamily
@@ -265,7 +269,7 @@ Modal {
                                         Text {
                                             Layout.fillWidth: true
                                             text: navRow.modelData.label ?? ""
-                                            color: navRow.selected ? Colors.ink : Colors.fade(navRow.modelData.action ? 0.55 : 0.78)
+                                            color: navRow.selected ? Colors.onFill(true, Colors.ink) : Colors.fade(navRow.modelData.action ? 0.55 : 0.78)
                                             Behavior on color { ColorAnimation { duration: Anim.normal } }
                                             font.pixelSize: Tokens.font.small
                                             font.bold: navRow.selected

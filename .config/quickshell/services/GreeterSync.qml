@@ -43,7 +43,9 @@ Singleton {
             profile: shown && Settings.profile.name ? { name: Settings.profile.name } : {}
         }
         // yubikey: kept for a greeter installed before yubikeyMode ("none" | "otp" | "fido2")
-        const meta = { owner: Quickshell.env("USER") ?? "", yubikey: Yubikey.present, yubikeyMode: Yubikey.mode, face: shown }
+        // look: the theme's layers (empty with Blur); a greeter installed before S8b ignores it
+        const meta = { owner: Quickshell.env("USER") ?? "", yubikey: Yubikey.present, yubikeyMode: Yubikey.mode, face: shown,
+                       look: Looks.greeterLook }
         return { settings: settings, meta: meta, outputs: outputsText(), input: inputText() }
     }
 
@@ -122,6 +124,7 @@ Singleton {
     }
     Connections { target: Monitors; function onOutputsChanged() { root.changed() } }
     Connections { target: Yubikey; function onPresentChanged() { root.changed() } }
+    Connections { target: Looks; function onGreeterLookChanged() { root.changed() } function onWallpaperApplied() { root.changed() } }
     // a new wallpaper always ends with wal writing colors.json
     FileView { path: root.colorsFile; watchChanges: true; printErrors: false; onFileChanged: root.changed() }
 

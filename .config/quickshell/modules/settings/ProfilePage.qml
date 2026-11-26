@@ -110,11 +110,11 @@ ColumnLayout {
                     anchors.fill: parent
                     radius: width / 2
                     visible: face.status !== Image.Ready
-                    color: Colors.alpha(Colors.color6, 0.15)
+                    color: Colors.alpha(Colors.accent, 0.15)
                     Text {
                         anchors.centerIn: parent
                         text: (Settings.profile.name || Quickshell.env("USER") || "?").charAt(0).toUpperCase()
-                        color: Colors.color6
+                        color: Colors.accent
                         font.pixelSize: 52
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -152,7 +152,7 @@ ColumnLayout {
                     radius: width / 2
                     color: "transparent"
                     border.width: 2
-                    border.color: avMouse.containsMouse ? Colors.color6 : Colors.fade(0.18)
+                    border.color: avMouse.containsMouse ? Colors.accent : Colors.fade(0.18)
                     Behavior on border.color { ColorAnimation { duration: Anim.normal } }
                 }
                 MouseArea {

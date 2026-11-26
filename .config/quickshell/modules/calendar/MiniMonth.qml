@@ -100,16 +100,16 @@ ColumnLayout {
                     width: Math.min(parent.width, parent.height) - 2
                     height: width
                     radius: width / 2
-                    color: cell.isSel ? Colors.alpha(Colors.color6, 0.85)
+                    color: cell.isSel ? Colors.alpha(Colors.accent, 0.85)
                          : hover.hovered ? Colors.fade(0.08) : "transparent"
                     border.width: cell.today && !cell.isSel ? 1.5 : 0
-                    border.color: Colors.color6
+                    border.color: Colors.accent
                 }
                 Text {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: cell.evs.length > 0 ? -2 : 0
                     text: cell.day.getDate()
-                    color: cell.isSel ? U.onColor(Colors.color6)
+                    color: cell.isSel ? U.onColor(Colors.accent)
                          : cell.inMonth ? (cell.index % 7 >= 5 ? Colors.fade(0.55) : Colors.ink) : Colors.fade(0.3)
                     font.pixelSize: Tokens.font.caption
                     font.bold: cell.today || cell.isSel
@@ -126,7 +126,7 @@ ColumnLayout {
                         Rectangle {
                             required property string modelData
                             width: 4; height: 4; radius: Tokens.radius.xs
-                            color: cell.isSel ? U.onColor(Colors.color6) : (CalendarStore.calendarMap[modelData]?.color ?? Colors.ink)
+                            color: cell.isSel ? U.onColor(Colors.accent) : (CalendarStore.calendarMap[modelData]?.color ?? Colors.ink)
                         }
                     }
                 }

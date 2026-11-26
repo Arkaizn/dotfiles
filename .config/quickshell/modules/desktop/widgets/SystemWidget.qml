@@ -52,12 +52,12 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true
             spacing: Tokens.space.s4
-            readonly property color tint: modelData.key === "temp" && modelData.value >= 80 ? Colors.red : Colors.color6
+            readonly property color tint: modelData.key === "temp" && modelData.value >= 80 ? Colors.red : Colors.accent
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: row.modelData.icon; color: row.tint; font.pixelSize: 14; font.family: Properties.fontFamily }
-                Text { Layout.fillWidth: true; text: row.modelData.label; color: Colors.fade(0.7); font.pixelSize: 12; font.family: Properties.fontFamily }
-                Text { text: row.modelData.text; color: Colors.ink; font.pixelSize: 12; font.bold: true; font.family: Properties.fontFamily }
+                Text { text: row.modelData.icon; color: row.tint; font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
+                Text { Layout.fillWidth: true; text: row.modelData.label; color: Colors.fade(0.7); font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
+                Text { text: row.modelData.text; color: Colors.ink; font.pixelSize: Tokens.font.small; font.bold: true; font.family: Properties.fontFamily }
             }
             Spark {
                 visible: root.opts.graph !== false
@@ -98,7 +98,7 @@ ColumnLayout {
         visible: root.opts.uptime === true
         text: "󰔛  up " + root.uptime
         color: Colors.fade(0.6)
-        font.pixelSize: 12
+        font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
 }

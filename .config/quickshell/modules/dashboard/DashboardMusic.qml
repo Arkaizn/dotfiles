@@ -238,11 +238,18 @@ Item {
 
         layer.enabled: true
         layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width:  blurContainer.width
-                height: blurContainer.height
-                radius: root.parent ? (root.parent.radius ?? 12) : 12
-            }
+            maskSource: Tokens.radius.cardCut > 0 ? blurContainer.cutMask : blurContainer.roundMask
+        }
+        readonly property Item roundMask: Rectangle {
+            width:  blurContainer.width
+            height: blurContainer.height
+            radius: root.parent ? (root.parent.radius ?? 12) : 12
+        }
+        // the card's cut corners (TH-D12)
+        readonly property Item cutMask: Item {
+            width:  blurContainer.width
+            height: blurContainer.height
+            CutCard { fill: "white" }
         }
 
         FastBlur {
@@ -259,9 +266,10 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Colors.dim(0.3)
+        color: noArtCut.on ? "transparent" : Colors.dim(0.3)
         visible: bgArt.source === "" || bgArt.status !== Image.Ready
         radius: root.parent ? (root.parent.radius ?? 12) : 12
+        CutCard { id: noArtCut; fill: Colors.dim(0.3) }
     }
 
     // ── Position polling ─────────────────────────────────────────────────────
@@ -430,7 +438,7 @@ Item {
                     width: volDrag.pressed || volDrag.containsMouse ? 8 : 6
                     radius: width / 2
                     color: Colors.dim(0.5)
-                    border.width: 0.5
+                    border.width: Tokens.border.hair
                     border.color: Qt.rgba(1, 1, 1, 0.18)
                     Behavior on width { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
                     Rectangle {
@@ -533,11 +541,13 @@ Item {
                 implicitWidth: pillRow.implicitWidth + 18
                 radius: Tokens.radius.md
                 border.color: Colors.line(sourceHover.containsMouse ? 0.28 : 0.18)
-                border.width: 0.5
-                gradient: ButtonGradient { hovered: sourceHover.containsMouse }
+                border.width: mface1.on ? 0 : Tokens.border.hair
+                gradient: ButtonGradient { hovered: sourceHover.containsMouse; clear: mface1.on }
+                // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                ButtonFace { id: mface1; hovered: sourceHover.containsMouse }
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                    radius: Tokens.radius.md; color: Colors.dim(0.1)
+                    radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface1.on
                 }
 
                 RowLayout {
@@ -572,7 +582,7 @@ Item {
                         font.family: Properties.fontFamily
                         text: root.player?.remote ? Icons.get("mediaRemote") : "󰝚"
                         font.pixelSize: Tokens.font.small
-                        color: root.player?.remote ? Colors.color6 : Properties.color
+                        color: root.player?.remote ? Colors.accent : Colors.onFill(sourceHover.containsMouse, Properties.color)
                         visible: appIcon.status !== Image.Ready
                     }
 
@@ -582,7 +592,7 @@ Item {
                         Layout.maximumWidth: 84
                         elide: Text.ElideRight
                         text: !root.player ? "No player" : (root.player.identity || "Player")
-                        color: Properties.color
+                        color: Colors.onFill(sourceHover.containsMouse, Properties.color)
                         font.pixelSize: Tokens.font.caption
                         font.bold: true
                     }
@@ -591,14 +601,14 @@ Item {
                         font.family: Properties.fontFamily
                         visible: root.player !== null
                         text: "·"
-                        color: Colors.fade(0.35)
+                        color: Colors.onFill(sourceHover.containsMouse, Colors.fade(0.35))
                         font.pixelSize: Tokens.font.caption
                     }
                     Text {
                         font.family: Properties.fontFamily
                         visible: root.player !== null
                         text: root.player?.deviceKind === "phone" ? "󰄜" : "󰍹"
-                        color: root.player?.remote ? Colors.color6 : Colors.fade(0.6)
+                        color: root.player?.remote ? Colors.accent : Colors.onFill(sourceHover.containsMouse, Colors.fade(0.6))
                         font.pixelSize: Tokens.font.caption
                     }
                     Text {
@@ -607,7 +617,7 @@ Item {
                         Layout.maximumWidth: 92
                         elide: Text.ElideRight
                         text: root.player?.deviceName ?? ""
-                        color: root.player?.remote ? Colors.color6 : Colors.fade(0.6)
+                        color: root.player?.remote ? Colors.accent : Colors.fade(0.6)
                         font.pixelSize: Tokens.font.caption
                         font.bold: root.player?.remote ?? false
                     }
@@ -664,18 +674,20 @@ Item {
                 implicitWidth: 26; implicitHeight: 26
                 radius: Tokens.radius.md
                 border.color: Colors.line(jumpHover.containsMouse ? 0.28 : 0.18)
-                border.width: 0.5
-                gradient: ButtonGradient { hovered: jumpHover.containsMouse }
+                border.width: mface2.on ? 0 : Tokens.border.hair
+                gradient: ButtonGradient { hovered: jumpHover.containsMouse; clear: mface2.on }
+                // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                ButtonFace { id: mface2; hovered: jumpHover.containsMouse }
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                    radius: Tokens.radius.md; color: Colors.dim(0.1)
+                    radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface2.on
                 }
                 Text {
                     font.family: Properties.fontFamily
                     anchors.centerIn: parent
                     text: "󰏌"
                     font.pixelSize: Tokens.font.body
-                    color: Properties.color
+                    color: Colors.onFill(jumpHover.containsMouse, Properties.color)
                 }
                 Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                 MouseArea {
@@ -738,20 +750,22 @@ Item {
                     height: 34
                     radius: Tokens.radius.md
                     border.color: Colors.line(shuffleHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: shuffleHover.containsMouse }
+                    border.width: mface3.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: shuffleHover.containsMouse; clear: mface3.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface3; hovered: shuffleHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface3.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: "󰒝"
                         font.pixelSize: 15
-                        // Active = Colors.color6, inactive = dim white
-                        color: root.player && root.player.shuffle
-                               ? Colors.color6 : Colors.fade(0.35)
+                        // Active = Colors.accent, inactive = dim white
+                        color: Colors.onFill(shuffleHover.containsMouse, root.player && root.player.shuffle
+                               ? Colors.accent : Colors.fade(0.35))
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {
@@ -775,19 +789,21 @@ Item {
                     visible: root.showPrev
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(prevHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: prevHover.containsMouse }
+                    border.width: mface4.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: prevHover.containsMouse; clear: mface4.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface4; hovered: prevHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface4.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: "󰒮"
                         font.pixelSize: Tokens.font.title
-                        color: root.player && root.player.canGoPrevious
-                               ? Properties.color : Colors.fade(0.25)
+                        color: Colors.onFill(prevHover.containsMouse, root.player && root.player.canGoPrevious
+                               ? Properties.color : Colors.fade(0.25))
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {
@@ -810,18 +826,20 @@ Item {
                     visible: root.showBack
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(skipBackHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: skipBackHover.containsMouse }
+                    border.width: mface5.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: skipBackHover.containsMouse; clear: mface5.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface5; hovered: skipBackHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface5.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: String.fromCodePoint(0xF0D2A)
                         font.pixelSize: Tokens.font.title
-                        color: Properties.color
+                        color: Colors.onFill(skipBackHover.containsMouse, Properties.color)
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {
@@ -844,19 +862,21 @@ Item {
                     visible: root.showPlay
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(playHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: playHover.containsMouse }
+                    border.width: mface6.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: playHover.containsMouse; clear: mface6.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface6; hovered: playHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface6.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: root.player && root.player.isPlaying ? "󰏤" : "󰐊"
                         font.pixelSize: Tokens.font.titleLarge
-                        color: !root.player || root.player.mpris || root.player.canTogglePlaying
-                               ? Properties.color : Colors.fade(0.25)
+                        color: Colors.onFill(playHover.containsMouse, !root.player || root.player.mpris || root.player.canTogglePlaying
+                               ? Properties.color : Colors.fade(0.25))
                         // a remote command waits for the phone to confirm (up to a few seconds)
                         opacity: root.player?.busy ? 0.5 : 1
                         Behavior on opacity { NumberAnimation { duration: Anim.normal } }
@@ -885,19 +905,21 @@ Item {
                     visible: root.showNext
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(nextHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: nextHover.containsMouse }
+                    border.width: mface7.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: nextHover.containsMouse; clear: mface7.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface7; hovered: nextHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface7.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: "󰒭"
                         font.pixelSize: Tokens.font.title
-                        color: root.player && root.player.canGoNext
-                               ? Properties.color : Colors.fade(0.25)
+                        color: Colors.onFill(nextHover.containsMouse, root.player && root.player.canGoNext
+                               ? Properties.color : Colors.fade(0.25))
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {
@@ -920,18 +942,20 @@ Item {
                     visible: root.showFwd
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(skipFwdHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: skipFwdHover.containsMouse }
+                    border.width: mface8.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: skipFwdHover.containsMouse; clear: mface8.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface8; hovered: skipFwdHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface8.on
                     }
                     Text {
                         font.family: Properties.fontFamily
                         anchors.centerIn: parent
                         text: String.fromCodePoint(0xF0D71)
                         font.pixelSize: Tokens.font.title
-                        color: Properties.color
+                        color: Colors.onFill(skipFwdHover.containsMouse, Properties.color)
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {
@@ -955,11 +979,13 @@ Item {
                     visible: root.showLoop
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(repeatHover.containsMouse ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: repeatHover.containsMouse }
+                    border.width: mface9.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: repeatHover.containsMouse; clear: mface9.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: mface9; hovered: repeatHover.containsMouse }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 0.8; anchors.topMargin: 1.5
-                        radius: Tokens.radius.md; color: Colors.dim(0.1)
+                        radius: Tokens.radius.md; color: Colors.dim(0.1); visible: !mface9.on
                     }
                     Text {
                         font.family: Properties.fontFamily
@@ -972,12 +998,13 @@ Item {
                             return "󰑖"
                         }
                         // Color: colored for All and Track, dim for None
-                        color: {
+                        readonly property color baseColor: {
                             if (!root.player) return Colors.fade(0.35)
                             if (root.player.loopState === MprisLoopState.None)
                                 return Colors.fade(0.35)
-                            return Colors.color6
+                            return Colors.accent
                         }
+                        color: Colors.onFill(repeatHover.containsMouse, baseColor)
                     }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     MouseArea {

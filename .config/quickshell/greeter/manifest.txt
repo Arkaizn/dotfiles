@@ -9,6 +9,7 @@ modules/lockscreen/parts/AuthCard.qml
 modules/lockscreen/parts/PowerRow.qml
 modules/lockscreen/parts/LockChip.qml
 modules/lockscreen/parts/CapsLock.qml
+modules/lockscreen/parts/LockDecor.qml
 components/SearchField.qml
 components/FieldBackground.qml
 components/IconButton.qml
@@ -18,6 +19,9 @@ components/HoverTip.qml
 components/Spinner.qml
 components/ButtonBackground.qml
 components/ButtonGradient.qml
+components/ButtonEdge.qml
+components/ThemeCut.qml
+components/outline.js
 components/ConfirmArm.qml
 services/Colors.qml
 services/Properties.qml

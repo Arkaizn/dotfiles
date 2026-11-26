@@ -39,7 +39,7 @@ Slider {
         radius: width / 2
         color: root.pressed ? Colors.ink : Colors.fade(0.93)
         border.color: Colors.line(0.33)
-        border.width: 1
+        border.width: Tokens.border.thin
         scale: root.pressed ? 1.15 : root.hovered ? 1.08 : 1
         Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
         FocusRing { controlRadius: parent.radius; shown: root.visualFocus }

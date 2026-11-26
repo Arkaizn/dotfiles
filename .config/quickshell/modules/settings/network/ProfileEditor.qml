@@ -206,13 +206,13 @@ ColumnLayout {
             }
             Rectangle {
                 width: 40; height: 40; radius: 20
-                color: Colors.alpha(Colors.color6, ed.isActive ? 0.18 : 0.06)
+                color: Colors.alpha(Colors.accent, ed.isActive ? 0.18 : 0.06)
                 border.width: 1.5
-                border.color: ed.isActive ? Colors.color6 : Colors.fade(0.2)
+                border.color: ed.isActive ? Colors.accent : Colors.fade(0.2)
                 Text {
                     anchors.centerIn: parent
                     text: Network.typeIcon(ed.type)
-                    color: ed.isActive ? Colors.color6 : Colors.fade(0.7)
+                    color: ed.isActive ? Colors.accent : Colors.fade(0.7)
                     font.pixelSize: Tokens.font.title
                     font.family: Properties.fontFamily
                 }
@@ -1055,7 +1055,7 @@ ColumnLayout {
                             x: 16
                             y: 10
                             text: prop.section
-                            color: Colors.color6
+                            color: Colors.accent
                             font.pixelSize: Tokens.font.caption
                             font.bold: true
                             font.family: Properties.fontFamily
@@ -1066,7 +1066,7 @@ ColumnLayout {
                             spacing: Tokens.space.s8
                             Rectangle {
                                 width: 6; height: 6; radius: 3
-                                color: Colors.color6
+                                color: Colors.accent
                                 opacity: ed.changed(prop.modelData) ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: Anim.normal } }
                             }
@@ -1121,9 +1121,9 @@ ColumnLayout {
         visible: Layout.preferredHeight > 0.5
         clip: Math.abs(Layout.preferredHeight - (barRow.implicitHeight + 22)) > 0.5   // only while sliding
         radius: Tokens.radius.card
-        color: Colors.alpha(Colors.color6, 0.12)
+        color: Colors.alpha(Colors.accent, 0.12)
         border.width: Properties.panelBorderWidth
-        border.color: Colors.alpha(Colors.color6, 0.4)
+        border.color: Colors.alpha(Colors.accent, 0.4)
         Behavior on Layout.preferredHeight { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
 
         RowLayout {

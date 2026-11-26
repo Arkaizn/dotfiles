@@ -30,7 +30,7 @@ GridLayout {
         visible: root.apps.length === 0
         text: "Add apps in the options"
         color: Colors.fade(0.5)
-        font.pixelSize: 12
+        font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
     Repeater {
@@ -71,7 +71,7 @@ GridLayout {
                 text: app.modelData.name
                 elide: Text.ElideRight
                 color: Colors.ink
-                font.pixelSize: 11
+                font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
             }
             MouseArea {

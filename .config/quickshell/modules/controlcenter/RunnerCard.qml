@@ -16,6 +16,7 @@ import qs.services.lib
 // by itself ("Back online") and the card goes.
 Card {
     id: root
+    cut: true
 
     property real gap: 0                   // the spacing of the column it sits in (folded away with it)
     readonly property bool playing: phase === "run"

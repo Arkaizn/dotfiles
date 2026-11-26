@@ -70,12 +70,12 @@ ColumnLayout {
             RowLayout {
                 anchors { fill: parent; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s10 }
                 spacing: Tokens.space.s8
-                Text { text: "󰖂"; color: row.modelData.on ? Colors.color6 : Colors.fade(0.4); font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
+                Text { text: "󰖂"; color: row.modelData.on ? Colors.accent : Colors.fade(0.4); font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
                 Text { font.family: Properties.fontFamily; Layout.fillWidth: true; text: row.modelData.name; color: Colors.ink; font.pixelSize: Tokens.font.small; elide: Text.ElideRight }
                 Text {
                     font.family: Properties.fontFamily
                     text: row.busy ? (row.modelData.login ? "log in in the browser…" : "…") : row.modelData.login ? "Log in" : row.modelData.detail
-                    color: row.modelData.login ? Colors.color6 : Colors.fade(0.55)
+                    color: row.modelData.login ? Colors.accent : Colors.fade(0.55)
                     font.pixelSize: Tokens.font.caption
                 }
             }

@@ -25,7 +25,7 @@ Rectangle {
             id: glyph
             anchors.verticalCenter: parent.verticalCenter
             text: root.action === Qt.LinkAction ? FmIcons.g.link : root.action === Qt.CopyAction ? FmIcons.g.copy : FmIcons.g.folderOpen
-            color: Colors.onAccent
+            color: Colors.accentText
             font.pixelSize: Tokens.font.body
             font.family: Properties.fontFamily
         }
@@ -33,7 +33,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, Tokens.size.row * 8)
             text: (root.action === Qt.LinkAction ? "Link in " : root.action === Qt.CopyAction ? "Copy into " : "Into ") + root.name
-            color: Colors.onAccent
+            color: Colors.accentText
             font.pixelSize: Tokens.font.small
             font.bold: true
             font.family: Properties.fontFamily

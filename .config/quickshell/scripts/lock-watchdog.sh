@@ -2,8 +2,9 @@
 # Fail-closed login lock (niri, spawned from startup.kdl): if the session isn't
 # locked TIMEOUT seconds after niri started, run ACTION. A shell that is still
 # starting then (a qs process runs, but neither the lock nor its "no lock
-# needed" marker is there yet: the first, cold login of a boot can take ~4 s)
-# gets until MAX_WAIT; without a qs process it acts at TIMEOUT as before.
+# needed" marker is there yet: the first, cold login of a boot can take ~4 s;
+# start-shell.sh still waiting for niri's GPU counts as starting too)
+# gets until MAX_WAIT; without a qs process (or start-shell.sh) it acts at TIMEOUT as before.
 #
 # ACTION:
 #   auto      swaylock if installed, else logout
@@ -12,7 +13,8 @@
 #             (note: greetd's default_session autologins too, so this starts
 #             a new, unlocked session rather than showing a login prompt)
 TIMEOUT=4
-MAX_WAIT=12
+# > start-shell.sh's WAIT_MAX (20 s, waiting for niri's GPU) + a cold shell start (~4 s)
+MAX_WAIT=28
 ACTION=auto
 
 log() {
@@ -48,6 +50,13 @@ no_lock_needed() {
     [ -n "${XDG_RUNTIME_DIR:-}" ] && { read -r want sock < "$XDG_RUNTIME_DIR/quickshell-login-lock"; } 2>/dev/null
     [ "$want" = none ] && [ -n "${NIRI_SOCKET:-}" ] && [ "$sock" = "$NIRI_SOCKET" ]
 }
+# a qs process of ours, or start-shell.sh (which execs qs) still waiting for niri's GPU
+starting() {
+    pgrep -u "$(id -u)" -x qs >/dev/null && return 0
+    local pid=""
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && read -r pid < "$XDG_RUNTIME_DIR/quickshell-start-shell.pid" 2>/dev/null
+    [[ "$pid" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'scripts/start-shell\.sh'
+}
 late() { awk -v s="$start" -v now="$(cut -d' ' -f1 /proc/uptime)" 'BEGIN { printf "%.1f", now - s }'; }
 
 while :; do
@@ -61,7 +70,7 @@ while :; do
     fi
     # still starting: a qs process of ours runs and the hard limit isn't reached
     over=$(awk -v s="$start" -v m="$MAX_WAIT" -v now="$(cut -d' ' -f1 /proc/uptime)" 'BEGIN { print (now >= s + m) ? 1 : 0 }')
-    if [ "$over" = 1 ] || ! pgrep -u "$(id -u)" -x qs >/dev/null; then
+    if [ "$over" = 1 ] || ! starting; then
         break
     fi
     sleep 0.25

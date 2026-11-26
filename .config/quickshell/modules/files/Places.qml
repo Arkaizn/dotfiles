@@ -172,9 +172,11 @@ Flickable {
         width: target ? target.width : last.width
         height: target ? target.height : last.height
         radius: Tokens.radius.lg
-        border.width: Tokens.border.control
+        border.width: plface1.on ? 0 : (Tokens.border.control)
         border.color: Colors.line(0.24)
-        gradient: ButtonGradient { hovered: true }
+        gradient: ButtonGradient { hovered: true; clear: plface1.on }
+        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+        ButtonFace { id: plface1; hovered: true }
         opacity: on ? 1 : 0
         scale: travel.running ? 0.97 : 1
         onTargetChanged: if (opacity > 0) travel.restart()

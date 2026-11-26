@@ -21,9 +21,17 @@ Rectangle {
     Layout.preferredHeight: (info?.height ?? 0) > 0 ? (info?.height ?? 0) : -1
     Layout.minimumHeight: (info?.min ?? 0)
     radius: (card.dash?.radius ?? 0) * (wideColumn ? 0.75 : 1)
-    color: Colors.surfaceCardRaised
-    border.width: Properties.panelBorderWidth
+    color: cutBg.on ? "transparent" : Colors.surfaceCardRaised
+    border.width: cutBg.on ? 0 : Properties.panelBorderWidth
     border.color: Properties.cardBorder
+
+    // the theme's cut corners (TH-D12); off with Blur
+    CutCard {
+        id: cutBg
+        fill: Colors.surfaceCardRaised
+        stroke: Properties.cardBorder
+        strokeWidth: Properties.panelBorderWidth
+    }
     rotation: (card.dash?.editing ?? false) && !dragged ? EditMode.wiggle(EditMode.seed(modelData), 0.5) : 0
     opacity: dragged ? 0.3 : 1
 

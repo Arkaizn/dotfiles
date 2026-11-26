@@ -153,8 +153,8 @@ ColumnLayout {
                                 implicitWidth: 44; implicitHeight: 36
                                 radius: Tokens.radius.md
                                 color: row.open ? Colors.fade(0.14) : glyphHover.hovered ? Colors.fade(0.1) : Colors.fade(0.05)
-                                border.width: 1
-                                border.color: row.open ? Colors.color6 : Colors.fade(0.12)
+                                border.width: Tokens.border.thin
+                                border.color: row.open ? Colors.accent : Colors.fade(0.12)
                                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                                 Text {
                                     anchors.centerIn: parent
@@ -235,10 +235,10 @@ ColumnLayout {
                                         anchors.fill: parent
                                         anchors.margins: 3
                                         radius: Tokens.radius.md
-                                        color: cell.current ? Colors.alpha(Colors.color6, 0.22)
+                                        color: cell.current ? Colors.alpha(Colors.accent, 0.22)
                                              : cellHover.hovered ? Colors.fade(0.1) : "transparent"
                                         border.width: cell.current ? 1 : 0
-                                        border.color: Colors.color6
+                                        border.color: Colors.accent
                                         scale: cellHover.hovered ? 1.12 : 1
                                         Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
                                         Text {

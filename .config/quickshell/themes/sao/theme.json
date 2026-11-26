@@ -1,0 +1,157 @@
+{
+  "id": "sao",
+  "name": "Sword Art Online",
+  "description": "Light floating game-menu windows with orange; battery as an HP bar; a dark mode variant.",
+  "parts": {
+    "palette": {
+      "mode": "light",
+      "pywalDefault": false,
+      "panelAlpha": 0.9,
+      "colors": {
+        "background": "#f4f6f9",
+        "panel": "#f4f6f9e6",
+        "ink": "#3a3f47",
+        "accent": "#f09a0a",
+        "onAccent": "#3a3f47",
+        "info": "#3d9be9",
+        "danger": "#e5484d",
+        "shadow": "#1e32503d",
+        "hpGood": "#7ed321",
+        "hpWarn": "#f5c518",
+        "hpLow": "#e5484d",
+        "hpFrame": "#3d434d",
+        "card": "#ffffffb8",
+        "raised": "#e2e7ee",
+        "field": "#e8ecf2",
+        "muted": "#5f6873"
+      },
+      "signature": [
+        "accent",
+        "onAccent",
+        "info",
+        "danger",
+        "hpGood",
+        "hpWarn",
+        "hpLow",
+        "hpFrame"
+      ],
+      "tint": [
+        "background",
+        "panel",
+        "card",
+        "raised",
+        "field"
+      ],
+      "defaultVariant": "light",
+      "variantNames": {
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "variantModes": {
+        "light": "light",
+        "dark": "dark"
+      },
+      "variants": {
+        "light": {},
+        "dark": {
+          "shadow": "#00000073",
+          "background": "#1d2128",
+          "panel": "#20242cf7",
+          "ink": "#e9edf3",
+          "muted": "#9aa4b2",
+          "card": "#2a2f38",
+          "raised": "#2a2f38",
+          "field": "#2a2f38"
+        }
+      }
+    },
+    "typography": {
+      "display": "URW Gothic",
+      "clockWeight": 300,
+      "labelCase": "upper",
+      "labelTracking": 0.1
+    },
+    "shape": {
+      "outline": "rounded",
+      "join": "concave",
+      "joinRadius": 22,
+      "barRadius": 25,
+      "barButtonRadius": 16,
+      "panelRadius": 22,
+      "popupRadius": 14,
+      "dialogRadius": 14,
+      "workspaceMarker": "disc"
+    },
+    "effects": {
+      "blur": true,
+      "shadow": true,
+      "shadowY": 14,
+      "shadowBlur": 34
+    },
+    "motion": {
+      "workspace": "glide",
+      "durations": {
+        "theme": 480,
+        "panelIn": 300,
+        "panelOut": 180,
+        "workspace": 200,
+        "hp": 300,
+        "hpSweep": 600,
+        "button": 140
+      }
+    },
+    "surfaceOpen": {
+      "kind": "rise",
+      "popup": [
+        300,
+        180
+      ],
+      "notification": [
+        300,
+        180
+      ],
+      "dialog": [
+        300,
+        180
+      ]
+    },
+    "popups": {
+      "frame": "system"
+    },
+    "dialogs": {
+      "frame": "system",
+      "words": {
+        "polkitTitle": "System request",
+        "polkitOk": "Allow"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "clockFx": "soft",
+      "clockFxColor": "#1e3c6459",
+      "words": {
+        "hello": "Welcome back, {name}",
+        "greet": "Select your player",
+        "lockedSince": "Logged out of the field since {time}",
+        "anyKey": "Any key to log in",
+        "anyKeyGreeter": "Any key to log in"
+      }
+    },
+    "decorations": {},
+    "transition": {
+      "kind": "disc",
+      "ms": 480
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/sao",
+      "default": "~/Pictures/Wallpapers/themes/sao/wallpaper.jpg",
+      "variants": {
+        "dark": "~/Pictures/Wallpapers/themes/sao/dark.jpg"
+      }
+    },
+    "extras": {
+      "hpBar": true,
+      "variantPicker": true
+    }
+  }
+}

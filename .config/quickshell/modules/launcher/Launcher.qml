@@ -201,6 +201,10 @@ PanelWindow {
     readonly property var _flR: _m(cardU + cardAlong, 0, flare, flare)
     readonly property var _flRc: _m(cardU + cardAlong, 0, flare * 2, flare * 2)
 
+    // a theme's cut far corners (ORV v10) out of the blur, as stairs (Region has no diagonals); none otherwise
+    readonly property var _cutStairs: outline.railed
+        ? Outline.cutStairs(cardAlong + flare * 2, cardDepth, outline.farCuts, 3).map(s => _m(cardU - flare + s.x, s.y, s.w, s.h)) : []
+
     BackgroundEffect.blurRegion: Region {
         x: root._card.x; y: root._card.y
         width: root._card.w; height: root._card.h
@@ -225,6 +229,23 @@ PanelWindow {
                 width: root._flRc.w; height: root._flRc.h
             }
         }
+        // ORV's cut corners (6 stairs: 2 corners × 3)
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[0] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[1] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[2] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[3] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[4] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._cutStairs[5] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        // while a theme's open / close plays: only what is drawn (SurfaceOpen.cover)
+        Region { intersection: Intersection.Intersect; readonly property bool on: launcherOpen.playing
+                 x: on ? launcherOpen.x + launcherOpen.cover.x : 0; y: on ? launcherOpen.y + launcherOpen.cover.y : 0
+                 width: on ? launcherOpen.cover.width : 100000; height: on ? launcherOpen.cover.height : 100000 }
     }
 
     PopupAnimation {
@@ -238,7 +259,22 @@ PanelWindow {
         distance: (root.vertical ? card.width : card.collapsedHeight) + root.flare
         enterDuration: Anim.panelIn
         exitDuration: Anim.panelOut
+        surfaceOpen: launcherOpen
         onExitFinished: { root.visible = false; unloadTimer.restart() }
+    }
+    // the theme's surface-open animation (Looks.parts.surfaceOpen; not with Blur): over
+    // the card and its inverted corners, a snapshot of that part of `rect` (a sibling of
+    // rect, or hiding rect would hide this too)
+    readonly property var _cardArea: vertical ? Qt.rect(card.x, card.y - flare, card.width, card.height + flare * 2)
+                                              : Qt.rect(card.x - flare, card.y, card.width + flare * 2, card.height)
+    SurfaceOpen {
+        id: launcherOpen
+        target: rect
+        role: "launcher"
+        sourceRect: root._cardArea
+        x: rect.x + root._cardArea.x; y: rect.y + root._cardArea.y
+        width: root._cardArea.width; height: root._cardArea.height
+        z: 5
     }
     // 30 s after closing, the heavy views (wallpaper grid, clipboard history,
     // connections, keybinds) unload: every open picks its mode anyway, so going
@@ -383,7 +419,13 @@ PanelWindow {
                 height: root.cardDepth
                 preferredRendererType: Shape.CurveRenderer
 
-                readonly property string path: Outline.panel(
+                // a theme with rails (ORV v10): cut far corners, the near edge on the screen edge
+                readonly property bool railed: launcherRails.on
+                readonly property real cut: (Looks.parts.shape?.cuts?.panel ?? 0)
+                readonly property var farCuts: ({ tl: 0, tr: 0, br: { cut: Math.min(cut, root.cardDepth / 2) }, bl: { cut: Math.min(cut, root.cardDepth / 2) } })
+                readonly property string path: railed
+                    ? Outline.shaped(root.cardAlong + root.flare * 2, root.cardDepth, farCuts, Properties.panelBorderWidth / 2, true, 0)
+                    : Outline.panel(
                     root.flare, root.flare + root.cardAlong, root.cardDepth,
                     root.flare, root.flare, Properties.panelRadius, Properties.panelBorderWidth / 2)
 
@@ -394,10 +436,25 @@ PanelWindow {
                 }
                 ShapePath {
                     fillColor: "transparent"
-                    strokeColor: Properties.panelBorder
+                    strokeColor: outline.railed ? "transparent" : Properties.panelBorder
                     strokeWidth: Properties.panelBorderWidth
                     PathSvg { path: outline.path }
                 }
+            }
+            // the theme's rails: the near rail runs 8 px past the screen edge, no ornaments there
+            RailFrame {
+                id: launcherRails
+                z: 3
+                x: outline.x
+                y: -8
+                width: outline.width
+                height: root.cardDepth + 8
+                corners: outline.farCuts
+                readonly property var deco: Looks.parts.decorations ?? {}
+                readonly property var parts: deco.panel ?? []
+                diamond: deco.corners === "diamonds" ? 9 : 0
+                chevron: parts.includes("chevron-top") ? "bottom" : ""
+                brackets: parts.includes("corner-brackets") ? ["bl", "br"] : []
             }
         }
 
@@ -608,6 +665,18 @@ PanelWindow {
                     implicitHeight: root.modeBarHeight
                     spacing: Tokens.space.s8
 
+                    // the mode buttons; in a theme's icon strip (ORV v10) one frame with dividers, no gaps.
+                    // A plain Item round them: the frame can't sit inside the layout (it would take a slot)
+                    Item {
+                        implicitWidth: modeStrip.implicitWidth
+                        implicitHeight: modeStrip.implicitHeight
+                        ButtonEdge { kind: "strip"; wanted: modeStrip.strip }
+                    RowLayout {
+                        id: modeStrip
+                        anchors.fill: parent
+                        readonly property bool strip: (Properties.themeShape ?? {}).iconStrip === true
+                        spacing: strip ? 0 : Tokens.space.s8
+
                     Repeater {
                         model: [
                             { value: "apps",       glyph: Icons.get("modeApps"), tip: "Apps" },
@@ -620,11 +689,16 @@ PanelWindow {
 
                         IconButton {
                             required property var modelData
+                            required property int index
                             icon: modelData.glyph
                             tooltip: modelData.tip
                             active: root.mode === modelData.value
+                            stripped: true
+                            stripFirst: index === 0
                             onClicked: root.mode = modelData.value
                         }
+                    }
+                    }
                     }
 
                     Item { Layout.fillWidth: true }

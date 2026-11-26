@@ -93,7 +93,7 @@ ColumnLayout {
                     spacing: Tokens.space.s8
                     Text {
                         text: root.days === 1 ? U.dayNames[U.weekday(head.modelData)] : U.dayShort[U.weekday(head.modelData)]
-                        color: head.today ? Colors.color6 : U.weekday(head.modelData) >= 5 ? Colors.fade(0.32) : Colors.fade(0.5)
+                        color: head.today ? Colors.accent : U.weekday(head.modelData) >= 5 ? Colors.fade(0.32) : Colors.fade(0.5)
                         font.pixelSize: Tokens.font.small
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -102,12 +102,12 @@ ColumnLayout {
                         implicitWidth: Math.max(30, dnum.implicitWidth + 14)
                         implicitHeight: 30
                         radius: 15
-                        color: head.today ? Colors.color6 : dayHover.hovered ? Colors.fade(0.1) : "transparent"
+                        color: head.today ? Colors.accent : dayHover.hovered ? Colors.fade(0.1) : "transparent"
                         Text {
                             id: dnum
                             anchors.centerIn: parent
                             text: head.modelData.getDate()
-                            color: head.today ? U.onColor(Colors.color6) : U.weekday(head.modelData) >= 5 ? Colors.fade(0.6) : Colors.ink
+                            color: head.today ? U.onColor(Colors.accent) : U.weekday(head.modelData) >= 5 ? Colors.fade(0.6) : Colors.ink
                             font.pixelSize: Tokens.font.subtitle
                             font.bold: true
                             font.family: Properties.fontFamily
@@ -341,7 +341,7 @@ ColumnLayout {
                                 anchors.fill: parent
                                 visible: col.today && root.days > 1
                                 radius: Tokens.radius.md
-                                color: Colors.alpha(Colors.color6, 0.04)
+                                color: Colors.alpha(Colors.accent, 0.04)
                             }
 
                             // empty space: click selects the day, double-click adds an
@@ -384,9 +384,9 @@ ColumnLayout {
                                 y: slots.fromMin / 60 * root.hourHeight
                                 height: (slots.toMin - slots.fromMin) / 60 * root.hourHeight
                                 radius: 7
-                                color: Colors.alpha(Colors.color6, 0.25)
+                                color: Colors.alpha(Colors.accent, 0.25)
                                 border.width: 1.5
-                                border.color: Colors.color6
+                                border.color: Colors.accent
                                 z: 4
                                 Text {
                                     anchors { left: parent.left; top: parent.top; margins: Tokens.space.s6 }
@@ -405,7 +405,7 @@ ColumnLayout {
                                     id: block
                                     required property var modelData
                                     readonly property var ev: modelData.ev
-                                    readonly property color calColor: CalendarStore.calendarMap[ev.calendar]?.color ?? Colors.color6
+                                    readonly property color calColor: CalendarStore.calendarMap[ev.calendar]?.color ?? Colors.accent
                                     readonly property bool writable: !(CalendarStore.calendarMap[ev.calendar]?.readOnly ?? true)
                                     readonly property real colW: col.width / modelData.cols
 
@@ -435,7 +435,7 @@ ColumnLayout {
                                     clip: !compact
                                     color: Qt.rgba(calColor.r, calColor.g, calColor.b, dragging ? 0.55 : body.containsMouse ? 0.4 : 0.28)
                                     border.width: picked ? 2 : dragging ? 1.5 : 1
-                                    border.color: picked ? Colors.color6 : dragging ? block.calColor : Qt.rgba(calColor.r, calColor.g, calColor.b, 0.55)
+                                    border.color: picked ? Colors.accent : dragging ? block.calColor : Qt.rgba(calColor.r, calColor.g, calColor.b, 0.55)
                                     Behavior on color { ColorAnimation { duration: Anim.fast } }
 
                                     Rectangle {
@@ -456,11 +456,11 @@ ColumnLayout {
                                         anchors.verticalCenter: block.compact ? parent.verticalCenter : undefined
                                         width: 14; height: 14; radius: 7
                                         z: 2
-                                        color: Colors.color6
+                                        color: Colors.accent
                                         Text {
                                             anchors.centerIn: parent
                                             text: "󰄬"
-                                            color: U.onColor(Colors.color6)
+                                            color: U.onColor(Colors.accent)
                                             font.pixelSize: Tokens.font.micro
                                             font.family: Properties.fontFamily
                                         }
@@ -474,7 +474,7 @@ ColumnLayout {
                                         height: 15
                                         radius: 5
                                         color: Colors.alpha(Colors.background, 0.85)
-                                        border.width: 1
+                                        border.width: Tokens.border.thin
                                         border.color: Qt.rgba(block.calColor.r, block.calColor.g, block.calColor.b, 0.7)
                                         Text {
                                             id: compactText

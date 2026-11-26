@@ -31,6 +31,16 @@ function resolve(cfg) {
     return o
 }
 
+// A theme's lock / login screen words (Properties.themeLock.words, ThemeEngine.lockLayer) with
+// {name} and {time} filled in; `fallback` when the theme has none. Shown as plain text.
+//   LockItems.words(Properties.themeLock, "lockedSince", { time: "18:55" }, "Locked since 18:55")
+function words(look, key, vars, fallback) {
+    const w = look && look.words ? look.words[key] : undefined
+    if (typeof w !== "string" || w === "") return fallback
+    vars = vars || {}
+    return w.replace(/\{(name|time)\}/g, (m, k) => typeof vars[k] === "string" ? vars[k] : "")
+}
+
 // "" when fine, else the message
 function check(key, v) {
     const it = items.find(i => i.key === key)

@@ -154,7 +154,7 @@ ColumnLayout {
                 implicitHeight: cf.implicitHeight + 24
                 radius: Tokens.radius.lg
                 color: Colors.alpha(Colors.warning, 0.07)
-                border.width: 1
+                border.width: Tokens.border.thin
                 border.color: Colors.alpha(Colors.warning, 0.4)
                 ColumnLayout {
                     id: cf

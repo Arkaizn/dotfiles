@@ -72,7 +72,26 @@ Singleton {
         "buttonHeight", "buttonWidth", "buttonradius"
     ]
     property var defaults: ({})
+    // a theme's values for these keys (services/Looks.qml writes it): the default under my
+    // own setting. Empty with Blur, and in the greeter (no theme engine there yet).
+    property var themeLayer: ({})
+    onThemeLayerChanged: applySettings()
     property var walLinked: ({})   // keys currently bound to a pywal color
+    // a theme without blur behind its panels (services/Looks.qml writes it, e.g. Bleach
+    // 0.94): panelColor never goes below this alpha, mine or the theme's, so nothing
+    // shows through unblurred. 0 = no floor (Blur, the greeter).
+    property real panelAlphaFloor: 0
+    // a theme's shape values that have no setting of their own (services/Looks.qml;
+    // empty with Blur and in a greeter without theme data): cardRadius, dialogRadius,
+    // fieldRadius, buttonRadius, barButtonRadius, barBorder. Read by Tokens.radius / border.
+    property var themeShape: ({})
+    // a theme's display type (display family, weight, case, italic, tracking, clock weight):
+    // Tokens.font.display*; empty with Blur and in the greeter
+    property var themeType: ({})
+    // a theme's lock / login screen look (Looks.lockLayer; in the greeter Greeter.applyLook): words,
+    // colon colour, clock effect and weight. Empty with Blur: the lockscreen parts show today's look
+    property var themeLock: ({})
+    function floored(c) { return c.a >= panelAlphaFloor ? c : Qt.rgba(c.r, c.g, c.b, panelAlphaFloor) }
     // defaults that follow the theme (the panel look of the settings app: the
     // pywal background at 86 %, text and borders in the light / dark ink)
     readonly property var themeDefaults: ({
@@ -114,8 +133,12 @@ Singleton {
         const o = Settings.properties
         const linked = {}
         for (const k of settingKeys) {
-            const v = o[k] !== undefined ? o[k] : (themeDefaults[k] ?? defaults[k])
-            if (v?.wal !== undefined) {
+            const v = o[k] !== undefined ? o[k] : (themeLayer[k] !== undefined ? themeLayer[k] : (themeDefaults[k] ?? defaults[k]))
+            if (k === "panelColor" && v !== undefined && v !== null) {
+                const fixed = v?.wal === undefined ? Qt.color(v) : null
+                root[k] = Qt.binding(() => root.floored(fixed ?? root.walColor(v)))
+                linked[k] = true   // a binding: replaced on the next change
+            } else if (v?.wal !== undefined) {
                 root[k] = Qt.binding(() => root.walColor(v))
                 linked[k] = true
             } else if (k === "color" && typeof v === "string") {

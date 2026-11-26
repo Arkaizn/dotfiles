@@ -5,6 +5,7 @@ import qs.components
 import qs.services
 import ".."
 import "../network"
+import "../theme"
 
 // Settings profiles (services/SettingsProfiles.qml): save chosen settings
 // groups under a name, switch between profiles (also: the icons at the bottom
@@ -99,7 +100,7 @@ ColumnLayout {
                 first: index === 0 && SettingsProfiles.error === "" && page.msg === "" && page.importList.length === 0
                 wide: true
                 label: p.name + (p.name === SettingsProfiles.active ? "  ·  active" : "")
-                desc: p.broken ? "󰀦 not valid JSON" : p.groups.map(g => Settings.groupLabel(g)).join(", ") + (p.hasColors ? " + colors" : "")
+                desc: p.broken ? "󰀦 not valid JSON" : "Theme: " + p.theme + "  ·  " + p.themeSummary + (p.groups.length > 0 ? "  ·  " + p.groups.map(g => Settings.groupLabel(g)).join(", ") : "") + (p.hasColors ? " + colors" : "")
                       + (p.saved ? "  ·  saved " + p.saved.slice(0, 16).replace("T", " ") : "")
                 ColumnLayout {
                   spacing: Tokens.space.s8
@@ -111,6 +112,15 @@ ColumnLayout {
                         tooltip: "Icon in the switcher at the bottom of the sidebar"
                         interactive: !p.broken
                         onClicked: page.iconFor = page.iconFor === p.name ? "" : p.name
+                    }
+                    // its theme: a small mock in the theme's colours (engine-profiles.png)
+                    ThemeCard {
+                        visible: !p.broken
+                        themeId: p.themeId ?? "blur"
+                        big: true
+                        interactive: false
+                        Layout.preferredWidth: 110
+                        Layout.preferredHeight: 44
                     }
                     Item { Layout.fillWidth: true }
                     ActionButton {
@@ -183,12 +193,12 @@ ColumnLayout {
         SettingRow {
             wide: true
             label: "What it contains"
-            desc: "machine-specific groups (monitors, connections, dotfiles, …) are off by default"
+            desc: "the theme (now: " + SettingsProfiles.themeName(Settings.looks) + ") is always saved with it; machine-specific groups (monitors, connections, dotfiles, …) are off by default"
             Flow {
                 Layout.fillWidth: true
                 spacing: Tokens.space.s6
                 Repeater {
-                    model: Settings.groups
+                    model: Settings.groups.filter(g => g !== "looks")
                     ValueChip {
                         required property string modelData
                         readonly property bool on: page.picked.includes(modelData)

@@ -157,7 +157,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: entry.modelData.label
-                        color: entry.selected ? Colors.color6 : Colors.ink
+                        color: entry.selected ? Colors.accent : Colors.ink
                         font.pixelSize: Tokens.font.small
                         font.bold: entry.selected
                         font.family: Properties.fontFamily

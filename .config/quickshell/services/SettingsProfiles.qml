@@ -19,6 +19,10 @@ import qs.services.lib
 // Applying checks the file with the same validation as an import (the
 // settings window registers it as `validator`), keeps the current values of
 // those groups for Undo, then replaces only the groups in the profile.
+// The theme (group `looks`, theme Phase 2 S9, Q2 = A) is always part of a profile:
+// Save stores it (Blur = {}), Apply switches to it through Looks.setTheme (with the
+// theme-switch transition); a profile from before themes (no `looks`) means Blur.
+// Your transition on / off stays as it is when a profile doesn't say.
 //
 //   qs ipc call profiles list | apply <name> | undo
 Singleton {
@@ -31,7 +35,32 @@ Singleton {
 
     // groups that describe this machine rather than taste: off by default
     readonly property var deviceGroups: ["monitors", "connections", "dotfiles", "settingsProfiles", "wizard", "health"]
-    function defaultGroups() { return Settings.groups.filter(g => !deviceGroups.includes(g) && Object.keys(Settings[g] ?? {}).length > 0) }
+    // `looks` isn't offered: every profile carries the theme (save() adds it)
+    function defaultGroups() { return Settings.groups.filter(g => g !== "looks" && !deviceGroups.includes(g) && Object.keys(Settings[g] ?? {}).length > 0) }
+    // a profile's theme, for the list: its name, "Blur" for none / an old profile, the id if this machine lacks it
+    // the profile's theme id ("blur" for none), its accent (the switcher's mark; "" = today's accent) and
+    // a one-line summary for the Profiles list (engine-profiles.png)
+    function themeIdOf(looks) { const id = looks?.active; return typeof id === "string" && id !== "" ? id : "blur" }
+    function themeAccent(looks) {
+        const id = themeIdOf(looks), t = Looks.themes[id], v = (looks?.variants ?? {})[id]
+        const c = (v && t?.parts?.palette?.variants?.[v]?.accent) || t?.parts?.palette?.colors?.accent
+        return typeof c === "string" ? (c.length === 9 ? "#" + c.slice(7, 9) + c.slice(1, 7) : c) : ""
+    }
+    function themeSummary(looks) {
+        const id = themeIdOf(looks), out = []
+        const per = (looks?.pywalPer ?? {})[id]
+        out.push(id === "blur" ? "pywal" : per === "wal" || (per !== "fixed" && looks?.pywal === true) ? "colours from wallpaper" : "fixed colours")
+        const mix = looks?.mixOn ? Object.keys(looks?.mix ?? {}).length : 0
+        const off = Array.isArray(looks?.off) ? looks.off.length : 0
+        out.push(mix + off === 0 ? "all parts" : [mix ? mix + " mixed" : "", off ? off + " off" : ""].filter(x => x).join(", "))
+        const v = (looks?.variants ?? {})[id]
+        if (v) out.push(Looks.themes[id]?.parts?.palette?.variantNames?.[v] ?? v)
+        return out.join(" · ")
+    }
+    function themeName(looks) {
+        const id = looks?.active ?? "blur"
+        return Looks.themes[id]?.name ?? (id === "blur" ? "Blur" : id + " (not on this machine)")
+    }
 
     property var profiles: []               // [{ name, file, saved, icon, groups, hasColors }]
     // a few icons to pick from (any glyph works in the file)
@@ -52,7 +81,9 @@ Singleton {
                     const p = JSON.parse(chunk.slice(nl + 1))
                     list.push({ name: chunk.slice(0, nl).replace(/.*\//, "").replace(/\.json$/, ""), file: chunk.slice(0, nl),
                                 saved: p.saved ?? "", icon: typeof p.icon === "string" ? p.icon : "",
-                                groups: Object.keys(p.settings ?? {}), hasColors: !!p.colors })
+                                groups: Object.keys(p.settings ?? {}).filter(g => g !== "looks"), hasColors: !!p.colors,
+                                theme: themeName(p.settings?.looks), themeId: themeIdOf(p.settings?.looks),
+                                themeAccent: themeAccent(p.settings?.looks), themeSummary: themeSummary(p.settings?.looks) })
                 } catch (e) {
                     list.push({ name: chunk.slice(0, nl).replace(/.*\//, "").replace(/\.json$/, ""), file: chunk.slice(0, nl), broken: true, groups: [] })
                 }
@@ -62,6 +93,8 @@ Singleton {
         hasUndo = Files.read(undoFile) !== ""
     }
     Component.onCompleted: refresh()
+    // theme names in the list come from the theme scan
+    Connections { target: Looks; function onThemesChanged() { root.refresh() } }
 
     function write(path, obj, cb) {
         Jobs.runInput(["sh", "-c", 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', "sh", path], JSON.stringify(obj, null, 2) + "\n", code => cb(code === 0))
@@ -79,6 +112,7 @@ Singleton {
         if (icon === undefined) icon = read(name)?.icon ?? ""
         const settings = {}
         for (const g of groups) if (Settings.groups.includes(g)) settings[g] = Settings[g] ?? {}
+        settings.looks = Settings.looks ?? {}           // always: the theme is part of every profile
         let colors = null
         if (withColors) { try { colors = JSON.parse(Files.read(home + "/.cache/wal/colors.json")) } catch (x) { colors = null } }
         write(dir + "/" + name + ".json", { name: name, saved: new Date().toISOString(), icon: icon, settings: settings, colors: colors }, ok => {
@@ -174,13 +208,15 @@ Singleton {
             const errs = validator(s)
             if (errs.length > 0) { error = errs.slice(0, 4).map(x => x.message).join("; "); return cb(false) }
         } else { error = "open the settings app once (it provides the checks)"; return cb(false) }
-        // undo: the current values of exactly these groups (+ colors if the profile has some)
+        // undo: the current values of exactly these groups and the theme (+ colors if the profile has some)
         const undo = { name: "undo", settings: {}, colors: null }
         for (const g of Object.keys(s)) undo.settings[g] = Settings[g] ?? {}
+        undo.settings.looks = Settings.looks ?? {}
         if (p.colors) { try { undo.colors = JSON.parse(Files.read(home + "/.cache/wal/colors.json")) } catch (x) {} }
         write(undoFile, undo, ok => {
             if (!ok) { error = "couldn't write the undo file"; return cb(false) }
-            for (const g of Object.keys(s)) Settings.setGroup(g, s[g])
+            for (const g of Object.keys(s)) if (g !== "looks") Settings.setGroup(g, s[g])
+            applyTheme(s.looks)
             if (s.monitors !== undefined) Monitors.write()
             hasUndo = true
             if (p.colors) {
@@ -188,6 +224,22 @@ Singleton {
                 write(f, p.colors, ok2 => { if (ok2) Theme.apply(f); cb(true) })
             } else cb(true)
         })
+    }
+
+    // the profile's theme state; the theme itself through Looks.setTheme (its transition).
+    // None (a profile from before themes) = Blur; the transition toggle stays mine unless set.
+    function applyTheme(looks) {
+        const want = looks && typeof looks === "object" && !Array.isArray(looks) ? looks : {}
+        const cur = Settings.looks ?? {}
+        const next = Object.assign({}, want)
+        if (next.transition === undefined && cur.transition !== undefined) next.transition = cur.transition
+        const target = typeof next.active === "string" ? next.active : "blur"
+        // everything but the switch itself first (mix, overrides, variant …), keeping today's theme
+        delete next.active
+        if (cur.active !== undefined) next.active = cur.active
+        Settings.setGroup("looks", next)
+        if (Looks.themes[target]) Looks.setTheme(target)
+        else Settings.set("looks", "active", target)      // not on this machine: kept, resolves to Blur
     }
 
     function undo(cb) {

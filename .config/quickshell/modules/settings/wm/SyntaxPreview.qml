@@ -18,7 +18,7 @@ Section {
     header: [
         Text {
             text: pv.error !== "" ? "rejected" : "valid"
-            color: pv.error !== "" ? Colors.red : Colors.color6
+            color: pv.error !== "" ? Colors.red : Colors.accent
             font.pixelSize: Tokens.font.caption
             font.bold: true
             font.family: Properties.fontFamily

@@ -1,6 +1,7 @@
 import Quickshell
 import QtQuick
 import QtQuick.Layouts
+import qs.components
 import qs.services
 import qs.services.lib
 
@@ -158,16 +159,19 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: 48
             radius: Tokens.radius.md
-            color: isCurrent ? Colors.alpha(Colors.color6, 0.16) : hover.hovered ? Colors.fade(0.08) : "transparent"
-            border.width: isCurrent ? 1 : 0
-            border.color: Colors.alpha(Colors.color6, 0.4)
+            color: rowCut.on ? "transparent" : rowFill
+            border.width: isCurrent && !rowCut.on ? 1 : 0
+            border.color: Colors.alpha(Colors.accent, 0.4)
+            readonly property color rowFill: isCurrent ? Colors.alpha(Colors.accent, 0.16) : hover.hovered ? Colors.fade(0.08) : "transparent"
+            // the theme's cut corners (TH-D12); off with Blur
+            CutCard { id: rowCut; fill: row.rowFill; stroke: row.border.color; strokeWidth: row.isCurrent ? 1 : 0 }
             opacity: modelData.disabled ? 0.65 : 1
             HoverHandler { id: hover; cursorShape: row.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { onTapped: { root.currentIndex = row.index; root.activate() } }
             RowLayout {
                 anchors { fill: parent; leftMargin: Tokens.space.s12; rightMargin: Tokens.space.s12 }
                 spacing: Tokens.space.s12
-                Text { text: row.modelData.icon; color: Colors.color6; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
+                Text { text: row.modelData.icon; color: Colors.accent; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Tokens.space.s1

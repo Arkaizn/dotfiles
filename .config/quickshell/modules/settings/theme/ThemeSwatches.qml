@@ -16,7 +16,7 @@ Grid {
             height: root.size
             radius: 3
             color: root.colors?.["color" + index] ?? "transparent"
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Colors.line(0.12)
         }
     }

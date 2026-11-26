@@ -63,3 +63,95 @@ function rounded(w, h, r, i) {
          + `L ${x0 + rr} ${y1} A ${rr} ${rr} 0 0 1 ${x0} ${y1 - rr} `
          + `L ${x0} ${y0 + rr} A ${rr} ${rr} 0 0 1 ${x0 + rr} ${y0} Z`
 }
+
+// ── Theme outlines (theme engine, shape part) ────────────────────────────────
+// Used only when the active theme sets a non-rounded outline or cut corners;
+// Blur and the rounded themes keep panel() / bar() / rounded() above.
+//
+// A corner is a number (radius, 0 = square) or { cut: n } (cut on the diagonal).
+//   shaped(w, h, c, i, openTop, lean)
+//     w / h      size; i the inset (half the stroke)
+//     c          { tl, tr, br, bl }
+//     openTop    leave the top edge out (a panel that butts against the bar: its
+//                top line is the bar's); append "Z" for the fill
+//     lean       > 0: a parallelogram, both ends leaning like "/" by `lean` px
+//                (Bleach's bar); corners are ignored then
+function _corner(v) {
+    if (v !== null && typeof v === "object") return { cut: Math.max(0, v.cut || 0), r: 0 }
+    return { cut: 0, r: Math.max(0, v || 0) }
+}
+function shaped(w, h, c, i, openTop, lean) {
+    const x0 = i, y0 = i, x1 = w - i, y1 = h - i
+    if (lean > 0) {
+        const L = Math.min(lean, (x1 - x0) / 3)
+        // TL (x0 + L, y0) → TR (x1, y0) → BR (x1 - L, y1) → BL (x0, y1)
+        return openTop ? `M ${x1} ${y0} L ${x1 - L} ${y1} L ${x0} ${y1} L ${x0 + L} ${y0} `
+                       : `M ${x0 + L} ${y0} L ${x1} ${y0} L ${x1 - L} ${y1} L ${x0} ${y1} Z`
+    }
+    const lim = Math.max(0, Math.min((x1 - x0) / 2, (y1 - y0) / 2))
+    const k = {}
+    for (const n of ["tl", "tr", "br", "bl"]) {
+        const q = _corner(c ? c[n] : 0)
+        k[n] = { cut: Math.min(q.cut, lim), r: Math.min(q.r, lim) }
+    }
+    // each corner as: the point where the edge before it ends, then the corner itself
+    const tl = k.tl, tr = k.tr, br = k.br, bl = k.bl
+    const s = v => v.cut || v.r
+    const arcOrLine = (v, x, y) => v.r > 0 ? `A ${v.r} ${v.r} 0 0 1 ${x} ${y} ` : `L ${x} ${y} `
+    let p
+    if (openTop) {
+        // from the top-right corner's lower end, clockwise, back up to the top-left
+        p = `M ${x1} ${y0 + s(tr)} `
+    } else {
+        p = `M ${x0 + s(tl)} ${y0} L ${x1 - s(tr)} ${y0} `
+        p += arcOrLine(tr, x1, y0 + s(tr))
+    }
+    p += `L ${x1} ${y1 - s(br)} ` + arcOrLine(br, x1 - s(br), y1)
+    p += `L ${x0 + s(bl)} ${y1} ` + arcOrLine(bl, x0, y1 - s(bl))
+    p += `L ${x0} ${y0 + s(tl)} `
+    if (!openTop) p += arcOrLine(tl, x0 + s(tl), y0) + "Z"
+    return p
+}
+
+// An inner card's corners for shaped() (TH-D12): `cut` on the corners `which` names
+// (all / far = bl + br / br / tl …), square elsewhere; never more than a quarter of the
+// short side, so small rows keep their shape.
+function cardCorners(w, h, cut, which) {
+    const c = Math.max(0, Math.min(cut, Math.min(w, h) / 4))
+    const on = n => which === "all" || (which === "far" && (n === "bl" || n === "br")) || which === n
+    return { tl: on("tl") ? { cut: c } : 0, tr: on("tr") ? { cut: c } : 0,
+             br: on("br") ? { cut: c } : 0, bl: on("bl") ? { cut: c } : 0 }
+}
+
+// The corners of a shaped outline as a list of rectangles to cut out of a blur
+// region (Region can't do diagonals: a cut corner becomes a few stairs).
+// Returns [{ x, y, w, h }] in the outline's own coordinates.
+// the two corners outside a parallelogram (shaped(…, lean): TL (L, 0) … BL (0, h)),
+// as strips to cut out of a blur region: `steps` strips per side, each covering the
+// outside part of its row fully (a sliver of the shape loses blur, nothing outside gets it)
+function leanStairs(w, h, lean, steps) {
+    const out = [], n = Math.max(1, steps || 6), L = Math.min(lean, w / 3), t = h / n
+    if (L <= 0) return out
+    for (let j = 0; j < n; j++) {
+        const left = L * (1 - j / n), right = L * (j + 1) / n
+        out.push({ x: 0, y: j * t, w: left, h: t })
+        out.push({ x: w - right, y: j * t, w: right, h: t })
+    }
+    return out
+}
+
+function cutStairs(w, h, c, steps) {
+    const out = [], n = Math.max(1, steps || 4)
+    const put = (name, sx, sy) => {
+        const q = _corner(c ? c[name] : 0)
+        if (q.cut <= 0) return
+        for (let j = 0; j < n; j++) {
+            const len = q.cut * (n - j) / n, t = q.cut / n
+            // a strip t thick along the edge, shrinking towards the corner's diagonal
+            const x = sx < 0 ? 0 : w - len, y = sy < 0 ? j * t : h - (j + 1) * t
+            out.push({ x: x, y: y, w: len, h: t })
+        }
+    }
+    put("tl", -1, -1); put("tr", 1, -1); put("br", 1, 1); put("bl", -1, 1)
+    return out
+}

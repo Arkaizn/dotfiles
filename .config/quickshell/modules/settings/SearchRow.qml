@@ -17,10 +17,10 @@ Rectangle {
 
     implicitHeight: Math.max(52, rowLayout.implicitHeight + 18)
     radius: Tokens.radius.lg
-    color: selected ? Colors.alpha(Colors.color6, 0.12)
+    color: selected ? Colors.alpha(Colors.accent, 0.12)
          : hover.hovered ? Colors.fade(0.05) : "transparent"
     border.width: selected ? 1 : 0
-    border.color: Colors.alpha(Colors.color6, 0.45)
+    border.color: Colors.alpha(Colors.accent, 0.45)
     Behavior on color { ColorAnimation { duration: Anim.fast } }
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
@@ -33,11 +33,11 @@ Rectangle {
 
         Rectangle {
             width: 30; height: 30; radius: Tokens.radius.md
-            color: Colors.alpha(Colors.color6, row.selected ? 0.2 : 0.1)
+            color: Colors.alpha(Colors.accent, row.selected ? 0.2 : 0.1)
             Text {
                 anchors.centerIn: parent
                 text: row.entry.icon ?? "󰍉"
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: 15
                 font.family: Properties.fontFamily
             }
@@ -48,7 +48,7 @@ Rectangle {
             spacing: Tokens.space.s2
             Text {
                 Layout.fillWidth: true
-                text: SI.highlight(row.entry.label ?? "", row.query, Colors.color6.toString())
+                text: SI.highlight(row.entry.label ?? "", row.query, Colors.accent.toString())
                 textFormat: Text.StyledText
                 color: Colors.ink
                 font.pixelSize: Tokens.font.body

@@ -10,6 +10,7 @@ import qs.services
 // every app that is currently playing audio.
 Card {
     id: root
+    cut: true
 
     implicitHeight: col.implicitHeight + 24
 
@@ -154,12 +155,14 @@ Card {
                 Rectangle {
                     visible: root.streams.length > 0
                     implicitWidth: appCount.implicitWidth + 10; implicitHeight: 18; radius: 9
-                    color: Colors.fade(0.25)
+                    // a theme's cut badge (ORV v10: cuts.badge, accent with onAccent text)
+                    color: appCut.on ? "transparent" : Colors.fade(0.25)
+                    ThemeCut { id: appCut; key: "badge"; fill: Colors.accent }
                     Text {
                         id: appCount
                         anchors.centerIn: parent
                         text: root.streams.length
-                        color: Colors.fade(0.87)
+                        color: appCut.on ? Colors.accentText : Colors.fade(0.87)
                         font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.micro }
                     }
                 }

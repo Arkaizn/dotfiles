@@ -135,12 +135,12 @@ Item {
             delegate: Rectangle {
                 id: row
                 required property var modelData
-                readonly property color calColor: CalendarStore.calendarMap[modelData.calendar]?.color ?? Colors.color6
+                readonly property color calColor: CalendarStore.calendarMap[modelData.calendar]?.color ?? Colors.accent
                 readonly property bool past: !modelData.allDay && modelData.end < root.now
                 readonly property bool live: !modelData.allDay && modelData.start <= root.now && modelData.end > root.now
                 width: ListView.view.width - 8
                 height: 40
-                radius: 9
+                radius: Math.min(9, Tokens.radius.card)   // the theme's card corners (Ghoul 2 px); 9 as before elsewhere
                 color: mouse.containsMouse ? Colors.fade(0.07)
                      : live ? Qt.rgba(calColor.r, calColor.g, calColor.b, 0.14) : Colors.fade(0.03)
                 opacity: past ? 0.45 : 1
@@ -219,7 +219,7 @@ Item {
             Layout.fillWidth: true
             visible: root.nextUp !== null
             implicitHeight: 40
-            radius: 9
+            radius: Math.min(9, Tokens.radius.card)   // the theme's card corners (Ghoul 2 px); 9 as before elsewhere
             color: nextMouse.containsMouse ? Colors.fade(0.07) : Colors.fade(0.03)
             RowLayout {
                 anchors.fill: parent
@@ -228,7 +228,7 @@ Item {
                 spacing: Tokens.space.s8
                 Text {
                     text: "Next"
-                    color: Colors.color6
+                    color: Colors.accent
                     font.pixelSize: Tokens.font.micro
                     font.bold: true
                     font.family: Properties.fontFamily

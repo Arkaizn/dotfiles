@@ -91,11 +91,28 @@ ColumnLayout {
             prevExpanded[e.relDir] = e.expanded
         }
 
+        // the active theme's own pictures first (theme Phase 4: "shown first in the wallpaper picker"),
+        // then my folders, then the other themes' folders (collapsed)
+        const themeDir = Looks.active === "blur" ? "" : "themes/" + Looks.active
+        const isTheme = d => d === "themes" || d.indexOf("themes/") === 0
+        const mine = subDirs.filter(d => !isTheme(d))
+        const own = themeDir === "" ? [] : subDirs.filter(d => d === themeDir || d.indexOf(themeDir + "/") === 0)
+        const others = subDirs.filter(d => isTheme(d) && !own.includes(d))
+
         folderModel.clear()
+        for (const d of own)
+            folderModel.append({ relDir: d, label: (Looks.current?.name ?? Looks.active) + (d === themeDir ? "  ·  this theme" : "  ·  " + d.slice(themeDir.length + 1)), expanded: true })
         if (hasRoot)
             folderModel.append({ relDir: "", label: "(root)", expanded: prevExpanded[""] ?? true })
-        for (const d of subDirs)
+        for (const d of mine)
             folderModel.append({ relDir: d, label: d, expanded: prevExpanded[d] ?? true })
+        for (const d of others)
+            folderModel.append({ relDir: d, label: d, expanded: prevExpanded[d] ?? false })
+    }
+    // a theme switch re-sorts the sections (its folder moves to the top)
+    Connections {
+        target: Looks
+        function onActiveChanged() { root.rebuildFolderModel() }
     }
 
     // Expand all if any collapsed, else collapse all

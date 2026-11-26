@@ -17,6 +17,7 @@ import "desktop"
 import "paneleditor"
 import "servers"
 import "pets"
+import "themetransition"
 
 // Everything in the shell but the lockscreen. A file of its own, loaded by
 // shell.qml's LazyLoader through `source`: inline there, all of these modules
@@ -39,6 +40,8 @@ Scope {
     readonly property string settingsProfile: SettingsProfiles.active
     // and the theme IPC target (theme apply / undo)
     readonly property bool themeApplying: Theme.applying
+    // and the theme engine (themes/: finds the themes, feeds Properties / Anim)
+    readonly property string looksActive: Looks.active
     // and "Wi-Fi off while wired" (Settings → Network)
     readonly property bool wiredWifi: WiredWifi.turnedOff
     // and the failed-services notification (Settings → Maintenance → Failed services)
@@ -52,6 +55,8 @@ Scope {
 
     DesktopLayer {}
     PetLayer {}
+    // the theme-switch overlay (one window per monitor, only while a switch runs)
+    ThemeTransition {}
 
     Variants {
         model: Quickshell.screens

@@ -226,9 +226,9 @@ ColumnLayout {
                     width: r.w * m.sf
                     height: r.h * m.sf
                     radius: Tokens.radius.lg
-                    color: isSel ? Colors.alpha(Colors.color6, 0.28) : Colors.fade(0.08)
+                    color: isSel ? Colors.alpha(Colors.accent, 0.28) : Colors.fade(0.08)
                     border.width: isSel ? 2 : 1.5
-                    border.color: isSel ? Colors.color6 : Colors.fade(drag.containsMouse ? 0.4 : 0.22)
+                    border.color: isSel ? Colors.accent : Colors.fade(drag.containsMouse ? 0.4 : 0.22)
                     z: isSel ? 1 : 0
                     Behavior on color { ColorAnimation { duration: Anim.fast } }
 
@@ -483,9 +483,9 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 54
         radius: Tokens.radius.card
-        color: Monitors.pending ? Colors.alpha(Colors.color6, 0.12) : Colors.card
+        color: Monitors.pending ? Colors.alpha(Colors.accent, 0.12) : Colors.card
         border.width: Properties.panelBorderWidth
-        border.color: Monitors.pending ? Colors.alpha(Colors.color6, 0.4) : Properties.cardBorder
+        border.color: Monitors.pending ? Colors.alpha(Colors.accent, 0.4) : Properties.cardBorder
         Behavior on color { ColorAnimation { duration: Anim.normal } }
 
         // normal: forget / undo / apply
@@ -589,7 +589,7 @@ ColumnLayout {
                     radius: Properties.panelRadius
                     color: Colors.alpha(Colors.background, 0.92)
                     border.width: 2
-                    border.color: Colors.color6
+                    border.color: Colors.accent
                     ColumnLayout {
                         anchors.centerIn: parent
                         spacing: Tokens.space.s2

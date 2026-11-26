@@ -160,7 +160,7 @@ ColumnLayout {
                     Rectangle { Layout.alignment: Qt.AlignTop; Layout.topMargin: Tokens.space.s4; implicitWidth: 6; implicitHeight: 6; radius: 3
                                 color: entry.seen ? Colors.fade(0.4) : modelData.prio <= 3 ? Colors.red : Colors.yellow }
                     Text { Layout.alignment: Qt.AlignTop; text: modelData.time; visible: modelData.time !== ""; color: Colors.fade(0.4); font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily }
-                    Text { Layout.alignment: Qt.AlignTop; Layout.preferredWidth: 130; text: modelData.who; color: Colors.color6; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideRight }
+                    Text { Layout.alignment: Qt.AlignTop; Layout.preferredWidth: 130; text: modelData.who; color: Colors.accent; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideRight }
                     Text { Layout.fillWidth: true; text: modelData.text; color: Colors.fade(0.8); font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; wrapMode: Text.WrapAnywhere; maximumLineCount: 4; elide: Text.ElideRight }
                 }
             }

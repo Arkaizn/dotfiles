@@ -35,7 +35,7 @@ Rectangle {
     radius: height / 2
     color: Colors.surfacePopover
     border.width: Properties.panelBorderWidth
-    border.color: Colors.color6
+    border.color: Colors.accent
 
     // the bar takes clicks / hover / the wheel (nothing underneath reacts)
     MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: w => w.accepted = true }

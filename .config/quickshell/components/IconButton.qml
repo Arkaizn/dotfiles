@@ -30,8 +30,31 @@ Pressable {
     Layout.minimumWidth: implicitWidth
     focusRadius: Tokens.radius.md
 
+    showFocusRing: !iconBg.edged       // a theme's button edge shows focus itself (ORV v10)
+    // inside a theme's icon strip (shape.iconStrip, ORV v10): flat, a divider on the left unless first
+    property bool stripped: false
+    property bool stripFirst: true
+    property bool stripTop: false
+    readonly property bool inStrip: stripped && (Properties.themeShape ?? {}).iconStrip === true
+    Rectangle {
+        visible: root.inStrip && !root.stripFirst
+        z: 2
+        x: 0; y: 0; width: 1; height: root.height
+        color: Colors.alpha(Colors.frame, 0.16)
+    }
+    Rectangle {
+        visible: root.inStrip && root.stripTop
+        z: 2
+        x: 0; y: 0; width: root.width; height: 1
+        color: Colors.alpha(Colors.frame, 0.16)
+    }
     ButtonBackground {
-        hovered: root.active || root.hovered || root.activeFocus
+        id: iconBg
+        flat: root.inStrip
+        flatActive: root.active
+        pressed: root.pressed
+        focused: root.activeFocus
+        hovered: root.active || root.hovered || (!edged && root.activeFocus)
         iconText: root.busy ? "" : root.icon
         iconSize: root.iconSize
         textColor: root.textColor

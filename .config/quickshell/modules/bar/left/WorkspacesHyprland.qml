@@ -8,6 +8,17 @@ Item {
     id:root
     // a row; a column on a left / right bar (Part 6.7)
     readonly property bool vertical: PanelGeometry.barVertical
+    // a theme's Roman numerals (ORV v10: shape.workspaceNumerals "roman", P052): I … X, digits from 11
+    readonly property bool roman: (Looks.parts.shape ?? {}).workspaceNumerals === "roman"
+    // the theme's active-workspace marker and switch motion (WorkspaceMarker; none with Blur)
+    property Item activeCell: null
+    // Bleach's "tint": every number in the display font, bold
+    readonly property bool display: roman || marker.style === "tint"
+    function label(s) {
+        const n = Number(s)
+        if (!roman || !/^\d+$/.test(String(s)) || n < 1 || n > 10) return String(s)
+        return ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][n - 1]
+    }
     implicitWidth: vertical ? PanelGeometry.barButtonHeight : row.implicitWidth
     implicitHeight: vertical ? row.implicitHeight : PanelGeometry.barButtonHeight
 
@@ -15,12 +26,21 @@ Item {
         id: buttonBackground
     }
 
+    WorkspaceMarker {
+        id: marker
+        anchors.fill: parent
+        target: root.activeCell
+        labelWidth: root.activeCell?.labelWidth ?? 0
+        labelHeight: root.activeCell?.labelHeight ?? 0
+        roman: root.roman
+    }
+
     Grid {
         id: row
         columns: root.vertical ? 1 : 999
         spacing: 0
-        leftPadding: root.vertical ? 0 : 10
-        rightPadding: root.vertical ? 0 : 10
+        leftPadding: root.vertical ? 0 : root.roman ? 6 : 10
+        rightPadding: root.vertical ? 0 : root.roman ? 6 : 10
         topPadding: root.vertical ? 8 : 0
         bottomPadding: root.vertical ? 8 : 0
 
@@ -40,7 +60,13 @@ Item {
                 color: "transparent"
 
                 implicitHeight: root.vertical ? text.implicitHeight + 10 : PanelGeometry.barButtonHeight
-                implicitWidth: root.vertical ? PanelGeometry.barButtonHeight : text.implicitWidth + 10
+                implicitWidth: root.vertical ? PanelGeometry.barButtonHeight : Math.max(text.implicitWidth + (root.roman ? 12 : 10), marker.minCell)
+                readonly property real labelWidth: text.implicitWidth
+                readonly property var wsKey: modelData.id
+                readonly property real labelHeight: text.implicitHeight
+                onIsActiveChanged: if (isActive) root.activeCell = ws
+                Component.onCompleted: if (isActive) root.activeCell = ws
+                Component.onDestruction: if (root.activeCell === ws) root.activeCell = null
 
                 
 
@@ -60,13 +86,14 @@ Item {
 
                     Text {
                         id: text
-                        font.family: Properties.fontFamily
+                        font.family: root.display ? Tokens.font.displayFamily : Properties.fontFamily
+                        font.weight: root.roman ? Tokens.font.displayWeight(Font.Normal) : root.display || (marker.filled && ws.isActive) ? Font.Bold : Font.Normal
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.verticalCenter: parent.verticalCenter
-                        font.pixelSize: Tokens.font.body
-                        text: modelData.name
-                        color: Properties.color
-                        opacity: ws.isActive ? 1.0 : 0.5
+                        font.pixelSize: root.roman ? (ws.isActive ? 19 : 16) : marker.filled && ws.isActive ? Tokens.font.body + 2 : Tokens.font.body
+                        text: root.label(modelData.name)
+                        color: marker.labelColor(Properties.color, ws)
+                        opacity: ws.isActive ? 1.0 : root.roman ? 0.42 : 0.5
                     }
                 }
 

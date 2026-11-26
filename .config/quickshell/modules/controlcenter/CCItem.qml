@@ -13,6 +13,10 @@ Item {
     required property string itemId
     property var host: null
     property bool compact: false
+    // in the clock card's icon strip (a theme's shape.iconStrip, ORV v10): flat, divider unless first in its row
+    property bool stripped: false
+    property bool stripFirst: true
+    property bool stripTop: false
     property int tileHeight: 56                  // the card's (PanelGeometry.card)
 
     readonly property bool ccItem: true          // found by the control center's drop logic
@@ -120,6 +124,9 @@ Item {
     Component {
         id: smallButton
         IconButton {
+            stripped: root.stripped
+            stripFirst: root.stripFirst
+            stripTop: root.stripTop
             icon: root.icon
             tooltip: root.armed ? "Click again to " + root.info.name.toLowerCase() : root.info.name
             active: root.active

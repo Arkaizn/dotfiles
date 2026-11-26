@@ -1,6 +1,7 @@
 import Quickshell
 import QtQuick
 import QtQuick.Layouts
+import qs.components
 import qs.services
 
 // Notifications on the lockscreen: newest app groups first, each showing
@@ -67,9 +68,11 @@ ColumnLayout {
             height: visible ? col.implicitHeight + 20 : 0
             visible: index < root.maxGroups && !closing
             radius: Tokens.radius.card
-            color: Properties.panelColor
-            border.width: Properties.panelBorderWidth
+            // a theme with cut cards (ORV, Bleach, Cyberpunk: TH-D12, kit .locknote) draws it cut; else as before
+            color: cardCut.on ? "transparent" : Properties.panelColor
+            border.width: cardCut.on ? 0 : Properties.panelBorderWidth
             border.color: Properties.panelBorder
+            CutCard { id: cardCut; fill: Properties.panelColor; stroke: Properties.panelBorder; strokeWidth: Properties.panelBorderWidth }
 
             ColumnLayout {
                 id: col

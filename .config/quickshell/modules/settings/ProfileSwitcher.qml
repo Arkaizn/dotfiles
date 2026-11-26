@@ -52,7 +52,7 @@ Item {
                         anchors.top: parent.top
                         icon: slot.modelData.icon || slot.modelData.name.charAt(0).toUpperCase()
                         active: slot.current
-                        textColor: slot.current ? Colors.color6 : Properties.color
+                        textColor: slot.current ? Colors.accent : Properties.color
                         tooltip: slot.modelData.name + (slot.current ? " (active)" : "  ·  click to switch")
                         onClicked: if (!slot.current) SettingsProfiles.apply(slot.modelData.name, ok => { if (!ok) root.failed() })
                     }
@@ -61,7 +61,9 @@ Item {
                         width: slot.current ? 12 : 4
                         height: 3
                         radius: 1.5
-                        color: slot.current ? Colors.color6 : Colors.fade(0.25)
+                        // the profile's theme colour (engine-profiles.png); today's accent for Blur
+                        readonly property color mark: slot.modelData.themeAccent ? slot.modelData.themeAccent : Colors.accent
+                        color: slot.current ? mark : Colors.alpha(mark, 0.55)
                         Behavior on width { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                     }
                 }

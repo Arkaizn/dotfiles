@@ -119,7 +119,7 @@ Modal {
 
     readonly property var cal: ev ? CalendarStore.calendarMap[ev.calendar] : null
     readonly property bool writable: cal !== null && cal !== undefined && !cal.readOnly
-    readonly property color calColor: (editing ? CalendarStore.calendarMap[fCalendar]?.color : cal?.color) ?? Colors.color6
+    readonly property color calColor: (editing ? CalendarStore.calendarMap[fCalendar]?.color : cal?.color) ?? Colors.accent
 
     function showEvent(e) {
         ev = e
@@ -307,7 +307,7 @@ Modal {
         const esc = String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         const html = esc.replace(/\b(?:https?:\/\/|www\.)[^\s<]*[^\s<.,;:!?)\]'"]/g, m => {
             const href = m.startsWith("www.") ? "https://" + m : m
-            return "<a href=\"" + href.replace(/"/g, "%22") + "\" style=\"color: " + Colors.color6 + "\">" + m + "</a>"
+            return "<a href=\"" + href.replace(/"/g, "%22") + "\" style=\"color: " + Colors.accent + "\">" + m + "</a>"
         })
         return "<span style=\"white-space: pre-wrap\">" + html + "</span>"
     }
@@ -419,7 +419,7 @@ Modal {
                             implicitHeight: 22
                             radius: 11
                             color: Qt.rgba(root.calColor.r, root.calColor.g, root.calColor.b, 0.22)
-                            border.width: 1
+                            border.width: Tokens.border.thin
                             border.color: Qt.rgba(root.calColor.r, root.calColor.g, root.calColor.b, 0.5)
                             Text {
                                 id: countdown
@@ -592,7 +592,7 @@ Modal {
                 Layout.topMargin: -4
                 visible: notesText.visible && /\b(?:https?:\/\/|www\.)/.test(root.ev?.description ?? "")
                 text: root.linkCopied ? "󰄬  Link copied" : "Click a link to open it, right-click to copy it"
-                color: root.linkCopied ? Colors.color6 : Colors.fade(0.4)
+                color: root.linkCopied ? Colors.accent : Colors.fade(0.4)
                 font.pixelSize: Tokens.font.micro
                 font.family: Properties.fontFamily
                 horizontalAlignment: Text.AlignRight
@@ -807,14 +807,14 @@ Modal {
                                 implicitWidth: 30
                                 implicitHeight: 30
                                 radius: 15
-                                color: on ? Colors.color6 : dMouse.containsMouse ? Colors.fade(0.1) : Colors.fade(0.04)
-                                border.width: 1
-                                border.color: on ? Colors.color6 : Colors.fade(0.15)
+                                color: on ? Colors.accent : dMouse.containsMouse ? Colors.fade(0.1) : Colors.fade(0.04)
+                                border.width: Tokens.border.thin
+                                border.color: on ? Colors.accent : Colors.fade(0.15)
                                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                                 Text {
                                     anchors.centerIn: parent
                                     text: U.dayShort[dchip.index].slice(0, 2)
-                                    color: dchip.on ? U.onColor(Colors.color6) : Colors.ink
+                                    color: dchip.on ? U.onColor(Colors.accent) : Colors.ink
                                     font.pixelSize: Tokens.font.micro
                                     font.bold: true
                                     font.family: Properties.fontFamily
@@ -946,9 +946,9 @@ Modal {
                 visible: root.askScope
                 implicitHeight: scopeRow.implicitHeight + 20
                 radius: Tokens.radius.xl
-                color: Colors.alpha(Colors.color6, 0.1)
-                border.width: 1
-                border.color: Colors.alpha(Colors.color6, 0.35)
+                color: Colors.alpha(Colors.accent, 0.1)
+                border.width: Tokens.border.thin
+                border.color: Colors.alpha(Colors.accent, 0.35)
                 RowLayout {
                     id: scopeRow
                     anchors.fill: parent

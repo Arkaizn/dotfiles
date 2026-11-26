@@ -85,8 +85,10 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Tokens.space.s2
                 radius: Tokens.radius.lg
-                color: cell.isCurrent ? Colors.fillPressed : cell.hovered ? Colors.fillHover : "transparent"
-                Behavior on color { ColorAnimation { duration: Anim.fast } }
+                color: rowCut.on ? "transparent" : rowFill
+                property color rowFill: cell.isCurrent ? Colors.fillPressed : cell.hovered ? Colors.fillHover : "transparent"
+                Behavior on rowFill { ColorAnimation { duration: Anim.fast } }
+                CutCard { id: rowCut; fill: parent.rowFill }
             }
             RowLayout {
                 anchors.fill: parent

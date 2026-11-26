@@ -105,7 +105,7 @@ Item {
                     verticalAlignment: Text.AlignBottom
                     bottomPadding: 3
                     text: row.modelData.letter
-                    color: Colors.color6
+                    color: Colors.accent
                     font.pixelSize: Tokens.font.small
                     font.bold: true
                 }
@@ -127,10 +127,12 @@ Item {
                         anchors.fill: parent
                         anchors.margins: Tokens.space.s2
                         radius: Tokens.radius.xl
-                        color: row.isCurrent ? Colors.fade(0.13) : rowHover.hovered ? Colors.fade(0.08) : "transparent"
+                        color: rowCut.on ? "transparent" : rowFill
                         border.color: row.isCurrent ? Colors.fade(0.22) : "transparent"
-                        border.width: 0.5
-                        Behavior on color { ColorAnimation { duration: Anim.fast } }
+                        border.width: rowCut.on ? 0 : 0.5
+                        property color rowFill: row.isCurrent ? Colors.fade(0.13) : rowHover.hovered ? Colors.fade(0.08) : "transparent"
+                        Behavior on rowFill { ColorAnimation { duration: Anim.fast } }
+                        CutCard { id: rowCut; fill: parent.rowFill; stroke: parent.border.color; strokeWidth: 0.5 }
                     }
 
                     RowLayout {
@@ -142,6 +144,8 @@ Item {
                             implicitWidth: 22
                             implicitHeight: 22
                             source: Quickshell.iconPath(row.modelData.entry.icon, "AppImage")
+                            layer.enabled: Looks.iconFilter
+                            layer.effect: IconFilter {}
                             // hovered icon nudges right a bit
                             transform: Translate {
                                 x: rowHover.hovered ? 3 : 0
@@ -227,7 +231,7 @@ Item {
                             width: 20
                             height: Math.min(parent.height - 2, 18)
                             radius: 5
-                            color: Colors.color6
+                            color: Colors.accent
                             opacity: cell.current ? 0.22 : 0
                             scale: cell.current ? 1 : 0.5
                             Behavior on opacity { NumberAnimation { duration: Anim.normal } }
@@ -237,7 +241,7 @@ Item {
                             font.family: Properties.fontFamily
                             anchors.centerIn: parent
                             text: cell.modelData
-                            color: cell.current ? Colors.color6 : cell.hovered ? Colors.ink : Colors.fade(cell.has ? 0.6 : 0.2)
+                            color: cell.current ? Colors.accent : cell.hovered ? Colors.ink : Colors.fade(cell.has ? 0.6 : 0.2)
                             font.pixelSize: Tokens.font.caption
                             font.bold: cell.current || cell.hovered
                             scale: 1 + (cell.has ? 0.9 : 0.4) * cell.near

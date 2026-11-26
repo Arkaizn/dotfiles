@@ -121,9 +121,9 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: comboRow.implicitHeight + 18
             radius: Tokens.radius.xl
-            readonly property color tint: page.comboBind ? Colors.fade(1) : Colors.color6
+            readonly property color tint: page.comboBind ? Colors.fade(1) : Colors.accent
             color: Qt.rgba(tint.r, tint.g, tint.b, 0.08)
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.3)
             RowLayout {
                 id: comboRow
@@ -165,7 +165,7 @@ ColumnLayout {
             readonly property bool isNew: item === null && entry === null
             title: isNew ? "New keybind" : "Edit keybind"
             icon: isNew ? "󰐕" : "󰏫"
-            tint: Colors.alpha(Colors.color6, 0.06)
+            tint: Colors.alpha(Colors.accent, 0.06)
 
             property var keys: []
             property string keysText: ""
@@ -499,9 +499,9 @@ ColumnLayout {
                             implicitWidth: capsRow.implicitWidth + 10
                             implicitHeight: 30
                             radius: Tokens.radius.md
-                            color: capMouse.containsMouse ? Colors.alpha(Colors.color6, 0.15) : "transparent"
-                            border.width: 1
-                            border.color: capMouse.containsMouse ? Colors.alpha(Colors.color6, 0.45) : "transparent"
+                            color: capMouse.containsMouse ? Colors.alpha(Colors.accent, 0.15) : "transparent"
+                            border.width: Tokens.border.thin
+                            border.color: capMouse.containsMouse ? Colors.alpha(Colors.accent, 0.45) : "transparent"
                             Behavior on color { ColorAnimation { duration: Anim.fast } }
                             RowLayout {
                                 id: capsRow

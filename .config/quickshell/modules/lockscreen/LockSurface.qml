@@ -19,7 +19,8 @@ LockStage {
     property var screen: null
 
     main: lock.showsUi(screen?.name ?? "")
-    wallpaper: Quickshell.env("HOME") + "/.local/share/backgrounds/pywallpaper.png"
+    // QS_WALLPAPER_FILE: the nested test rig's scratch copy (services/Wallpapers.qml reads the same); unset live
+    wallpaper: Quickshell.env("QS_WALLPAPER_FILE") || Quickshell.env("HOME") + "/.local/share/backgrounds/pywallpaper.png"
     blur: show.blur
     passwordField: card.field
 
@@ -27,6 +28,15 @@ LockStage {
     readonly property string user: Settings.profile.name || (Quickshell.env("USER") ?? "")
     // what to show (Settings → Lockscreen; services/lib/LockItems.js)
     readonly property var show: LockItems.resolve(Settings.lockscreen)
+    // a theme's words (Properties.themeLock.words, LockItems.words; {} with Blur = today's text)
+    readonly property var look: Properties.themeLock ?? {}
+    readonly property bool themedWords: look.words !== undefined
+
+    // a theme's picture behind the clock (Properties.themeLock.decor: lily, slash, wall, …); none with Blur
+    LockDecor {}
+
+    // a theme's rings round the clock (ORV v10: lockscreen.style "orv-rings"); none with Blur
+    LockRings { auth: root.auth }
 
     LockClock {
         stage: root
@@ -41,8 +51,12 @@ LockStage {
         anchors.bottomMargin: media.visible ? 28 : 70
         show: root.show.hint
         auth: root.auth
-        // FIDO2: a touch unlocks right from here (LockScreen's `touch`)
-        text: root.lock.keyMode === "fido2" ? "Press any key or touch your YubiKey" : "Press any key to unlock"
+        // FIDO2: a touch unlocks right from here (LockScreen's `touch`); with a theme's words the
+        // key gets a second line (owner, 2026-11-22: theme words + key cue)
+        readonly property bool fido: root.lock.keyMode === "fido2"
+        text: LockItems.words(root.look, "anyKey", {}, fido ? "Press any key or touch your YubiKey" : "Press any key to unlock")
+        subText: fido && root.themedWords ? "or touch your YubiKey" : ""
+        themed: root.themedWords
     }
 
     AuthCard {
@@ -51,14 +65,16 @@ LockStage {
         lock: root.lock
         showAvatar: root.show.avatar
         avatar: Quickshell.env("HOME") + "/.face?r=" + (Settings.profile.faceRev ?? 0)
-        greeting: "Hello, " + root.user
+        greeting: LockItems.words(root.look, "hello", { name: root.user }, "Hello, " + root.user)
     }
 
     // ── Top-left: when it was locked ──
     Text {
         visible: root.show.lockedSince
         anchors { left: parent.left; top: parent.top; margins: Tokens.space.s32 }
-        text: "󰌾  Locked since " + Qt.formatTime(new Date(root.lock.lockedAt), "HH:mm")
+        readonly property string since: Qt.formatTime(new Date(root.lock.lockedAt), "HH:mm")
+        text: "󰌾  " + LockItems.words(root.look, "lockedSince", { time: since }, "Locked since " + since)
+        textFormat: Text.PlainText
         color: Colors.onWallpaper(0.55)
         font.pixelSize: Tokens.font.body
         font.family: Properties.fontFamily

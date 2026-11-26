@@ -22,8 +22,8 @@ Rectangle {
     radius: 9
     opacity: dragged ? 0.3 : 1
     color: mouse.containsMouse && page.editable ? Colors.fade(0.10) : Colors.fade(0.05)
-    border.width: 1
-    border.color: zone === "" ? Colors.fade(0.10) : Colors.alpha(Colors.color6, 0.35)
+    border.width: Tokens.border.thin
+    border.color: zone === "" ? Colors.fade(0.10) : Colors.alpha(Colors.accent, 0.35)
     Behavior on color { ColorAnimation { duration: Anim.fast } }
     Behavior on opacity { NumberAnimation { duration: Anim.fast } }
 
@@ -50,7 +50,7 @@ Rectangle {
         spacing: 7
         Text {
             text: chip.mod.icon
-            color: chip.zone === "" ? Colors.fade(0.5) : Colors.color6
+            color: chip.zone === "" ? Colors.fade(0.5) : Colors.accent
             font.pixelSize: Tokens.font.label
             font.family: Properties.fontFamily
         }
@@ -64,7 +64,7 @@ Rectangle {
         Text {
             visible: chip.page.editable
             text: chip.zone === "" ? "󰐕" : "󰅖"
-            color: xMouse.containsMouse ? (chip.zone === "" ? Colors.color6 : Colors.red) : Colors.fade(0.4)
+            color: xMouse.containsMouse ? (chip.zone === "" ? Colors.accent : Colors.red) : Colors.fade(0.4)
             font.pixelSize: Tokens.font.body
             font.family: Properties.fontFamily
             MouseArea {

@@ -298,7 +298,7 @@ ColumnLayout {
                     spacing: Tokens.space.s8
                     Rectangle {
                         implicitWidth: 120 * Math.min(1, modelData.size / Math.max(1, page.shown[0]?.size ?? 1))
-                        implicitHeight: 6; radius: 3; color: Colors.color6
+                        implicitHeight: 6; radius: 3; color: Colors.accent
                     }
                     Text { Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: Format.bytes(modelData.size); color: Colors.ink; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
                 }

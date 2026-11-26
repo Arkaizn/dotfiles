@@ -25,6 +25,10 @@ FilterChip FilterChip.qml
 ValueChip ValueChip.qml
 DragChip DragChip.qml
 Card Card.qml
+CutCard CutCard.qml
+RailFrame RailFrame.qml
+ButtonEdge ButtonEdge.qml
+ThemeCut ThemeCut.qml
 ListCard ListCard.qml
 Section Section.qml
 SettingRow SettingRow.qml
@@ -50,3 +54,9 @@ AppHeader AppHeader.qml
 SyncStatus SyncStatus.qml
 FileViewer FileViewer.qml
 PixelSprite PixelSprite.qml
+SurfaceOpen SurfaceOpen.qml
+PartSlots PartSlots.qml
+WorkspaceMarker WorkspaceMarker.qml
+SurfaceShadow SurfaceShadow.qml
+IconFilter IconFilter.qml
+ButtonFace ButtonFace.qml

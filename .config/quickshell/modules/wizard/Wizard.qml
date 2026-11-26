@@ -77,7 +77,7 @@ Scope {
                                 spacing: Tokens.space.s6
                                 Rectangle {
                                     implicitWidth: 22; implicitHeight: 22; radius: 11
-                                    color: index <= root.step ? Colors.color6 : Colors.fade(0.1)
+                                    color: index <= root.step ? Colors.accent : Colors.fade(0.1)
                                     Text { anchors.centerIn: parent; text: index < root.step ? "󰄬" : index + 1; color: index <= root.step ? "black" : Colors.ink; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily }
                                 }
                                 Text { text: modelData; color: index === root.step ? Colors.ink : Colors.fade(0.45); font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
@@ -93,7 +93,7 @@ Scope {
                         // ── 0 welcome ──
                         ColumnLayout {
                             spacing: Tokens.space.s14
-                            Text { text: "Welcome to your shell"; color: Colors.ink; font.pixelSize: 24; font.bold: true; font.family: Properties.fontFamily }
+                            Text { text: "Welcome to your shell"; color: Colors.ink; font.pixelSize: Tokens.font.page; font.bold: true; font.family: Properties.fontFamily }
                             Text {
                                 Layout.fillWidth: true; wrapMode: Text.Wrap
                                 text: "A few choices to get started; everything can be changed later in the settings app. First, a check of what the shell needs:"
@@ -165,9 +165,9 @@ Scope {
                                     Layout.fillWidth: true
                                     implicitHeight: 64
                                     radius: Tokens.radius.xl
-                                    color: selected ? Colors.alpha(Colors.color6, 0.16) : pm.containsMouse ? Colors.fade(0.07) : Colors.fade(0.03)
-                                    border.width: 1
-                                    border.color: selected ? Colors.color6 : Colors.fade(0.1)
+                                    color: selected ? Colors.alpha(Colors.accent, 0.16) : pm.containsMouse ? Colors.fade(0.07) : Colors.fade(0.03)
+                                    border.width: Tokens.border.thin
+                                    border.color: selected ? Colors.accent : Colors.fade(0.1)
                                     MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: BarLayout.save("", parent.layout) }
                                     ColumnLayout {
                                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Tokens.space.s16 }
@@ -249,7 +249,7 @@ Scope {
                         // ── 5 done ──
                         ColumnLayout {
                             spacing: Tokens.space.s14
-                            Text { text: "All set"; color: Colors.ink; font.pixelSize: 24; font.bold: true; font.family: Properties.fontFamily }
+                            Text { text: "All set"; color: Colors.ink; font.pixelSize: Tokens.font.page; font.bold: true; font.family: Properties.fontFamily }
                             Text {
                                 Layout.fillWidth: true; wrapMode: Text.Wrap
                                 text: "Everything else lives in the settings app: network, audio, Bluetooth, default apps, connections, profiles and more. This setup can be run again from Settings → Maintenance → Health."

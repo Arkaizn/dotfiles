@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.components
 import qs.services
+import qs.services.lib
 import "../settings"
 
 // Polkit agent: the password dialog for anything that needs admin rights
@@ -13,6 +14,13 @@ import "../settings"
 // dims it, and fades / scales the card in.
 Scope {
     id: root
+    // the theme's words for this dialog (dialogs.words; {} with Blur): title / button labels only, never the request
+    readonly property var words: (Looks.parts.dialogs ?? {}).words ?? {}
+    // a theme's paper dialog (ThemeParts.LOOKS ink, AoT): everything written in that ink; {} / Colors.ink otherwise
+    readonly property var dialogLook: ThemeParts.look(Looks.parts.dialogs, "dialogs", ["frame"])
+    readonly property color paperInk: dialogLook.ink ? Colors.role(dialogLook.ink, Colors.ink) : "transparent"
+    readonly property color ink: dialogLook.ink ? paperInk : Colors.ink
+    function inkA(a) { return Colors.alpha(ink, a) }
 
     PolkitAgent {
         id: agent
@@ -29,7 +37,7 @@ Scope {
     property bool failedOnce: false
     // YubiKey: watched while the dialog is up; PAM's key messages (pam_u2f's "touch the
     // device", a missing key file, …) only when a key is set up and plugged in
-    onShownChanged: { Yubikey.watch(shown); if (shown) Yubikey.refresh() }
+    onShownChanged: { Yubikey.watch(shown); if (shown) Yubikey.refresh(); if (surfaceOpen.custom) surfaceOpen.play(shown) }
     Component.onDestruction: if (shown) Yubikey.watch(false)
     function keyNoise(m) { return /touch|u2f|fido|yubi|authfile|mapping|security key|token/i.test(m) }
 
@@ -87,20 +95,36 @@ Scope {
             MouseArea { anchors.fill: parent; onClicked: {} }   // swallow clicks
         }
 
+        // the theme's shadow under the card (stage 4, SurfaceShadow; nothing with Blur)
+        SurfaceShadow {
+            x: card.x; y: card.y; width: card.width; height: card.height
+            scale: card.scale; opacity: card.opacity
+            surface: "dialog"
+            boxRadius: card.radius
+            settled: root.shown && !surfaceOpen.playing && card.opacity === 1
+        }
+
         Rectangle {
             id: card
             anchors.centerIn: parent
             width: 420
             height: col.implicitHeight + 44
             radius: Properties.panelRadius
-            color: Colors.alpha(Colors.background, 0.94)
-            border.width: Properties.panelBorderWidth
+            // a theme's frame that draws fill and border itself (ThemeParts.LOOKS: ORV rails, Cyberpunk HUD, SAO window)
+            readonly property bool sysFrame: ThemeParts.look(Looks.parts.dialogs, "dialogs", ["frame"]).fill === true
+            readonly property string frameTag: "AUTH_0x1F"        // shown by a theme's HUD frame (Cyberpunk)
+            color: sysFrame ? "transparent" : Colors.alpha(Colors.background, 0.94)
+            border.width: sysFrame ? 0 : Properties.panelBorderWidth
+            readonly property bool systemGold: true      // a password request: the gold system window (ORV v10)
             border.color: Properties.panelBorder
+            // the theme's dialog look (ThemeParts.js: dialogs frame)
+            PartSlots { anchors.fill: parent; part: "dialogs"; fields: ["frame"]; host: card }
 
-            opacity: root.shown ? 1 : 0
-            scale: root.shown ? 1 : 0.9
-            Behavior on opacity { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
-            Behavior on scale { NumberAnimation { duration: Anim.medium; easing.type: Anim.pop; easing.overshoot: 1.4 } }
+            // a theme's own dialog entrance (SurfaceOpen below) replaces the fade + scale
+            opacity: surfaceOpen.custom ? (root.shown || surfaceOpen.playing ? 1 : 0) : (root.shown ? 1 : 0)
+            scale: surfaceOpen.custom || root.shown ? 1 : 0.9
+            Behavior on opacity { enabled: !surfaceOpen.custom; NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
+            Behavior on scale { enabled: !surfaceOpen.custom; NumberAnimation { duration: Anim.medium; easing.type: Anim.pop; easing.overshoot: 1.4 } }
 
             ColumnLayout {
                 id: col
@@ -111,13 +135,13 @@ Scope {
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     width: 56; height: 56; radius: 28
-                    color: Colors.alpha(Colors.color6, 0.15)
-                    border.width: 1
-                    border.color: Colors.alpha(Colors.color6, 0.4)
+                    color: Colors.alpha(root.dialogLook.ink ? root.ink : Colors.accent, 0.15)
+                    border.width: Tokens.border.thin
+                    border.color: Colors.alpha(root.dialogLook.ink ? root.ink : Colors.accent, 0.4)
                     Text {
                         anchors.centerIn: parent
                         text: "󰌾"
-                        color: Colors.color6
+                        color: root.dialogLook.ink ? root.ink : Colors.accent
                         font.pixelSize: 26
                         font.family: Properties.fontFamily
                     }
@@ -126,17 +150,19 @@ Scope {
                 Text {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: "Authentication required"
-                    color: Colors.ink
+                    text: root.words.polkitTitle ?? "Authentication required"
+                    color: root.ink
                     font.pixelSize: Tokens.font.title
-                    font.bold: true
-                    font.family: Properties.fontFamily
+                    font.weight: Tokens.font.displayWeight(Font.Bold)
+                    font.family: Tokens.font.displayFamily
+                    font.capitalization: Tokens.font.displayCaps
+                    font.italic: Tokens.font.displayItalic
                 }
                 Text {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: root.flow?.message ?? ""
-                    color: Colors.fade(0.7)
+                    color: root.inkA(0.7)
                     font.pixelSize: Tokens.font.small
                     font.family: Properties.fontFamily
                     wrapMode: Text.WordWrap
@@ -150,12 +176,13 @@ Scope {
                         const n = id?.displayName ?? id?.name ?? ""
                         return n !== "" ? "as " + n : ""
                     }
-                    color: Colors.fade(0.45)
+                    color: root.inkA(0.45)
                     font.pixelSize: Tokens.font.caption
                     font.family: Properties.fontFamily
                 }
 
                 SearchField {
+                    ink: root.paperInk
                     id: field
                     Layout.fillWidth: true
                     Layout.topMargin: Tokens.space.s4
@@ -175,7 +202,7 @@ Scope {
                     readonly property string msg: !Yubikey.usable && root.keyNoise(raw) ? "" : raw
                     visible: msg !== "" || root.failedOnce
                     text: msg !== "" ? msg : "Wrong password, try again"
-                    color: (root.flow?.supplementaryIsError ?? false) || root.failedOnce ? Colors.red : Colors.fade(0.6)
+                    color: (root.flow?.supplementaryIsError ?? false) || root.failedOnce ? Colors.red : root.inkA(0.6)
                     font.pixelSize: Tokens.font.caption
                     font.family: Properties.fontFamily
                     wrapMode: Text.WordWrap
@@ -186,15 +213,17 @@ Scope {
                     Layout.topMargin: Tokens.space.s4
                     spacing: Tokens.space.s8
                     ActionButton {
+                        ink: root.paperInk; inkOn: Colors.role("paper", Colors.background)
                         Layout.fillWidth: true
                         icon: "󰅖"
-                        text: "Cancel"
+                        text: root.words.cancel ?? "Cancel"
                         onClicked: root.cancel()
                     }
                     ActionButton {
+                        ink: root.paperInk; inkOn: Colors.role("paper", Colors.background)
                         Layout.fillWidth: true
                         icon: "󰄬"
-                        text: "Authenticate"
+                        text: root.words.polkitOk ?? "Authenticate"
                         primary: true
                         interactive: (root.flow?.isResponseRequired ?? false) && field.text !== ""
                         onClicked: root.submit()
@@ -203,7 +232,19 @@ Scope {
             }
         }
 
-        // focus the field as soon as the dialog shows
-        onVisibleChanged: if (visible) Qt.callLater(() => field.forceActiveFocus())
+        // the theme's surface-open animation (Looks.parts.surfaceOpen; not with Blur). The
+        // password field gets focus only when it has finished, so typing never lands in a
+        // moving box; with Reduce motion it finishes at once.
+        SurfaceOpen {
+            id: surfaceOpen
+            target: card
+            role: "dialog"
+            x: card.x; y: card.y; width: card.width; height: card.height
+            z: 5
+            onFinished: opening => { if (opening && root.shown) field.forceActiveFocus() }
+        }
+
+        // focus the field as soon as the dialog shows (a theme animation: when it ends)
+        onVisibleChanged: if (visible && !surfaceOpen.custom) Qt.callLater(() => field.forceActiveFocus())
     }
 }

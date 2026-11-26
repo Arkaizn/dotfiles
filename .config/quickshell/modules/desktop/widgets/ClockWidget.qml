@@ -91,11 +91,11 @@ ColumnLayout {
         }
         Hand { len: 0.52; thick: 0.065; angle: (Time.hours % 12) * 30 + Time.minutes * 0.5 }
         Hand { len: 0.78; thick: 0.04; angle: Time.minutes * 6 + Time.seconds * 0.1 }
-        Hand { visible: root.opts.seconds === true; len: 0.86; thick: 0.018; color: Colors.color6; angle: Time.seconds * 6 }
+        Hand { visible: root.opts.seconds === true; len: 0.86; thick: 0.018; color: Colors.accent; angle: Time.seconds * 6 }
         Rectangle {
             width: face.r * 0.09; height: width; radius: width / 2
             anchors.centerIn: parent
-            color: root.opts.seconds === true ? Colors.color6 : Colors.ink
+            color: root.opts.seconds === true ? Colors.accent : Colors.ink
         }
     }
 

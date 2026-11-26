@@ -105,7 +105,7 @@ Item {
             id: num
             anchors.centerIn: parent
             text: root.count
-            color: Colors.onAccent
+            color: Colors.accentText
             font.pixelSize: Tokens.font.caption
             font.bold: true
             font.family: Properties.fontFamily

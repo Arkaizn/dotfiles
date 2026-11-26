@@ -27,6 +27,7 @@ Singleton {
         { group: "Bar", id: "recording", label: "Recording", glyph: "󰑊" },
         { group: "Bar", id: "notifications", label: "Notifications", glyph: "󰂚" },
         { group: "Bar", id: "dnd", label: "Do not disturb", glyph: "󰂛" },
+        { group: "Bar", id: "agents", label: "Agents", glyph: "󰚩" },
 
         { group: "Media", id: "music", label: "Music", glyph: "󰎇" },
         { group: "Media", id: "play", label: "Play", glyph: "" },

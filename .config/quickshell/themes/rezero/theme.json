@@ -1,0 +1,137 @@
+{
+  "id": "rezero",
+  "name": "Re:Zero",
+  "description": "Soft blue and purple twilight, rounded and frosted; a theme switch is a return to the checkpoint.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.78,
+      "colors": {
+        "background": "#17142e",
+        "panel": "#17142ec7",
+        "ink": "#f3f0ff",
+        "accent": "#b9a8ff",
+        "accent2": "#a6d8ff",
+        "danger": "#ff8fb0",
+        "shadow": "#3c288c",
+        "warning": "#ffd88a",
+        "success": "#9fe8c8",
+        "card": "#ffffff0d",
+        "raised": "#2a25605c",
+        "field": "#2a256066",
+        "muted": "#f3f0ff8c",
+        "btnTop": "#beb0ff42",
+        "btnBottom": "#78aaff1a",
+        "btnTopHover": "#cec2ff75",
+        "btnBottomHover": "#96c4ff33"
+      },
+      "signature": [
+        "accent",
+        "accent2",
+        "danger"
+      ],
+      "tint": [
+        "background",
+        "panel",
+        "card",
+        "raised",
+        "field",
+        "muted"
+      ]
+    },
+    "typography": {
+      "display": "P052"
+    },
+    "shape": {
+      "outline": "rounded",
+      "join": "concave",
+      "joinRadius": 28,
+      "barRadius": 18,
+      "barButtonRadius": 12,
+      "panelRadius": 28,
+      "cardRadius": 16,
+      "dialogRadius": 20,
+      "popupRadius": 16,
+      "workspaceMarker": "glow"
+    },
+    "effects": {
+      "blur": true,
+      "blurRadius": 24,
+      "shadow": true,
+      "shadowY": 10,
+      "shadowBlur": 34,
+      "shadowAlpha": 0.35
+    },
+    "motion": {
+      "workspace": "glow",
+      "scale": 1.25,
+      "durations": {
+        "theme": 900,
+        "panelIn": 360,
+        "panelOut": 240,
+        "workspace": 220,
+        "checkpoint": 700,
+        "button": 170
+      }
+    },
+    "surfaceOpen": {
+      "kind": "drift",
+      "popup": [
+        360,
+        240
+      ],
+      "notification": [
+        360,
+        240
+      ],
+      "dialog": [
+        360,
+        240
+      ]
+    },
+    "popups": {
+      "frame": "panel"
+    },
+    "dialogs": {
+      "frame": "panel",
+      "words": {
+        "polkitTitle": "A contract is needed",
+        "polkitOk": "Agree"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "clockFx": "glow",
+      "clockFxColor": "#b4a0ff99",
+      "clockWeight": 400,
+      "words": {
+        "hello": "You came back, {name}.",
+        "greet": "Who is starting over?",
+        "lockedSince": "Resting since {time}",
+        "anyKey": "Any key to start again",
+        "anyKeyGreeter": "Any key to begin"
+      },
+      "decor": "crystals"
+    },
+    "decorations": {
+      "crystals": true
+    },
+    "transition": {
+      "kind": "checkpoint",
+      "ms": 900
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/rezero",
+      "default": "~/Pictures/Wallpapers/themes/rezero/wallpaper.jpg"
+    },
+    "extras": {
+      "checkpoints": true,
+      "messages": {
+        "saved": "Checkpoint reached",
+        "returned": "Returned to the checkpoint",
+        "reboot": "Return to the checkpoint?"
+      }
+    }
+  }
+}

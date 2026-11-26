@@ -44,7 +44,8 @@ Singleton {
         { id: "power",      name: "Power menu",       icon: "󰐥", desc: "Lock, log out, reboot, …" },
         { id: "recording",  name: "Recording",        icon: "󰑊", desc: "Only while recording / a screenshot countdown runs; click stops" },
         { id: "capture",    name: "Screenshot button", icon: "󰄀", desc: "Opens the capture menu" },
-        { id: "powerprofile", name: "Power profile",  icon: "󰗑", desc: "Click cycles power saver / balanced / performance" }
+        { id: "powerprofile", name: "Power profile",  icon: "󰗑", desc: "Click cycles power saver / balanced / performance" },
+        { id: "agents",     name: "Agents",           icon: "󰚩", desc: "Claude Code agents (herdr): working / idle / done; opens the overview" }
     ]
     readonly property var moduleIds: modules.map(m => m.id)
     function module(id) { return modules.find(m => m.id === id) ?? { id: id, name: id, icon: "?", desc: "" } }

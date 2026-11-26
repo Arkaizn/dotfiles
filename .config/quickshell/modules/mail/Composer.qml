@@ -245,7 +245,7 @@ Modal {
             spacing: Tokens.space.s10
             Text {
                 text: root.replyTo?.flag === "forwarded" ? I.forward : root.replyTo ? I.reply : I.draft
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: Tokens.font.titleLarge
                 font.family: Properties.fontFamily
             }
@@ -320,7 +320,7 @@ Modal {
             radius: Tokens.radius.xl
             color: Colors.card
             border.width: Properties.panelBorderWidth
-            border.color: body.activeFocus ? Colors.alpha(Colors.color6, 0.45) : Properties.cardBorder
+            border.color: body.activeFocus ? Colors.alpha(Colors.accent, 0.45) : Properties.cardBorder
             ScrollView {
                 id: bodyScroll
                 anchors.fill: parent

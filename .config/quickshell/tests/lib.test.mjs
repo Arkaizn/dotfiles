@@ -1503,6 +1503,466 @@ test("Runner: back online stops the run without a crash", () => {
     assert.ok(s.dist - d <= 100 * 0.05 + 0.5)
 })
 
+// ── ThemeEngine (theme system, Phase 2) ──────────────────────────────────────
+const TE = load("ThemeEngine.js")
+const teTheme = (id, parts) => TE.validate({ id, name: id, parts }, id).theme
+test("ThemeEngine.validate: junk and empty files fall back cleanly", () => {
+    for (const j of [null, 3, "x", [], { id: "Bad Id" }]) assert.equal(TE.validate(j).ok, false)
+    const e = TE.validate({}, "empty")
+    assert.equal(e.ok, true)
+    assert.equal(Object.keys(e.theme.parts).length, 13)
+    for (const p of Object.keys(e.theme.parts)) assert.deepEqual({ ...e.theme.parts[p] }, {})
+})
+test("ThemeEngine.validate: bad fields dropped, good ones kept, never throws", () => {
+    const r = TE.validate({ id: "t", parts: {
+        palette: { colors: { accent: "#F47B20", ink: "red", nope: "#000000" }, signature: ["accent", "bogus"], panelAlpha: 2 },
+        shape: { outline: "cut", cut: 26, join: "zigzag" },
+        transition: { kind: "slash", ms: 450 }, wallpapers: { default: "../../etc/passwd" },
+        typography: { family: "Nimbus `rm -rf`" }, mystery: { a: 1 } } }, "t")
+    assert.equal(r.ok, true)
+    const p = r.theme.parts
+    assert.deepEqual({ ...p.palette.colors }, { accent: "#f47b20" })
+    assert.deepEqual([...p.palette.signature], ["accent"])
+    assert.equal(p.palette.panelAlpha, undefined)
+    assert.equal(p.shape.outline, "cut"); assert.equal(p.shape.cut, 26); assert.equal(p.shape.join, undefined)
+    assert.equal(p.transition.kind, "slash"); assert.equal(p.transition.ms, 450)
+    assert.equal(p.wallpapers.default, undefined)
+    assert.equal(p.typography.family, undefined)
+    assert.ok(r.warnings.length >= 6)
+})
+test("ThemeEngine.resolve: Blur is empty, unknown active theme → Blur", () => {
+    const r = TE.resolve({}, { active: "nope" })
+    assert.equal(r.id, "blur")
+    for (const p of Object.keys(r.parts)) { assert.deepEqual({ ...r.parts[p] }, {}); assert.equal(r.sources[p], "blur") }
+    assert.equal(TE.resolve(null, null).id, "blur")
+})
+test("ThemeEngine.resolve: active theme, mix per part, part off, override wins", () => {
+    const themes = {
+        bleach: teTheme("bleach", { palette: { colors: { accent: "#f47b20", ink: "#ffffff" } }, shape: { outline: "parallelogram", join: "straight" }, transition: { kind: "slash", ms: 450 } }),
+        orv: teTheme("orv", { shape: { outline: "cut", cut: 4 }, transition: { kind: "system-window" } })
+    }
+    let r = TE.resolve(themes, { active: "bleach" })
+    assert.equal(r.parts.shape.outline, "parallelogram"); assert.equal(r.sources.shape, "bleach")
+    // mix only counts with mix mode on
+    r = TE.resolve(themes, { active: "bleach", mix: { shape: "orv" } })
+    assert.equal(r.parts.shape.outline, "parallelogram")
+    r = TE.resolve(themes, { active: "bleach", mixOn: true, mix: { shape: "orv", palette: "missing" } })
+    assert.equal(r.parts.shape.outline, "cut"); assert.equal(r.parts.shape.cut, 4)
+    assert.equal(r.parts.shape.join, "straight")          // field the mix theme leaves out: the active theme's
+    assert.equal(r.sources.shape, "orv"); assert.equal(r.sources.palette, "bleach")
+    r = TE.resolve(themes, { active: "bleach", off: ["transition"] })
+    assert.deepEqual({ ...r.parts.transition }, {}); assert.equal(r.sources.transition, "blur")
+    r = TE.resolve(themes, { active: "bleach", off: { palette: true }, overrides: { palette: { colors: { accent: "#123456" } }, transition: { ms: 300, kind: "nope" } } })
+    assert.equal(r.parts.palette.colors.accent, "#123456"); assert.equal(r.parts.palette.colors.ink, undefined)
+    assert.equal(r.parts.transition.ms, 300); assert.equal(r.parts.transition.kind, "slash")
+})
+test("ThemeEngine.resolve: variant recolours, my override still wins", () => {
+    const themes = { ninjago: teTheme("ninjago", { palette: { colors: { accent: "#e8412c", ink: "#ffffff" }, defaultVariant: "kai",
+        variants: { kai: { accent: "#e8412c" }, jay: { accent: "#2f7de1" } } } }) }
+    assert.equal(TE.resolve(themes, { active: "ninjago" }).parts.palette.colors.accent, "#e8412c")
+    assert.equal(TE.resolve(themes, { active: "ninjago", variant: "jay" }).parts.palette.colors.accent, "#2f7de1")
+    assert.equal(TE.resolve(themes, { active: "ninjago", variant: "bogus" }).parts.palette.variant, "kai")
+    const r = TE.resolve(themes, { active: "ninjago", variant: "jay", overrides: { palette: { colors: { accent: "#00ff00" } } } })
+    assert.equal(r.parts.palette.colors.accent, "#00ff00")
+})
+test("ThemeEngine.contrast: WCAG ratios", () => {
+    assert.equal(Math.round(TE.contrast("#000000", "#ffffff") * 10) / 10, 21)
+    assert.equal(TE.contrast("#777777", "#777777"), 1)
+    assert.ok(Math.abs(TE.contrast("#3a3f47", "#f09a0a") - 4.71) < 0.05)   // SAO Q5 card
+})
+test("ThemeEngine.mixPalette: signature fixed, surfaces tinted, AA fallback", () => {
+    const fixed = { background: "#0b0b0c", panel: "#0b0b0cf0", card: "#1a1a1c", ink: "#ffffff", muted: "#8c8c8c", accent: "#f47b20", danger: "#ff5b4d" }
+    const wal = { special: { background: "#07111c" }, colors: { color4: "#3a6ea5" } }
+    const r = TE.mixPalette(fixed, wal, { signature: ["accent", "danger", "ink"] })
+    assert.equal(r.colors.accent, "#f47b20"); assert.equal(r.colors.danger, "#ff5b4d"); assert.equal(r.colors.ink, "#ffffff")
+    assert.notEqual(r.colors.background, fixed.background)
+    assert.ok(r.colors.panel.endsWith("f0"))                                 // alpha kept
+    for (const k of ["background", "panel", "card"]) assert.ok(TE.contrast("#ffffff", r.colors[k].slice(0, 7)) >= 4.5, k)
+    // a signature role is never tinted, even if listed under tint
+    assert.equal(TE.mixPalette(fixed, wal, { signature: ["background"], tint: ["background"] }).colors.background, fixed.background)
+    // a light theme whose tint would break AA falls back
+    const light = { background: "#e8e8e8", ink: "#6b6b6b", muted: "#6b6b6b" }
+    const l = TE.mixPalette(light, { special: { background: "#ff0000" }, colors: {} }, { tint: ["background"], tintAmount: 1 })
+    assert.ok(TE.contrast("#6b6b6b", l.colors.background) >= 4.5 || l.fallbacks.includes("background"))
+    // no wallpaper colours: unchanged
+    assert.deepEqual({ ...TE.mixPalette(fixed, null, {}).colors }, fixed)
+})
+test("ThemeEngine.walFile: a clean pywal theme with the accent in color6", () => {
+    const TC = load("ThemeCheck.js")
+    const w = TE.walFile({ background: "#0b0b0c", ink: "#ffffff", accent: "#f47b20", danger: "#ff5b4d", muted: "#8c8c8c" }, "/home/u/Pictures/a.png")
+    assert.equal(w.colors.color6, "#f47b20"); assert.equal(w.colors.color0, "#0b0b0c"); assert.equal(w.colors.color15, "#ffffff")
+    assert.equal(w.special.background, "#0b0b0c"); assert.equal(w.wallpaper, "/home/u/Pictures/a.png")
+    assert.equal(TC.clean(w).ok, true)
+    assert.equal(TE.walFile({}, "/x/$(id).png").wallpaper, undefined)
+    assert.equal(TC.clean(TE.walFile({})).ok, true)
+})
+
+test("ThemeEngine: every theme in themes/ validates without a warning", () => {
+    const dir = join(lib, "..", "..", "themes")
+    const ids = readdirSync(dir).filter(d => statSync(join(dir, d)).isDirectory())
+    assert.ok(ids.includes("blur") && ids.length >= 10, "themes found: " + ids.join(" "))
+    for (const id of ids) {
+        const r = TE.validate(JSON.parse(readFileSync(join(dir, id, "theme.json"), "utf8")), id)
+        assert.equal(r.ok, true, id)
+        assert.deepEqual([...r.warnings], [], id + ": " + r.warnings.join("; "))
+        if (id === "blur") for (const p of Object.keys(r.theme.parts)) assert.deepEqual({ ...r.theme.parts[p] }, {}, "Blur must stay the empty theme")
+        // signature colours exist, and every theme's text passes AA on its background
+        const pal = r.theme.parts.palette
+        if (pal.colors?.ink && pal.colors?.background) assert.ok(TE.contrast(pal.colors.ink, pal.colors.background) >= 4.5, id + " ink on background")
+        for (const v of Object.keys(pal.variants ?? {})) {
+            const c = TE.resolve({ [id]: r.theme }, { active: id, variant: v }).parts.palette.colors
+            assert.ok(TE.contrast(c.ink, c.background.slice(0, 7)) >= 4.5, id + "/" + v + " ink on background")
+            const light = (pal.variantModes?.[v] ?? pal.mode) === "light"
+            // dark themes use the accent as text / marks; light ones (SAO) as a fill with onAccent text on it
+            if (light) assert.ok(TE.contrast(c.onAccent, c.accent) >= 4.5, id + "/" + v + " text on the accent fill")
+            else assert.ok(TE.contrast(c.accent, c.background.slice(0, 7)) >= 3, id + "/" + v + " accent on background")
+        }
+    }
+})
+test("ThemeEngine.checkState: the looks settings group", () => {
+    const errs = v => { const e = []; TE.checkState(v, (p, m) => e.push(p.join(".") + ": " + m)); return e }
+    assert.deepEqual(errs({}), [])
+    assert.deepEqual(errs({ active: "bleach", variant: "jay", mixOn: true, mix: { shape: "orv" }, off: ["transition"],
+        overrides: { shape: { radius: 4 } }, pywal: false, pywalPer: { bleach: "wal" }, transition: true }), [])
+    assert.equal(errs(null).length, 1)
+    assert.equal(errs({ active: "Bad Id", mixOn: "yes", mix: { nope: "orv" }, off: ["x"], overrides: { shape: { radius: 999, foo: 1 } },
+        pywalPer: { bleach: "maybe" }, extra: 1 }).length, 8)
+})
+test("ThemeEngine.propertyLayer / animLayer: Blur changes nothing", () => {
+    const blur = TE.resolve({}, {}).parts
+    assert.deepEqual({ ...TE.propertyLayer(blur) }, {})
+    const a = TE.animLayer(blur); assert.deepEqual({ ...a.durations }, {}); assert.equal(a.scale, 1)
+    const t = { x: teTheme("x", { shape: { join: "concave", joinRadius: 18, barRadius: 14, panelRadius: 18 }, motion: { scale: 1.25, durations: { panelIn: 360, button: 170 } } }),
+                y: teTheme("y", { shape: { join: "straight" }, typography: { family: "Noto Serif" } }) }
+    const px = TE.propertyLayer(TE.resolve(t, { active: "x" }).parts)
+    assert.equal(px.flareRadius, 18); assert.equal(px.barRadius, 14); assert.equal(px.bDuration, 170)
+    const py = TE.propertyLayer(TE.resolve(t, { active: "y" }).parts)
+    assert.equal(py.flareRadius, 0); assert.equal(py.fontFamily, "Noto Serif"); assert.equal(py.radius, undefined)
+    const ax = TE.animLayer(TE.resolve(t, { active: "x" }).parts)
+    assert.equal(ax.durations.panelIn, 360); assert.equal(ax.scale, 1.25); assert.equal(ax.durations.button, undefined)
+})
+// ── ThemeParts (theme part hooks, Phase 2 S7) ────────────────────────────────
+const TP = load("ThemeParts.js")
+const tpj = v => JSON.stringify(v)
+test("ThemeParts.entries: only registered values load, lists give one key per id", () => {
+    const impl = { "popups.frame=system": "A.qml", "decorations.bar=ticks": "B.qml", "decorations.lily=true": "L.qml" }
+    assert.equal(tpj(TP.entries({ frame: "system", numeral: true }, "popups", ["frame", "numeral"], impl).map(e => e.key)), tpj(["popups.frame=system"]))
+    assert.equal(tpj(TP.entries({ bar: ["hud-line", "ticks"], lily: true }, "decorations", ["bar", "lily"], impl).map(e => e.file)), tpj(["B.qml", "L.qml"]))
+    assert.equal(tpj(TP.entries({ lily: false, bar: [] }, "decorations", ["bar", "lily"], impl)), "[]")
+    assert.equal(tpj(TP.entries(undefined, "popups", ["frame"], impl)), "[]")          // Blur / part off
+    assert.equal(tpj(TP.entries({ frame: "toString" }, "popups", ["frame"], impl)), "[]")
+})
+test("ThemeParts: every registered look has its file in components/themeparts (ORV v10: SystemFrame)", () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "components", "themeparts")
+    for (const [k, f] of Object.entries(TP.IMPL)) assert.ok(readdirSync(dir).includes(f), k + " → " + f)
+    assert.equal(TP.IMPL["popups.frame=rails"], "SystemFrame.qml"); assert.equal(TP.IMPL["popups.frame=panel"], undefined)
+})
+test("ThemeParts.look: Blur = {}, a frame that draws the fill, ink, room, pads add up (Phase 5 stage 1)", () => {
+    assert.equal(tpj(TP.look(undefined, "popups", ["frame"])), "{}")
+    assert.equal(tpj(TP.look({ frame: "panel" }, "popups", ["frame", "numeral"])), "{}")
+    assert.equal(tpj(TP.look({ frame: "paper" }, "popups", ["frame"])), tpj({ fill: true, ink: "paperInk" }))
+    assert.equal(TP.look({ frame: "rails" }, "dialogs", ["frame"]).fill, true)
+    assert.equal(TP.look({ frame: "system", numeral: true }, "popups", ["frame", "numeral"]).pad, 50)
+    assert.equal(TP.look({ frame: "toString" }, "popups", ["frame"]).fill, undefined)
+    // every look with host changes is a registered file (a label-only look needs none)
+    for (const k of Object.keys(TP.LOOKS)) assert.ok(TP.IMPL[k] || Object.keys(TP.LOOKS[k]).every(x => x === "label"), k)
+    assert.equal(TP.look({ frame: "comic" }, "popups", ["frame"]).label, "none")
+    assert.equal(TP.look({ frame: "slash", numeral: true }, "popups", ["frame", "numeral"]).label, "accent")
+})
+test("ThemeParts.look: bar decorations as a list, overhang = the largest (Phase 5 stage 2)", () => {
+    assert.equal(TP.look({ bar: ["hud-line", "ticks", "status-line"] }, "decorations", ["bar"]).overhang, 24)
+    assert.equal(TP.look({ spider: true, bar: ["corner-webs"] }, "decorations", ["bar", "spider"]).overhang, 52)
+    assert.equal(TP.look({ lily: true, bar: ["rule-bottom"] }, "decorations", ["bar", "lily"]).overhang, undefined)
+    assert.equal(tpj(TP.look(undefined, "decorations", ["bar"])), "{}")
+    assert.equal(tpj(TP.entries({ bar: ["hud-line", "ticks"] }, "decorations", ["bar"]).map(e => e.file)), tpj(["HudBar.qml", "HudBar.qml"]))
+})
+const ST = load("SunTimes.js")
+test("SunTimes: zone1970.tab coordinates, sunrise / sunset, night state", () => {
+    assert.equal(tpj(ST.parseCoord("+4723+00832")), tpj({ lat: 47 + 23 / 60, lon: 8 + 32 / 60 }))
+    const p = ST.parseCoord("-334520+1511300"); assert.ok(Math.abs(p.lat + 33.7556) < 0.001 && Math.abs(p.lon - 151.2167) < 0.001)
+    assert.equal(ST.parseCoord("bogus"), null); assert.equal(ST.parseCoord(undefined), null)
+    const tab = "# comment\nCH,DE,LI\t+4723+00832\tEurope/Zurich\tBüsingen\nJP\t+353916+1394441\tAsia/Tokyo\n"
+    assert.equal(ST.zoneCoord(tab, "Asia/Tokyo").lat.toFixed(2), "35.65"); assert.equal(ST.zoneCoord(tab, "Nope/Where"), null)
+    // Zurich, 21 Nov 2026: sunrise ≈ 06:39 UTC, sunset ≈ 15:45 UTC (NOAA ±3 min)
+    const z = ST.zoneCoord(tab, "Europe/Zurich"), t = ST.sunTimes(new Date(Date.UTC(2026, 10, 21, 11)), z.lat, z.lon)
+    const utcMin = d => d.getUTCHours() * 60 + d.getUTCMinutes()
+    assert.ok(Math.abs(utcMin(t.rise) - (6 * 60 + 39)) <= 4, t.rise.toISOString()); assert.ok(Math.abs(utcMin(t.set) - (15 * 60 + 45)) <= 4, t.set.toISOString())
+    assert.equal(ST.nightState(new Date(Date.UTC(2026, 10, 21, 12)), z.lat, z.lon).night, false)
+    assert.equal(ST.nightState(new Date(Date.UTC(2026, 10, 21, 20)), z.lat, z.lon).night, true)
+    assert.equal(ST.sunTimes(new Date(Date.UTC(2026, 5, 21, 12)), 78.2, 15.6).polar, "day")      // Svalbard, June
+    assert.equal(ST.sunTimes(new Date(Date.UTC(2026, 11, 21, 12)), 78.2, 15.6).polar, "night")
+})
+test("ThemeEngine: dialogs.words and typography.labelCase validate; labelCase reaches typeLayer (stage 1b)", () => {
+    const ok = TE.validate({ name: "X", parts: { dialogs: { frame: "hud", words: { polkitTitle: "Access request // root", cancel: "Abort" } }, typography: { labelCase: "upper", labelTracking: 0.3 } } }, "x")
+    assert.ok(ok.ok, JSON.stringify(ok.warnings)); assert.equal(ok.warnings.length, 0, JSON.stringify(ok.warnings))
+    assert.equal(ok.theme.parts.dialogs.words.cancel, "Abort")
+    const bad = TE.validate({ name: "X", parts: { dialogs: { words: { polkitTitle: "a\nb" } }, typography: { labelCase: "small" } } }, "x")
+    assert.ok(bad.warnings.length >= 2, JSON.stringify(bad.warnings))
+    assert.equal(bad.theme?.parts?.typography?.labelCase, undefined)
+    assert.equal(TE.typeLayer({ typography: { labelCase: "upper" } }).labelCase, "upper")
+})
+test("ThemeEngine.colorLayer: Blur empty, a theme's base + roles, alpha order for Qt", () => {
+    const e = TE.colorLayer(TE.resolve({}, {}).parts)
+    assert.equal(JSON.stringify(e), JSON.stringify({ base: {}, roles: {} }))
+    const t = { x: teTheme("x", { palette: { mode: "dark", colors: { background: "#0b0b0c", ink: "#ffffff", accent: "#f47b20", danger: "#ff5b4d80" } } }) }
+    const l = TE.colorLayer(TE.resolve(t, { active: "x" }).parts)
+    assert.equal(l.base.special.background, "#0b0b0c"); assert.equal(l.base.colors.color6, "#f47b20")
+    assert.equal(l.roles.ink, "#ffffff"); assert.equal(l.roles.danger, "#80ff5b4d"); assert.equal(l.roles.warning, undefined)
+    assert.ok(TE.sameColors(JSON.stringify(l.base), l.base))
+    assert.ok(!TE.sameColors(JSON.stringify({ special: { background: "#000000" }, colors: l.base.colors }), l.base))
+    assert.ok(!TE.sameColors("{ half", l.base))
+})
+test("outline.leanStairs: covers the parallelogram's outside corners, nothing inside but slivers", () => {
+    const O = load("../../components/outline.js")
+    const st = O.leanStairs(400, 30, 14, 6)
+    assert.equal(st.length, 12)
+    assert.equal(st[0].x, 0); assert.equal(st[0].w, 14); assert.equal(st[0].y, 0)          // top row: the whole lean at the left
+    assert.equal(st[1].x + st[1].w, 400)                                                  // right strips end at the right edge
+    assert.ok(Math.abs(st[11].w - 14) < 1e-9)                                             // bottom row: the whole lean at the right
+    assert.equal(JSON.stringify(O.leanStairs(400, 30, 0, 6)), "[]")
+})
+test("GreeterLib.cleanLook: only known keys in range, junk = Blur", () => {
+    const G = load("GreeterLib.js")
+    const j = v => JSON.stringify(v)
+    const blur = j({ properties: {}, durations: {}, scale: 1, roles: {}, floor: 0, shape: {}, type: {}, lock: {} })
+    for (const junk of [undefined, null, "x", 3, [], { properties: "x", roles: [1] }]) assert.equal(j(G.cleanLook(junk)), blur)
+    const c = G.cleanLook({ properties: { radius: 4, barRadius: 999, fontFamily: "Noto Serif", pixelSize: "13", evil: "x", fontBold: true },
+                            durations: { panelIn: 360, panelOut: -1, other: 5 }, scale: 1.25,
+                            roles: { ink: "#eeeeee", accent: "#80f47b20", danger: "red", x: "#000000" }, floor: 0.94 })
+    assert.equal(j(c.properties), j({ radius: 4, fontBold: true, fontFamily: "Noto Serif" }))
+    assert.equal(j(c.durations), j({ panelIn: 360 })); assert.equal(c.scale, 1.25); assert.equal(c.floor, 0.94)
+    assert.equal(j(c.roles), j({ ink: "#eeeeee", accent: "#80f47b20" }))
+    assert.equal(j(G.cleanLook({ properties: { fontFamily: "a\"; rm -rf" } }).properties), "{}")
+    // the shared theme parts' shape keys and the display type (step 8): known values only
+    const sh = G.cleanLook({ shape: { buttonEdge: "lean", cutCorners: "br", toggle: "rect", buttonCuts: { button: 6, evil: 3, small: 99 }, buttonLean: 7, iconStrip: "yes", x: 1 },
+                             type: { display: "P052", displayWeight: 600, displayCase: "loud", clockWeight: 5000 } })
+    assert.equal(j(sh.shape), j({ buttonEdge: "lean", cutCorners: "br", toggle: "rect", buttonCuts: { button: 6 }, buttonLean: 7 }))
+    assert.equal(j(sh.type), j({ display: "P052", displayWeight: 600 }))
+})
+test("ThemeEngine.shapeLayer / buttonradius: shape values without a setting, bar-button radius to the stat modules", () => {
+    assert.equal(JSON.stringify(TE.shapeLayer(TE.resolve({}, {}).parts)), "{}")
+    const t = { x: teTheme("x", { shape: { cardRadius: 4, dialogRadius: 6, buttonRadius: 2, barButtonRadius: 0, barBorder: 2 } }) }
+    const p = TE.resolve(t, { active: "x" }).parts
+    assert.equal(JSON.stringify(TE.shapeLayer(p)), JSON.stringify({ cardRadius: 4, dialogRadius: 6, buttonRadius: 2, barButtonRadius: 0, barBorder: 2 }))
+    assert.equal(TE.propertyLayer(p).buttonradius, 0)
+})
+test("ThemeEngine.propertyLayer: panelAlpha → panelColor (background link at the theme's alpha); none without it", () => {
+    const t = { a: teTheme("a", { palette: { mode: "dark", colors: { background: "#0b0b0c", ink: "#ffffff" }, panelAlpha: 0.9 } }) }
+    assert.equal(JSON.stringify(TE.propertyLayer(TE.resolve(t, { active: "a" }).parts).panelColor), JSON.stringify({ wal: "background", alpha: 0.9 }))
+    assert.equal(TE.propertyLayer(TE.resolve({}, {}).parts).panelColor, undefined)
+})
+test("ORV v10 (TH-D13): typeLayer → Properties.themeType; frame / gold / decoration / glow reach Colors", () => {
+    const t = { o: teTheme("o", { palette: { mode: "dark", colors: { background: "#060607", ink: "#f2f2f4", frame: "#b9bcc6", gold: "#d6b45a" } },
+                                  typography: { display: "P052", displayWeight: 600, displayTracking: 0.03, clockWeight: 500 } }) }
+    const p = TE.resolve(t, { active: "o" }).parts
+    assert.equal(JSON.stringify(TE.typeLayer(p)), JSON.stringify({ display: "P052", displayWeight: 600, displayTracking: 0.03, clockWeight: 500 }))
+    assert.equal(JSON.stringify(TE.typeLayer(TE.resolve({}, {}).parts)), "{}")
+    const r = TE.colorLayer(p).roles
+    assert.equal(r.frame, "#b9bcc6"); assert.equal(r.gold, "#d6b45a")
+})
+test("ThemeEngine: one variant per theme (looks.variants), the single variant after it, unknown → default", () => {
+    const t = { n: teTheme("n", { palette: { mode: "dark", colors: { background: "#111111", ink: "#ffffff", accent: "#ff0000" },
+                                             defaultVariant: "a", variants: { a: { accent: "#ff0000" }, b: { accent: "#00ff00" } } } }) }
+    const acc = st => TE.resolve(t, Object.assign({ active: "n" }, st)).parts.palette.colors.accent
+    assert.equal(acc({ variants: { n: "b" }, variant: "a" }), "#00ff00")
+    assert.equal(acc({ variant: "b" }), "#00ff00")
+    assert.equal(acc({ variants: { n: "zz" } }), "#ff0000")
+    const errs = []; TE.checkState({ variants: { n: "b", "bad id": "x" } }, (p, m) => errs.push(p.join(".")))
+    assert.equal(errs.join(","), "variants.bad id")
+})
+test("inner cards cut like the panel (TH-D12): shapeLayer cardCut + Outline.cardCorners", () => {
+    const j = JSON.stringify
+    const t = { o: teTheme("o", { shape: { cardRadius: 0, cuts: { panel: 16, card: 8 }, cutCorners: "all" } }),
+                b: teTheme("b", { shape: { cuts: { panel: 26, card: 12 }, cutCorners: "br" } }),
+                n: teTheme("n", { shape: { cuts: { panel: 26 } } }) }
+    assert.equal(j(TE.shapeLayer(TE.resolve(t, { active: "o" }).parts)), j({ cardRadius: 0, cardCut: 8, cardCutCorners: "all" }))
+    assert.equal(j(TE.shapeLayer(TE.resolve(t, { active: "b" }).parts)), j({ cardCut: 12, cardCutCorners: "br" }))
+    assert.equal(j(TE.shapeLayer(TE.resolve(t, { active: "n" }).parts)), "{}")      // no card cut: Blur-like
+    const O = load("../../components/outline.js")
+    assert.equal(j(O.cardCorners(200, 100, 8, "all")), j({ tl: { cut: 8 }, tr: { cut: 8 }, br: { cut: 8 }, bl: { cut: 8 } }))
+    assert.equal(j(O.cardCorners(200, 100, 12, "br")), j({ tl: 0, tr: 0, br: { cut: 12 }, bl: 0 }))
+    assert.equal(j(O.cardCorners(200, 100, 8, "far")), j({ tl: 0, tr: 0, br: { cut: 8 }, bl: { cut: 8 } }))
+    assert.equal(O.cardCorners(200, 24, 12, "br").br.cut, 6)                       // a quarter of the short side at most
+})
+test("ThemeEngine.colorLayer: surface roles (card, raised, field, muted, line) as Qt colours", () => {
+    const t = { x: teTheme("x", { palette: { mode: "dark", colors: { background: "#0b0b0c", ink: "#ffffff", card: "#ffffff08", raised: "#00000080", field: "#0000008c", muted: "#eeeeee9e", line: "#4da0e16b" } } }) }
+    const r = TE.colorLayer(TE.resolve(t, { active: "x" }).parts).roles
+    assert.equal(r.card, "#08ffffff"); assert.equal(r.raised, "#80000000"); assert.equal(r.field, "#8c000000"); assert.equal(r.muted, "#9eeeeeee"); assert.equal(r.line, "#6b4da0e1")
+})
+test("ThemeEngine: workspace marker tint, workspace duration, trim role (Phase 5 stage 3)", () => {
+    const v = TE.validate({ id: "w", name: "w", parts: { shape: { workspaceMarker: "tint" }, motion: { workspace: "cut", durations: { workspace: 90 } },
+        palette: { mode: "dark", colors: { background: "#13110e", ink: "#ffffff", trim: "#e23b2e" } } } }, "w")
+    assert.equal(v.theme.parts.shape.workspaceMarker, "tint"); assert.equal(v.warnings.length, 0)
+    const bad = TE.validate({ id: "b", name: "b", parts: { shape: { workspaceMarker: "star" } } }, "b")
+    assert.equal(bad.theme.parts.shape?.workspaceMarker, undefined)
+    const parts = TE.resolve({ w: v.theme }, { active: "w" }).parts
+    assert.equal(TE.animLayer(parts).durations.workspace, 90)
+    assert.equal(TE.colorLayer(parts).roles.trim, "#e23b2e")
+    assert.equal(TE.animLayer(TE.resolve({}, {}).parts).durations.workspace, undefined)   // Blur: Anim's own 180
+})
+test("ThemeParts.shadowSpec: hard / glow / soft, popups-only, room (Phase 5 stage 4)", () => {
+    const k = (fx, sh, s) => TP.shadowSpec(fx, sh, s)
+    assert.equal(k(undefined, undefined, "panel").room, 0)                                    // Blur: nothing
+    assert.equal(k({ shadow: true }, { offsetShadow: 4 }, "panel").kind, "hard")              // Spider: hard wins
+    assert.equal(k({}, { offsetShadow: 4 }, "panel").dx, 5); assert.equal(k({}, { offsetShadow: 4 }, "bar").room, 4)
+    assert.equal(k({ glow: true, glowRadius: 7 }, {}, "panel").room, 14)
+    const s = k({ shadow: true, shadowY: 14, shadowBlur: 40, shadowAlpha: .6 }, {}, "bar")
+    assert.equal(s.kind, "soft"); assert.equal(s.dy, 14); assert.equal(s.room, 54); assert.equal(s.alpha, .6)
+    assert.equal(k({ shadow: true, shadowOn: "popups" }, {}, "panel").kind, "")               // Bleach: panels flat
+    assert.equal(k({ shadow: true, shadowOn: "popups" }, {}, "popup").kind, "soft")
+    assert.equal(k({ glow: true, shadowOn: "popups" }, {}, "dialog").kind, "glow")
+    const v = TE.validate({ id: "e", name: "e", parts: { effects: { shadowY: 14, shadowBlur: 40, shadowOn: "popups", iconSaturation: .55 } } }, "e")
+    assert.equal(v.warnings.length, 0); assert.equal(v.theme.parts.effects.shadowOn, "popups")
+})
+test("ThemeParts: SAO's HP bar is registered (Phase 5 stage 5)", () => {
+    assert.equal(tpj(TP.entries({ hpBar: true }, "extras", ["hpBar"]).map(e => e.file)), tpj(["HpBar.qml"]))
+    assert.equal(TP.entries({ hpBar: false }, "extras", ["hpBar"]).length, 0)
+})
+test("ThemeParts.scenarioOf: ORV's scenario windows (Phase 5 stage 5)", () => {
+    const b = TP.scenarioOf("Battery", "Battery low \u2014 10%", "Plug in the charger. About 12 min left.")
+    assert.equal(b.title, "[Main Scenario: Low battery]"); assert.equal(b.gold, true); assert.equal(b.rows[3][1], "12 min")
+    assert.equal(TP.scenarioOf("Battery", "Battery critical \u2014 4%", "Plug in now.").rows[3][1], "\u2015")
+    const u = TP.scenarioOf("Updates", "152 updates available", "linux, mesa, niri +149")
+    assert.equal(u.title, "[Sub Scenario: 152 updates available]"); assert.equal(u.rows[1][1], "linux, mesa, niri +149")
+    const m = TP.scenarioOf("Mail", "Weekly report", "<b>Three</b> new")
+    assert.equal(m.title, "[A new message has arrived.]"); assert.equal(m.hideText, false)
+    const r = TP.scenarioOf("Updates", "Reboot needed", "The kernel was updated.")
+    assert.equal(r.title, "[Hidden Scenario: Reboot needed]"); assert.equal(r.hideText, false)
+    assert.equal(TP.scenarioOf("Updates", "Update failed", "pacman: …").hideText, false)
+    assert.equal(TP.scenarioOf("Updates", "3 new updates (155 pending)", "linux, mesa").title, "[Sub Scenario: 3 new updates (155 pending)]")
+    assert.equal(TP.scenarioOf("Battery", "Battery low \u2014 test", "This is how …").gold, true)
+    assert.equal(TP.scenarioOf("Battery", "Charger connected", "").hideText, false)
+})
+// Phase 5 stage 6: the lock / login screen's look (ThemeEngine.lockLayer → GreeterLib.cleanLook → LockItems.words)
+const TE6 = load("ThemeEngine.js"), GL6 = load("GreeterLib.js"), LI6 = load("LockItems.js")
+test("lock look: engine layer, greeter check, words", () => {
+    const parts = { lockscreen: { colon: "accent", clockFx: "split", clockFxColor: "#ff3b6b8c", clockFxColor2: "#00e5ff8c", clockWeight: 400,
+                                  words: { anyKey: "ANY KEY // WAKE", hello: "ID confirmed: {name}", bogus: "x" } } }
+    const l = TE6.lockLayer(parts, { accent: "#fcee0a" })
+    assert.equal(l.colon, "#fcee0a"); assert.equal(l.clockFx, "split"); assert.equal(l.clockFxColor, "#8cff3b6b")
+    assert.equal(l.clockWeight, 400); assert.equal(l.words.bogus, undefined); assert.equal(l.words.anyKey, "ANY KEY // WAKE")
+    assert.equal(JSON.stringify(TE6.lockLayer({}, {})), "{}")                                  // Blur: nothing
+    assert.equal(TE6.lockLayer({ lockscreen: { colon: "trim" } }, { accent: "#fff" }).colon, undefined)   // role not in the palette
+    assert.equal(TE6.lockLayer({ lockscreen: { clockFx: "none" } }, {}).clockFx, undefined)
+    const d = TE6.lockLayer({ lockscreen: { decor: "ring", decorColor: "trim" } }, { trim: "#e23b2e" })
+    assert.equal(d.decor, "ring"); assert.equal(d.decorColor, "#e23b2e")
+    assert.equal(TE6.lockLayer({ lockscreen: { decor: "none" } }, {}).decor, undefined)
+    const gd = GL6.cleanLook({ lock: { decor: "webs", decorColor: "#zzz" } }).lock
+    assert.equal(gd.decor, "webs"); assert.equal(gd.decorColor, undefined)
+    assert.equal(GL6.cleanLook({ lock: { decor: "../x" } }).lock.decor, undefined)
+    assert.equal(TE6.lockLayer({ lockscreen: { cardShadow: "#05060c" } }, {}).cardShadow, "#05060c")
+    assert.equal(GL6.cleanLook({ lock: { cardShadow: "black" } }).lock.cardShadow, undefined)
+    // the greeter keeps only what it knows, in range, plain text
+    const c = GL6.cleanLook({ lock: { colon: "#fcee0a", clockFx: "split", clockFxColor: "red", clockWeight: 1000,
+                                      words: { hello: "Hey, {name}!", anyKey: "<b>x</b>", greet: "a\nb", lockedSince: "x".repeat(121), evil: "y" } } }).lock
+    assert.equal(c.colon, "#fcee0a"); assert.equal(c.clockFx, "split"); assert.equal(c.clockFxColor, undefined); assert.equal(c.clockWeight, undefined)
+    assert.equal(JSON.stringify(c.words), JSON.stringify({ hello: "Hey, {name}!" }))
+    assert.equal(JSON.stringify(GL6.cleanLook({ lock: { clockFx: "boom", words: [] } }).lock), "{}")
+    assert.equal(JSON.stringify(GL6.cleanLook(null).lock), "{}")
+    // engine output always passes the greeter's check unchanged (themes' real words)
+    const words = JSON.parse(readFileSync(join(lib, "..", "..", "themes", "orv", "theme.json"), "utf8")).parts.lockscreen.words
+    const kept = GL6.cleanLockLook({ words }).words
+    assert.deepEqual(Object.keys(kept).sort(), Object.keys(words).sort())
+    for (const k of Object.keys(words)) assert.equal(kept[k], words[k], k)
+    // words: {name} / {time} filled, unknown placeholders kept, fallback without a theme
+    assert.equal(LI6.words({ words: { hello: "Hey, {name}!" } }, "hello", { name: "$& a" }, "Hello"), "Hey, $& a!")
+    assert.equal(LI6.words({ words: { lockedSince: "{time} / {x}" } }, "lockedSince", { time: "18:55" }, ""), "18:55 / {x}")
+    assert.equal(LI6.words({}, "anyKey", {}, "Press any key to unlock"), "Press any key to unlock")
+    assert.equal(LI6.words(undefined, "anyKey", {}, "fb"), "fb")
+})
+const AG = load("AgentsLib.js")
+test("agents: parse herdr's agent list, defensively", () => {
+    const out = JSON.stringify({ id: "cli:agent:list", result: { agents: [
+        { agent: "claude", agent_status: "working", cwd: "/home/u/git/a", name: "fix-bar", pane_id: "w1:p1", terminal_id: "t1", terminal_title_stripped: "Fix the bar\u0007‮" },
+        { agent: "claude", agent_status: "weird", cwd: "relative/path", name: "", pane_id: "w2:p1", terminal_id: "t2" },
+        { agent: "claude", agent_status: "done", pane_id: "w3:p1", terminal_id: "t1" },   // duplicate key → dropped
+        { agent_status: "idle" },                                                         // no pane id → dropped
+        null
+    ] } })
+    const r = AG.parseList(out)
+    assert.equal(r.ok, true)
+    assert.equal(r.agents.length, 2)
+    assert.deepEqual(JSON.parse(JSON.stringify(r.agents[0])), { key: "t1", id: "w1:p1", name: "fix-bar", kind: "claude", status: "working", cwd: "/home/u/git/a", title: "Fix the bar" })
+    assert.equal(r.agents[1].status, "unknown")
+    assert.equal(r.agents[1].cwd, "")
+    assert.equal(r.agents[1].name, "w2:p1")
+    assert.equal(AG.parseList("nope").ok, false)
+    assert.equal(AG.parseList('{"result":{}}').ok, false)
+    const e = AG.parseList('{"error":{"code":"server_unavailable","message":"herdr server is not running"}}')
+    assert.equal(e.ok, false); assert.equal(e.error, "herdr server is not running")
+    assert.equal(AG.errorText('{"error":{"code":"x","message":"boom"}}'), "boom")
+    assert.equal(AG.errorText("plain text\nsecond"), "plain text second")
+    assert.equal(AG.clean("x".repeat(300), 10).length, 10)
+})
+test("agents: finish times come from state changes; done → idle keeps them", () => {
+    const a = (status) => [{ key: "k", status: status }]
+    let t = AG.merge({}, a("working"), 1000)
+    assert.equal(t.k.since, null); assert.equal(t.k.guess, false)          // was already working: start unknown
+    t = AG.merge(t, a("working"), 2000)
+    assert.equal(t.k.since, null)
+    t = AG.merge(t, a("done"), 5000)
+    assert.equal(t.k.finishedAt, 5000); assert.equal(t.k.since, 5000); assert.equal(t.k.approx, false)
+    t = AG.merge(t, a("idle"), 9000)                                         // seen: stays finished at 5000
+    assert.equal(t.k.finishedAt, 5000); assert.equal(t.k.since, 9000)
+    t = AG.merge(t, a("working"), 10000)
+    assert.equal(t.k.since, 10000); assert.equal(t.k.finishedAt, 5000)
+    t = AG.merge(t, a("blocked"), 11000)
+    t = AG.merge(t, a("idle"), 12000)
+    assert.equal(t.k.finishedAt, 12000)
+    // first seen finished: time to be guessed; gone agents are dropped
+    t = AG.merge(t, [{ key: "n", status: "done" }], 13000)
+    assert.deepEqual(Object.keys(t), ["n"]); assert.equal(t.n.guess, true); assert.equal(t.n.finishedAt, null)
+})
+test("agents: times read back from the state file are checked", () => {
+    const now = 1e12
+    const t = AG.loadTimes({ a: { status: "idle", since: 5, finishedAt: 4, approx: true }, b: { status: "nope" },
+                             c: { status: "done", finishedAt: now + 1e9 }, d: { status: "working", since: "x" } }, now)
+    assert.deepEqual(Object.keys(t), ["a"]); assert.equal(t.a.approx, true); assert.equal(t.a.guess, false)
+    assert.deepEqual(JSON.parse(JSON.stringify(AG.loadTimes([], now))), {})
+    assert.deepEqual(JSON.parse(JSON.stringify(AG.loadTimes(null, now))), {})
+})
+test("agents: order, labels, summary, paths", () => {
+    const ag = [{ key: "i", name: "i", status: "idle" }, { key: "w", name: "w", status: "working" },
+                { key: "b", name: "b", status: "blocked" }, { key: "d1", name: "d1", status: "done" }, { key: "d2", name: "d2", status: "done" }]
+    const times = { d1: { finishedAt: 100 }, d2: { finishedAt: 200 } }
+    assert.deepEqual(AG.order(ag, times).map(a => a.key), ["b", "w", "d2", "d1", "i"])
+    const now = new Date(2026, 10, 26, 15, 0).getTime()
+    assert.equal(AG.timeLabel("working", { since: now - 4 * 60000 }, now), "for 4 min")
+    assert.equal(AG.timeLabel("working", { since: null }, now), "")
+    assert.equal(AG.timeLabel("done", { finishedAt: new Date(2026, 10, 26, 14, 32).getTime() }, now), "14:32")
+    assert.equal(AG.timeLabel("idle", { finishedAt: new Date(2026, 10, 25, 9, 5).getTime(), approx: true }, now), "~yesterday 09:05")
+    assert.equal(AG.timeLabel("idle", { finishedAt: new Date(2026, 10, 2, 9, 5).getTime() }, now), "2 Nov 09:05")
+    assert.equal(AG.timeLabel("idle", {}, now), "")
+    assert.match(AG.timeTip("done", { finishedAt: now - 1000, approx: true }, now), /approx/)
+    assert.equal(AG.span(3 * 3600e3 + 5 * 60e3), "3 h 5 min")
+    assert.equal(AG.summary([]), "No agents running")
+    assert.equal(AG.summary(ag), "5 agents · 1 needs approval · 1 working")
+    assert.equal(AG.summary([{ status: "idle" }]), "1 agent · all idle")
+    assert.equal(AG.summary([{ status: "done" }, { status: "idle" }]), "2 agents · 1 done")
+    assert.equal(AG.stateLabel("blocked"), "Needs approval")
+    assert.equal(AG.shortPath("/home/u/git/x", "/home/u"), "~/git/x")
+    assert.equal(AG.shortPath("/home/uu/x", "/home/u"), "/home/uu/x")
+    assert.equal(AG.transcriptDir("/home/arkaizn/.config/quickshell", "/home/arkaizn"), "/home/arkaizn/.claude/projects/-home-arkaizn--config-quickshell")
+    assert.equal(AG.newestMtime("1700000000.5\n1700000100.25\njunk\n", 1800000000000), 1700000100250)
+    assert.equal(AG.newestMtime("", 1), 0)
+})
+test("agents: a change seen after a gap isn't stamped; unknown → done is a finish", () => {
+    const a = (status) => [{ key: "k", status: status }]
+    let t = AG.merge({}, a("working"), 1000)
+    assert.equal(t.k.seen, 1000)
+    // shell off for an hour: it finished at some unknown time → guessed from the transcript
+    t = AG.merge(t, a("done"), 1000 + 3600e3)
+    assert.equal(t.k.finishedAt, null); assert.equal(t.k.guess, true); assert.equal(t.k.since, null)
+    // back to work and done again while watched: exact
+    t = AG.merge(t, a("working"), 1000 + 3602e3)
+    assert.equal(t.k.guess, false); assert.equal(t.k.since, 1000 + 3602e3)
+    t = AG.merge(t, a("unknown"), 1000 + 3604e3)
+    t = AG.merge(t, a("done"), 1000 + 3606e3)
+    assert.equal(t.k.finishedAt, 1000 + 3606e3); assert.equal(t.k.approx, false)
+    // seen survives the state file
+    const back = AG.loadTimes(JSON.parse(JSON.stringify(t)), 1e13)
+    assert.equal(back.k.seen, 1000 + 3606e3)
+})
 await Promise.all(pending)
 console.log(passed + " passed, " + failed + " failed")
 process.exit(failed ? 1 : 0)

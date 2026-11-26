@@ -7,7 +7,7 @@ Canvas {
     id: root
     property var values: []
     property real max: 100
-    property color color: Colors.color6
+    property color color: Colors.accent
     implicitHeight: 34
     onValuesChanged: requestPaint()
     onColorChanged: requestPaint()

@@ -98,7 +98,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 10
                     text: root.fmt(entry.value)
-                    color: entry.selected ? Colors.color6 : entry.value % 60 === 0 ? Colors.ink : Colors.fade(0.6)
+                    color: entry.selected ? Colors.accent : entry.value % 60 === 0 ? Colors.ink : Colors.fade(0.6)
                     font.pixelSize: Tokens.font.small
                     font.bold: entry.selected || entry.value % 60 === 0
                     font.family: Properties.fontFamily

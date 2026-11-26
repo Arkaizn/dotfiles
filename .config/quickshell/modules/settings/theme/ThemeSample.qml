@@ -9,7 +9,7 @@ Rectangle {
     implicitHeight: 74
     radius: Tokens.radius.lg
     color: scheme?.special?.background ?? "#000"
-    border.width: 1
+    border.width: Tokens.border.thin
     border.color: Colors.line(0.12)
     Column {
         anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s12 }

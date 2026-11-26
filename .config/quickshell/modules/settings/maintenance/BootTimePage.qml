@@ -47,7 +47,7 @@ ColumnLayout {
         })
     }
 
-    readonly property var colors: ({ firmware: Colors.blue, loader: Colors.teal, kernel: Colors.yellow, initrd: Colors.orange, userspace: Colors.color6 })
+    readonly property var colors: ({ firmware: Colors.blue, loader: Colors.teal, kernel: Colors.yellow, initrd: Colors.orange, userspace: Colors.accent })
 
     Section {
         Layout.fillWidth: true
@@ -113,7 +113,7 @@ ColumnLayout {
                     Rectangle {
                         implicitWidth: 120 * Math.min(1, modelData.secs / Math.max(0.1, page.blame[0]?.secs ?? 1))
                         implicitHeight: 6; radius: 3
-                        color: page.chain.includes(modelData.unit) ? Colors.yellow : Colors.color6
+                        color: page.chain.includes(modelData.unit) ? Colors.yellow : Colors.accent
                     }
                     Text { Layout.preferredWidth: 64; horizontalAlignment: Text.AlignRight; text: modelData.secs.toFixed(2) + " s"; color: Colors.ink; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
                 }

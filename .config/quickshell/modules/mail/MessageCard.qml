@@ -132,7 +132,7 @@ Rectangle {
     }
     // a date link: bold in the accent color, not underlined (unlike a real link);
     // on the light paper (dark mode off) a blue that reads on white
-    function dateStyle(onPaper) { return "color:" + (onPaper && !dark ? Colors.paperLightLink : Colors.color6) + "; text-decoration:none; font-weight:bold" }
+    function dateStyle(onPaper) { return "color:" + (onPaper && !dark ? Colors.paperLightLink : Colors.accent) + "; text-decoration:none; font-weight:bold" }
     // after each date: a small calendar icon (the shell's Nerd Font; the message's own font has none)
     readonly property string dateMark: '<span style="font-family:\'' + Properties.fontFamily + '\'; font-size:small">\u00a0󰃭</span>'
     function dateLabel(d) {
@@ -346,12 +346,12 @@ Rectangle {
             visible: root.expanded && (root.body?.remoteBlocked ?? 0) > 0 && !root.remote && !root.asText
             implicitHeight: bar.implicitHeight + 12
             radius: 9
-            color: Colors.alpha(Colors.color6, 0.1)
+            color: Colors.alpha(Colors.accent, 0.1)
             RowLayout {
                 id: bar
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s6 }
                 spacing: Tokens.space.s8
-                Text { text: I.shield; color: Colors.color6; font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
+                Text { text: I.shield; color: Colors.accent; font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
                 Text {
                     Layout.fillWidth: true
                     text: "Remote content blocked (" + (root.body?.remoteBlocked ?? 0) + ") — it can tell the sender you opened this"
@@ -411,7 +411,7 @@ Rectangle {
             implicitHeight: srcCol.implicitHeight + 22
             radius: 9
             color: Colors.fade(0.035)
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Colors.line(0.06)
             ColumnLayout {
                 id: srcCol
@@ -460,7 +460,7 @@ Rectangle {
                             implicitHeight: 22
                             radius: 11
                             color: Qt.rgba(tint.r, tint.g, tint.b, 0.14)
-                            border.width: 1
+                            border.width: Tokens.border.thin
                             border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.5)
                             Text {
                                 id: chipText
@@ -529,12 +529,12 @@ Rectangle {
             visible: root.expanded && root.invites.length > 0
             implicitHeight: invRow.implicitHeight + 14
             radius: 9
-            color: Colors.alpha(Colors.color6, 0.1)
+            color: Colors.alpha(Colors.accent, 0.1)
             RowLayout {
                 id: invRow
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s6 }
                 spacing: Tokens.space.s8
-                Text { text: "󰃭"; color: Colors.color6; font.pixelSize: 15; font.family: Properties.fontFamily }
+                Text { text: "󰃭"; color: Colors.accent; font.pixelSize: 15; font.family: Properties.fontFamily }
                 Text {
                     id: invNote
                     Layout.fillWidth: true
@@ -605,7 +605,7 @@ Rectangle {
                 textFormat: TextEdit.RichText
                 wrapMode: TextEdit.Wrap
                 // dark mode: links without their own color in the theme's accent (Qt's default blue is hard to read on dark)
-                text: paper.visible && root.body ? (root.dark ? "<style>a { color: " + Colors.color6 + "; }</style>" : "")
+                text: paper.visible && root.body ? (root.dark ? "<style>a { color: " + Colors.accent + "; }</style>" : "")
                       + MailUtil.linkDates(paper.reflowAt === 0 ? root.body.html
                          : paper.layout ? root.stackCells(root.fitWidths(root.body.html, paper.reflowAt))
                          : root.fitWidths(root.body.html, paper.reflowAt), Date.now(), root.dateStyle(true), root.dateMark) : ""
@@ -663,7 +663,7 @@ Rectangle {
                     implicitHeight: 34
                     radius: 9
                     color: attMouse.containsMouse ? Colors.fade(0.08) : Colors.fade(0.04)
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Colors.line(0.06)
                     RowLayout {
                         id: attRow
@@ -674,7 +674,7 @@ Rectangle {
                         Text {
                             Layout.maximumWidth: 220
                             text: att.note || att.modelData.name
-                            color: att.note ? Colors.color6 : Colors.fade(0.85)
+                            color: att.note ? Colors.accent : Colors.fade(0.85)
                             font.pixelSize: Tokens.font.caption
                             font.family: Properties.fontFamily
                             elide: Text.ElideMiddle
@@ -740,7 +740,7 @@ Rectangle {
             Text {
                 id: emlNote
                 Layout.maximumWidth: 260
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: Tokens.font.micro
                 font.family: Properties.fontFamily
                 elide: Text.ElideMiddle

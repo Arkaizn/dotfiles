@@ -89,9 +89,11 @@ Pressable {
         z: -2
         anchors.fill: parent
         radius: Tokens.radius.lg
-        border.width: Tokens.border.control
+        border.width: peface1.on ? 0 : (Tokens.border.control)
         border.color: Colors.line(0.14)
-        gradient: ButtonGradient { hovered: false }
+        gradient: ButtonGradient { hovered: false; clear: peface1.on }
+        // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+        ButtonFace { id: peface1; hovered: false }
         opacity: e.hovered && !e.current ? 0.6 : 0
         Behavior on opacity { NumberAnimation { duration: Anim.fast } }
     }
@@ -119,7 +121,7 @@ Pressable {
         Text {
             visible: e.iconSource === "" && e.dot.a === 0
             text: e.icon
-            color: e.current ? Colors.accent : e.tint.a > 0 ? Colors.alpha(e.tint, e.muted ? 0.4 : 0.9) : Colors.fade(e.muted ? 0.3 : 0.55)
+            color: e.current ? Colors.onFill(true, Colors.accent) : e.tint.a > 0 ? Colors.alpha(e.tint, e.muted ? 0.4 : 0.9) : Colors.fade(e.muted ? 0.3 : 0.55)
             font.pixelSize: Tokens.font.label
             font.family: Properties.fontFamily
         }
@@ -129,7 +131,7 @@ Pressable {
             Text {
                 Layout.fillWidth: true
                 text: e.label
-                color: e.current ? Colors.ink : Colors.fade(e.muted ? 0.4 : 0.78)
+                color: e.current ? Colors.onFill(true, Colors.ink) : Colors.fade(e.muted ? 0.4 : 0.78)
                 font.pixelSize: Tokens.font.small
                 font.bold: e.current
                 font.family: Properties.fontFamily

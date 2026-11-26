@@ -13,7 +13,7 @@ Item {
     property real max: 100
     property real warn: 75
     property real crit: 90
-    property color color: Colors.color6
+    property color color: Colors.accent
     property string text: value < 0 ? "–" : Math.round(value)
     property string unit: value < 0 ? "" : "%"
     property string sub: ""

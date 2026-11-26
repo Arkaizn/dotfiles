@@ -143,21 +143,23 @@ Item {
                 Rectangle {
                     id: prevBtnBg
                     anchors.fill: parent
-                    radius: 6
+                    radius: Math.min(6, Tokens.radius.button)   // the theme's corners (Ghoul 1 px); 6 as before elsewhere
                     color: "transparent"
                     border.color: Colors.line(prevHover.hovered ? 0.28 : 0.14)
-                    border.width: 0.5
+                    border.width: cface1.on ? 0 : Tokens.border.hair
 
-                    gradient: ButtonGradient {
-                            hovered: prevHover.hovered
-                        }
+                    gradient: ButtonGradient { hovered: prevHover.hovered; clear: cface1.on }
+
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+
+                    ButtonFace { id: cface1; hovered: prevHover.hovered }
                 }
                 Text {
                     font.family: Properties.fontFamily
                     anchors.centerIn: parent
                     text: "‹"
                     font.pixelSize: Tokens.font.titleLarge
-                    color: prevHover.hovered ? Colors.ink : Colors.fade(0.6)
+                    color: prevHover.hovered ? Colors.onFill(true, Colors.ink) : Colors.onFill(false, Colors.fade(0.6))
                     Behavior on color { ColorAnimation { duration: Anim.fast } }
                 }
             }
@@ -191,14 +193,16 @@ Item {
                 Rectangle {
                     id: monthPillBg
                     anchors.fill: parent
-                    radius: 7
+                    radius: Math.min(7, Tokens.radius.button)
                     color: Colors.ink   // filled by the gradient layer below
                     border.color: Colors.line(monthPillItem.hovered ? 0.28 : 0.18)
-                    border.width: 0.5
+                    border.width: cface2.on ? 0 : Tokens.border.hair
                     
-                    gradient: ButtonGradient {
-                            hovered: monthPillHover.hovered
-                        }
+                    gradient: ButtonGradient { hovered: monthPillHover.hovered; clear: cface2.on }
+                    
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    
+                    ButtonFace { id: cface2; hovered: monthPillHover.hovered }
                     
                 }
 
@@ -224,7 +228,7 @@ Item {
                             NumberAnimation { target: monthLabel; property: "opacity"; to: 1; duration: Anim.fast }
                         }
                     }
-                    color: Colors.ink
+                    color: Colors.onFill(monthPillHover.hovered, Colors.ink)
                     font.pixelSize: Tokens.font.body
                     font.weight: Font.Medium
                 }
@@ -244,17 +248,19 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 7
+                    radius: Math.min(7, Tokens.radius.button)
                     border.color: Colors.line(todayHover.hovered || todayBtn.away ? 0.28 : 0.18)
-                    border.width: 0.5
-                    gradient: ButtonGradient { hovered: todayHover.hovered || todayBtn.away }
+                    border.width: cface3.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: todayHover.hovered || todayBtn.away; clear: cface3.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: cface3; hovered: todayHover.hovered || todayBtn.away }
                 }
                 Text {
                     id: todayLabel
                     font.family: Properties.fontFamily
                     anchors.centerIn: parent
                     text: "Today"
-                    color: Colors.ink
+                    color: Colors.onFill(todayHover.hovered || todayBtn.away, Colors.ink)
                     font.pixelSize: Tokens.font.caption
                     font.weight: Font.Medium
                 }
@@ -281,13 +287,13 @@ Item {
                 Rectangle {
                     id: nextBtnBg
                     anchors.fill: parent
-                    radius: 6
+                    radius: Math.min(6, Tokens.radius.button)   // the theme's corners (Ghoul 1 px); 6 as before elsewhere
                     color: "transparent"
                     border.color: Colors.line(nextHover.hovered ? 0.28 : 0.14)
-                    border.width: 0.5
-                    gradient: ButtonGradient {
-                            hovered: nextHover.hovered
-                        }
+                    border.width: cface4.on ? 0 : Tokens.border.hair
+                    gradient: ButtonGradient { hovered: nextHover.hovered; clear: cface4.on }
+                    // the theme's button frame (ORV ticks, Cyberpunk chamfer, Bleach lean); nothing with Blur
+                    ButtonFace { id: cface4; hovered: nextHover.hovered }
                 }
 
                 Text {
@@ -295,7 +301,7 @@ Item {
                     anchors.centerIn: parent
                     text: "›"
                     font.pixelSize: Tokens.font.titleLarge
-                    color: nextHover.hovered ? Colors.ink : Colors.fade(0.6)
+                    color: nextHover.hovered ? Colors.onFill(true, Colors.ink) : Colors.onFill(false, Colors.fade(0.6))
                     Behavior on color { ColorAnimation { duration: Anim.fast } }
                 }
             }
@@ -393,11 +399,11 @@ Item {
                                 anchors.centerIn: parent
                                 width:  Math.min(parent.width, parent.height) - 4
                                 height: width
-                                radius: 6
+                                radius: Math.min(6, Tokens.radius.button)   // the theme's corners (Ghoul 1 px); 6 as before elsewhere
                                 visible: dayCell.isToday && !dayCell.isSelected
                                 color: Colors.fade(0.13)
                                 border.color: Colors.line(0.22)
-                                border.width: 0.5
+                                border.width: Tokens.border.hair
                             }
 
                             // ── Selected — strong gradient (applies to today too if clicked) ──
@@ -406,7 +412,7 @@ Item {
                                 anchors.centerIn: parent
                                 width:  Math.min(parent.width, parent.height) - 4
                                 height: width
-                                radius: 6
+                                radius: Math.min(6, Tokens.radius.button)   // the theme's corners (Ghoul 1 px); 6 as before elsewhere
                                 visible: dayCell.isSelected
                                 color: Colors.fade(0.1)
                             }
@@ -416,7 +422,7 @@ Item {
                                 anchors.centerIn: parent
                                 width:  Math.min(parent.width, parent.height) - 4
                                 height: width
-                                radius: 6
+                                radius: Math.min(6, Tokens.radius.button)   // the theme's corners (Ghoul 1 px); 6 as before elsewhere
                                 visible: dayHover.hovered && !dayCell.isOther
                                          && !dayCell.isToday && !dayCell.isSelected
                                 color: Colors.fade(0.08)

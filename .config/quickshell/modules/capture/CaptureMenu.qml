@@ -267,7 +267,7 @@ PanelWindow {
                         width: modelData.width * layoutView.k
                         height: modelData.height * layoutView.k
                         radius: Tokens.radius.lg
-                        readonly property color tint: win.screenFor === "rec" ? Colors.red : Colors.color6
+                        readonly property color tint: win.screenFor === "rec" ? Colors.red : Colors.accent
                         color: monMouse.containsMouse ? Qt.rgba(tint.r, tint.g, tint.b, 0.2) : Colors.fade(0.05)
                         border.width: 1.5
                         border.color: monMouse.containsMouse ? Qt.rgba(tint.r, tint.g, tint.b, 0.7) : Colors.fade(0.14)

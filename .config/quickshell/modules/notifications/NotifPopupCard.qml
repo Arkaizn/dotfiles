@@ -3,6 +3,9 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Notifications
 import qs.services
+import qs.services.lib
+import qs.components
+import "../../components/outline.js" as Outline
 
 // ── A single notification popup ──
 // Delegate of NotifPopup's Repeater over Notifs.popupModel.
@@ -38,18 +41,53 @@ Item {
     readonly property real dismissThreshold: 90
     readonly property bool critical: urgency === NotificationUrgency.Critical
     readonly property var actions: Notifs.actionsFor(uid)
+    // what the theme's notification look changes here (ThemeParts.LOOKS; {} with Blur): who draws the
+    // fill, the ink on it, room above the card, extra left padding
+    readonly property var frameLook: ThemeParts.look(Looks.parts.popups, "popups", ["frame", "numeral"])
+    readonly property real frameRoom: frameLook.room ?? 0
+    // the low-battery notification with a theme's HP bar (SAO: extras.hpBar): room under the text for it
+    readonly property bool hpCard: (Looks.parts.extras ?? {}).hpBar === true && appName === "Battery"
+    readonly property int hpFoot: hpCard ? 24 : 0
+    readonly property real hpX: content.x
+    // ORV's scenario windows (extras.scenario, ThemeParts.scenarioOf): a bracketed title strip, the low-battery
+    // notice as the gold Main Scenario, updates as a Sub Scenario; null = the plain layout (Blur, other themes)
+    readonly property var scenario: (Looks.parts.extras ?? {}).scenario === true ? ThemeParts.scenarioOf(appName, summary, body) : null
+    readonly property bool systemGold: scenario?.gold === true      // SystemFrame: the gold window
+    readonly property color ink: frameLook.ink ? Colors.role(frameLook.ink, Colors.ink) : Colors.ink
+    function inkA(a) { return Colors.alpha(ink, a) }
 
     // 0 → slot collapsed, 1 → slot fully open
     property real reveal: 0
+    // a theme's exit has played: the card (and its blur) stay gone while the slot closes
+    property bool exited: false
     // 1 → 0 over the timeout; paused while hovered
     property real progress: 1
 
-    height: (card.height + gap) * reveal
-    clip: true
+    height: (card.height + gap + frameRoom) * reveal
+    // the theme's shadow (stage 4) may reach past the slot once the card is in (with Blur: always clipped)
+    clip: reveal < 1 || shadowRoom === 0
+    readonly property int shadowRoom: ThemeParts.shadowSpec(Looks.parts.effects, Looks.parts.shape, "popup").room
+    // the card's outline for it: its cut (Bleach) or its rounded box (frames draw inside that box)
+    readonly property string shadowPath: {
+        if (shadowRoom <= 0 || card.width <= 0 || card.height <= 0) return ""
+        if (notifCut.on) {
+            const sh = Properties.themeShape ?? {}
+            const which = (sh.cutCornersFor ?? {}).notification ?? sh.cutCorners ?? "all"
+            return Outline.shaped(card.width, card.height, Outline.cardCorners(card.width * 4, card.height * 4, notifCut.cut, which), 0, false, 0)
+        }
+        return Outline.rounded(card.width, card.height, Math.min(card.radius, card.height / 2), 0)
+    }
 
     Component.onCompleted: {
-        card.x = side * (width + 20)
-        enterAnim.start()
+        if (surfaceOpen.custom) {
+            // a theme's own entrance (Looks.parts.surfaceOpen): no slide-in; the slot grows, the overlay plays
+            card.x = 0
+            slotOpen.start()
+            surfaceOpen.play(true)
+        } else {
+            card.x = side * (width + 20)
+            enterAnim.start()
+        }
         if (!critical) timeoutAnim.start()
         window?.addRegion(blur)
     }
@@ -57,9 +95,12 @@ Item {
 
     onClosingChanged: if (closing) {
         enterAnim.stop()
+        slotOpen.stop()
         snapBack.stop()
         timeoutAnim.stop()
-        exitAnim.start()
+        // a theme's exit: the overlay plays out, then the slot closes (slotClose)
+        if (surfaceOpen.custom && card.x === 0) surfaceOpen.play(false)
+        else exitAnim.start()
     }
 
     // ── Animations ────────────────────────────────────────────
@@ -75,6 +116,10 @@ Item {
         NumberAnimation { target: card; property: "x"; to: root.side * (root.width + 20); duration: Anim.normal; easing.type: Anim.exit }
         NumberAnimation { target: root; property: "reveal"; to: 0; duration: Anim.normal; easing.type: Anim.standard }
     }
+
+    // the slot alone, for a theme's entrance / exit (SurfaceOpen draws the card meanwhile)
+    NumberAnimation { id: slotOpen; target: root; property: "reveal"; to: 1; duration: Anim.medium; easing.type: Anim.standard }
+    NumberAnimation { id: slotClose; target: root; property: "reveal"; to: 0; duration: Anim.normal; easing.type: Anim.standard }
 
     NumberAnimation {
         id: snapBack
@@ -96,23 +141,53 @@ Item {
         id: blur
         x: root.xOffset + root.x + card.x
         y: root.yOffset + root.y + card.y
-        width: card.width
+        width: root.exited ? 0 : card.width
         height: Math.min(card.height, root.height)
         radius: card.radius
+        // while a theme's entrance / exit plays: only what is drawn (SurfaceOpen.cover)
+        Region { intersection: Intersection.Intersect; readonly property bool on: surfaceOpen.playing
+                 x: on ? root.xOffset + root.x + surfaceOpen.x + surfaceOpen.cover.x : 0
+                 y: on ? root.yOffset + root.y + surfaceOpen.y + surfaceOpen.cover.y : 0
+                 width: on ? surfaceOpen.cover.width : 100000; height: on ? surfaceOpen.cover.height : 100000 }
     }
 
     // ── Card ──────────────────────────────────────────────────
+    SurfaceShadow {
+        x: card.x; y: card.y; width: card.width; height: card.height
+        opacity: card.opacity
+        visible: card.visible
+        surface: "popup"
+        path: root.shadowPath
+        settled: root.reveal >= 1 && !surfaceOpen.playing
+    }
     Rectangle {
         id: card
+        y: root.frameRoom
         width: root.width
-        height: content.implicitHeight + 24
+        height: content.implicitHeight + 24 + root.hpFoot
         radius: Properties.popupRadius
-        color: Properties.panelColor
-        border.width: Properties.panelBorderWidth
+        // a theme's frame that draws fill and border itself (ORV rails, AoT paper, Cyberpunk HUD, SAO window)
+        readonly property bool sysFrame: root.frameLook.fill === true
+        color: sysFrame || notifCut.on ? "transparent" : Properties.panelColor
+        border.width: sysFrame || notifCut.on ? 0 : Properties.panelBorderWidth
         border.color: root.critical ? Colors.alpha(Colors.danger, 0.63)
                     : cardHover.hovered ? Qt.lighter(Properties.panelBorder, 1.6) : Properties.panelBorder
         // fade as it's dragged away
         opacity: 1 - Math.max(0, root.side * x) / (root.width * 1.4)
+        visible: !root.exited
+
+        // a theme's cut notification (Bleach: shape.cuts.notification, bottom right)
+        ThemeCut {
+            id: notifCut
+            key: "notification"
+            fill: Properties.panelColor
+            // bleach/v1: a 1.5 px white outline along the cut, orange on a critical one
+            stroke: root.critical ? Colors.accent : Colors.alpha(Colors.ink, cardHover.hovered ? 1 : 0.9)
+            strokeWidth: 1.5
+        }
+        // the theme's notification look (ThemeParts.js: popups frame / numeral, ORV's scenario)
+        PartSlots { anchors.fill: parent; part: "popups"; fields: ["frame", "numeral"]; host: root }
+        PartSlots { anchors.fill: parent; part: "extras"; fields: ["scenario", "hpBar"]; host: root }
 
         Behavior on border.color { ColorAnimation { duration: Anim.fast } }
 
@@ -148,29 +223,70 @@ Item {
 
         ColumnLayout {
             id: content
-            anchors { left: parent.left; right: parent.right; top: parent.top; margins: Tokens.space.s12 }
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: Tokens.space.s12; leftMargin: Tokens.space.s12 + (root.frameLook.pad ?? 0) }
             spacing: Tokens.space.s8
 
+            // the scenario's title strip (ORV)
+            Text {
+                visible: root.scenario !== null
+                Layout.fillWidth: true
+                Layout.rightMargin: 26
+                Layout.leftMargin: 26
+                horizontalAlignment: Text.AlignHCenter
+                text: "\u25c7  " + (root.scenario?.title ?? "") + "  \u25c7"
+                color: root.systemGold ? Colors.gold : Colors.frame
+                font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.caption }
+                elide: Text.ElideRight
+            }
+            // its conditions: key (dim) and value, tight like the kit's kv rows
+            ColumnLayout {
+                visible: (root.scenario?.rows ?? []).length > 0
+                Layout.fillWidth: true
+                spacing: 1
+            Repeater {
+                model: root.scenario?.rows ?? []
+                RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Tokens.space.s10
+                    Text {
+                        text: parent.modelData[0]
+                        Layout.preferredWidth: 104
+                        color: root.inkA(0.6)
+                        font { family: Properties.fontFamily; pixelSize: Tokens.font.caption }
+                    }
+                    Text {
+                        text: parent.modelData[1]
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        color: parent.modelData[2] === "gold" ? Colors.gold : parent.modelData[2] === "danger" ? Colors.danger : root.inkA(0.9)
+                        font { family: Properties.fontFamily; pixelSize: Tokens.font.caption; bold: parent.modelData[2] === "gold" }
+                    }
+                }
+            }
+            }
+
             RowLayout {
+                visible: !(root.scenario?.hideText ?? false)
                 Layout.fillWidth: true
                 spacing: Tokens.space.s10
 
                 // Notification image (avatar, album art, …) or the app icon
                 Rectangle {
                     readonly property string src: root.image || root.appIcon
-                    visible: src !== "" || root.glyph !== ""
+                    visible: root.scenario === null && (src !== "" || root.glyph !== "")
                     Layout.preferredWidth: 42
                     Layout.preferredHeight: 42
                     Layout.alignment: Qt.AlignTop
                     radius: Tokens.radius.lg
-                    color: Colors.fade(0.13)
+                    color: root.inkA(0.13)
                     clip: true
 
                     Text {
                         visible: parent.src === ""
                         anchors.centerIn: parent
                         text: root.glyph
-                        color: Colors.color6
+                        color: Colors.accent
                         font.pixelSize: Tokens.font.headline
                         font.family: Properties.fontFamily
                     }
@@ -190,8 +306,10 @@ Item {
 
                     Text {
                         text: root.appName
-                        color: Colors.fade(0.53)
-                        font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.caption }
+                        // the theme's label: caps + tracking (Tokens.font.label*), its colour role, or hidden (ThemeParts.LOOKS)
+                        visible: root.frameLook.label !== "none" && root.scenario === null
+                        color: root.frameLook.label && root.frameLook.label !== "none" ? Colors.role(root.frameLook.label, Colors.accent) : root.inkA(0.53)
+                        font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.caption; capitalization: Tokens.font.labelCaps; letterSpacing: Tokens.font.labelTracking * Tokens.font.caption }
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         // leave room for the close button
@@ -201,8 +319,9 @@ Item {
                     Text {
                         text: root.summary
                         textFormat: Text.PlainText
-                        color: Colors.fade(0.9)
-                        font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.label }
+                        color: root.inkA(0.9)
+                        // the theme's display type (Blur: the body family, bold)
+                        font { family: Tokens.font.displayFamily; weight: Tokens.font.displayWeight(Font.Bold); capitalization: Tokens.font.displayCaps; italic: Tokens.font.displayItalic; pixelSize: Tokens.font.label }
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -212,7 +331,7 @@ Item {
                         visible: root.body !== ""
                         text: root.body
                         textFormat: Text.StyledText
-                        color: Colors.fade(0.69)
+                        color: root.inkA(0.69)
                         font.pixelSize: Tokens.font.small
                         wrapMode: Text.Wrap
                         maximumLineCount: 4
@@ -248,6 +367,8 @@ Item {
             width: 26; height: 26
             label: "✕"
             fontSize: 11
+            ink: root.ink
+            bare: root.frameLook.ink !== undefined
             onClicked: Notifs.dismiss(root.uid)
         }
 
@@ -258,7 +379,16 @@ Item {
             width: (parent.width - card.radius * 2) * root.progress
             height: 2
             radius: 1
-            color: Colors.fade(0.25)
+            color: root.inkA(0.25)
         }
+    }
+
+    // the theme's surface-open animation over the card (Looks.parts.surfaceOpen; not with Blur)
+    SurfaceOpen {
+        id: surfaceOpen
+        target: card
+        role: "notification"
+        x: card.x; y: card.y; width: card.width; height: card.height
+        onFinished: opening => { if (!opening) { root.exited = true; slotClose.start() } }
     }
 }

@@ -27,7 +27,7 @@ Rectangle {
             spacing: Tokens.space.s8
             Text {
                 text: card.category.icon
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: card.compact ? 14 : 15
                 font.family: Properties.fontFamily
             }

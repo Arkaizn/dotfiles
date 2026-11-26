@@ -32,14 +32,16 @@ ColumnLayout {
             Layout.preferredWidth: countLabel.implicitWidth + 12
             Layout.preferredHeight: 18
             radius: 9
-            color: Colors.fade(0.25)
+            // a theme's cut badge (ORV v10: cuts.badge, accent with onAccent text)
+            color: countCut.on ? "transparent" : Colors.fade(0.25)
+            ThemeCut { id: countCut; key: "badge"; fill: Colors.accent }
             Behavior on opacity { NumberAnimation { duration: Anim.fast } }
 
             Text {
                 id: countLabel
                 anchors.centerIn: parent
                 text: Notifs.count
-                color: Colors.fade(0.87)
+                color: countCut.on ? Colors.accentText : Colors.fade(0.87)
                 font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.micro }
             }
         }

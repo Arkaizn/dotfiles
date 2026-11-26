@@ -7,6 +7,7 @@ import "left"
 import "left/tray"
 import "middle"
 import "right"
+import "right/agents"
 
 // One zone of the bar: the modules BarLayout puts there for this screen.
 // A row on a top / bottom bar, a column on a left / right bar (Part 6.7; on a
@@ -73,6 +74,7 @@ GridLayout {
             DelegateChoice { roleValue: "recording"; Recording {} }
             DelegateChoice { roleValue: "capture"; ScreenshotButton {} }
             DelegateChoice { roleValue: "powerprofile"; PowerProfileButton {} }
+            DelegateChoice { roleValue: "agents"; AgentsChip {} }
             DelegateChoice { Item { visible: false } }
         }
     }

@@ -59,7 +59,7 @@ ColumnLayout {
             descError: page.s?.mode === "both" || page.s?.mode === "unknown"
             Text {
                 text: ({ none: "password", fido2: "FIDO2", otp: "OTP", both: "both", unknown: "?" })[page.s?.mode] ?? ""
-                color: page.s?.mode === "none" ? Colors.fade(0.5) : Colors.color6
+                color: page.s?.mode === "none" ? Colors.fade(0.5) : Colors.accent
                 font.pixelSize: Tokens.font.body
                 font.bold: true
                 font.family: Properties.fontFamily

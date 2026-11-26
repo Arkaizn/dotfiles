@@ -13,7 +13,7 @@ Rectangle {
     implicitHeight: size
     radius: size / 2
     color: Qt.rgba(tint.r, tint.g, tint.b, 0.2)
-    border.width: 1
+    border.width: Tokens.border.thin
     border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.45)
 
     Text {

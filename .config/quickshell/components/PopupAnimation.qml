@@ -10,6 +10,10 @@ Item {
     property int enterDuration: Anim.medium
     property int exitDuration:  Anim.normal
     property int distance: 0           // 0 = auto, uses target's own height/width
+    // a theme's surface-open animation (components/SurfaceOpen.qml), optional: for its
+    // kinds the slide is skipped and the overlay plays instead (Blur: the slide)
+    property Item surfaceOpen: null
+    readonly property bool _custom: surfaceOpen !== null && surfaceOpen.custom
 
     signal exitFinished()
 
@@ -29,6 +33,7 @@ Item {
     function enter() {
         exitGroup.stop()
         target.clip = true
+        if (root._custom) { target.x = 0; target.y = 0; target.opacity = 1; surfaceOpen.play(true); return }
         var off = root._offset()
         target.x = off.x
         target.y = off.y
@@ -49,7 +54,14 @@ Item {
     function exit() {
         enterGroup.stop()
         target.clip = true
+        if (root._custom) { surfaceOpen.play(false); return }   // → exitFinished from its finished()
         exitGroup.start()
+    }
+
+    Connections {
+        target: root.surfaceOpen
+        enabled: root._custom
+        function onFinished(opening) { if (!opening) root.exitFinished() }
     }
 
     ParallelAnimation {

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.components
 import qs.services
 
 // ── A single notification inside a NotifGroup ──
@@ -36,13 +37,16 @@ Item {
         width: root.width
         height: content.implicitHeight + 20
         radius: 9
-        color: hover.hovered ? Colors.fade(0.1) : Colors.fade(0.05)
-        border.width: Properties.panelBorderWidth
+        color: innerCut.on ? "transparent" : innerFill
+        border.width: innerCut.on ? 0 : Properties.panelBorderWidth
         border.color: Properties.cardBorder
+        property color innerFill: hover.hovered ? Colors.fade(0.1) : Colors.fade(0.05)
+        // the theme's cut corners (TH-D12); off with Blur
+        CutCard { id: innerCut; fill: inner.innerFill; stroke: Properties.cardBorder; strokeWidth: Properties.panelBorderWidth }
         opacity: root.reveal
         x: root.closing ? root.width * 0.5 : 0
 
-        Behavior on color { ColorAnimation { duration: Anim.fast } }
+        Behavior on innerFill { ColorAnimation { duration: Anim.fast } }
         Behavior on x { NumberAnimation { duration: Anim.medium; easing.type: Anim.exit } }
 
         HoverHandler { id: hover }

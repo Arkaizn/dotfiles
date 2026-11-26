@@ -163,7 +163,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: Theme.preview !== null || Theme.error !== ""
         title: "Preview"
-        tint: Colors.alpha(Colors.color6, 0.06)
+        tint: Colors.alpha(Colors.accent, 0.06)
         SettingRow {
             first: true
             visible: Theme.error !== ""

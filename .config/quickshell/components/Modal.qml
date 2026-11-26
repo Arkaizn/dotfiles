@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.services.lib
 
 // Dimmed overlay with a card in the middle; click outside or Esc closes it,
 // Enter presses its primary button (the one visible, enabled ActionButton
@@ -13,6 +14,7 @@ Item {
     id: root
 
     property bool shown: false
+    onShownChanged: if (surfaceOpen.custom) surfaceOpen.play(shown)
     property int cardWidth: 460
     // unsaved input: clicks outside / Esc shake the card instead of closing it
     property bool keepOpen: false
@@ -57,18 +59,32 @@ Item {
         MouseArea { anchors.fill: parent; hoverEnabled: true; onClicked: root.tryClose(); onWheel: w => w.accepted = true }
     }
 
+    // the theme's shadow under the card (stage 4, SurfaceShadow; nothing with Blur)
+    SurfaceShadow {
+        x: card.x; y: card.y; width: card.width; height: card.height
+        scale: card.scale
+        surface: "dialog"
+        boxRadius: card.radius
+        settled: root.shown && root.opacity === 1 && !surfaceOpen.playing
+    }
+
     Rectangle {
         id: card
         anchors.centerIn: parent
         width: Math.min(root.cardWidth, root.width - 40)
         height: Math.min(inner.childrenRect.height + 36, root.height - 40)
         radius: Properties.popupRadius + 6
-        color: Colors.surfacePopover
-        border.width: Properties.panelBorderWidth
+        // a theme's frame that draws fill and border itself (ThemeParts.LOOKS: ORV rails, Cyberpunk HUD, SAO window)
+        readonly property bool sysFrame: (Looks.parts.dialogs ?? {}).frame !== "paper" && ThemeParts.look(Looks.parts.dialogs, "dialogs", ["frame"]).fill === true
+        color: sysFrame ? "transparent" : Colors.surfacePopover
+        border.width: sysFrame ? 0 : Properties.panelBorderWidth
         border.color: Properties.panelBorder
-        scale: root.shown ? 1 : 0.95
+        // the theme's dialog look (ThemeParts.js: dialogs frame)
+        PartSlots { anchors.fill: parent; part: "dialogs"; fields: ["frame"]; host: card; except: ["paper"] }
+        // a theme's own dialog entrance (SurfaceOpen below) replaces the scale
+        scale: surfaceOpen.custom || root.shown ? 1 : 0.95
         clip: true
-        Behavior on scale { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+        Behavior on scale { enabled: !surfaceOpen.custom; NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
         // content that appears / goes (hints, server settings, …) grows the card smoothly
         Behavior on height { enabled: root.opacity === 1; NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
 
@@ -105,5 +121,14 @@ Item {
                 height: childrenRect.height
             }
         }
+    }
+
+    // the theme's surface-open animation over the card (Looks.parts.surfaceOpen; not with Blur)
+    SurfaceOpen {
+        id: surfaceOpen
+        target: card
+        role: "dialog"
+        x: card.x; y: card.y; width: card.width; height: card.height
+        z: 101
     }
 }

@@ -8,7 +8,7 @@ Rectangle {
     id: root
     property string title
     property string icon: ""
-    property color iconColor: Colors.color6
+    property color iconColor: Colors.accent
     property string note: ""
     property int padding: Tokens.space.s14
     default property alias content: body.data

@@ -20,15 +20,22 @@ LockStage {
     blur: show.blur
     passwordField: card.field
 
+    // a theme's picture behind the clock (Properties.themeLock.decor); none with Blur
+    LockDecor {}
+
     LockClock {
         stage: root
         seconds: root.show.seconds
         date: root.show.date
+        // Q7: directly above the login card (every theme, Blur too)
+        aboveCard: true
+        cardTop: card.y
     }
 
     AnyKeyHint {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 70 }
-        text: "Press any key to log in"
+        text: LockItems.words(Properties.themeLock, "anyKeyGreeter", {}, "Press any key to log in")
+        themed: (Properties.themeLock.words ?? {}).anyKeyGreeter !== undefined
         show: root.show.hint
         auth: root.auth
     }
@@ -39,7 +46,9 @@ LockStage {
         lock: root.lock
         showAvatar: root.show.avatar
         avatar: root.lock.avatar
-        greeting: root.lock.displayName === "" ? "" : "Hello, " + root.lock.displayName
+        // a theme's question ("Who are you tonight?", words.greet) needs no name; today's greeting does
+        greeting: LockItems.words(Properties.themeLock, "greet", { name: root.lock.displayName },
+                                  root.lock.displayName === "" ? "" : "Hello, " + root.lock.displayName)
         submitTip: "Log in"
 
         ChoicePicker {

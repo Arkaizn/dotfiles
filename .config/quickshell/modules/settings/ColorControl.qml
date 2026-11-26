@@ -71,7 +71,7 @@ RowLayout {
             anchors.margins: -3
             width: 14; height: 14; radius: 7
             color: Colors.background
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Colors.line(0.3)
             Text {
                 anchors.centerIn: parent

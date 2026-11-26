@@ -32,7 +32,9 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         width: 160
         height: 160
-        radius: 22          // the hero avatar's own corner (DESIGN.md → Exceptions: dashboard)
+        // the hero avatar's own corner (DESIGN.md → Exceptions: dashboard); a theme's cut (ORV v10: cuts.avatar)
+        readonly property real cut: ((Properties.themeShape ?? {}).cuts ?? {}).avatar ?? 0
+        radius: cut > 0 ? 0 : 22
         color: Colors.surfaceWell
         property bool hovered: false
 
@@ -47,6 +49,20 @@ ColumnLayout {
             sourceSize.width: 160
             sourceSize.height: 160
             antialiasing: true
+        }
+        // the cut corners: triangles in the card's colour over the picture
+        Loader {
+            anchors.fill: parent
+            z: 1
+            active: faceRect.cut > 0
+            sourceComponent: Shape {
+                id: faceCut
+                readonly property real c: faceRect.cut
+                ShapePath {
+                    strokeColor: "transparent"; fillColor: Colors.surfaceCardRaised
+                    PathSvg { path: `M 0 0 L ${faceCut.c} 0 L 0 ${faceCut.c} Z M ${faceRect.width} 0 L ${faceRect.width - faceCut.c} 0 L ${faceRect.width} ${faceCut.c} Z M ${faceRect.width} ${faceRect.height} L ${faceRect.width - faceCut.c} ${faceRect.height} L ${faceRect.width} ${faceRect.height - faceCut.c} Z M 0 ${faceRect.height} L ${faceCut.c} ${faceRect.height} L 0 ${faceRect.height - faceCut.c} Z` }
+                }
+            }
         }
         MouseArea {
             id: faceMouseArea

@@ -97,9 +97,10 @@ Item {
                 visible: root.showImportant
                 implicitHeight: impCol.implicitHeight + 22
                 radius: Tokens.radius.card
-                color: Colors.alpha(Colors.color6, 0.08)
-                border.width: Properties.panelBorderWidth
-                border.color: Colors.alpha(Colors.color6, 0.35)
+                color: impCut.on ? "transparent" : Colors.alpha(Colors.accent, 0.08)
+                border.width: impCut.on ? 0 : Properties.panelBorderWidth
+                border.color: Colors.alpha(Colors.accent, 0.35)
+                CutCard { id: impCut; fill: Colors.alpha(Colors.accent, 0.08); stroke: Colors.alpha(Colors.accent, 0.35); strokeWidth: Properties.panelBorderWidth }
 
                 ColumnLayout {
                     id: impCol
@@ -110,7 +111,7 @@ Item {
                         spacing: Tokens.space.s8
                         Text {
                             text: "󰓎"
-                            color: Colors.color6
+                            color: Colors.accent
                             font.pixelSize: 15
                             font.family: Properties.fontFamily
                         }

@@ -256,6 +256,7 @@ BarPopup {
             // ── edit bar (only while editing; dropping on it hides) ──
             Card {
                 id: tray
+                cut: true
                 // unrolls / rolls up instead of popping (the spacing below grows with it)
                 property real amount: root.editing ? 1 : 0
                 Behavior on amount { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
@@ -273,7 +274,7 @@ BarPopup {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.space.s6
-                        Text { text: "󰏫"; color: Colors.color6; font.pixelSize: Tokens.font.subtitle; font.family: Properties.fontFamily }
+                        Text { text: "󰏫"; color: Colors.accent; font.pixelSize: Tokens.font.subtitle; font.family: Properties.fontFamily }
                         // which editor
                         Repeater {
                             model: [{ t: "controlCenter", label: "Cards" }, { t: "controlCenterButtons", label: "Buttons" }]
@@ -283,9 +284,9 @@ BarPopup {
                                 implicitWidth: modeLabel.implicitWidth + 18
                                 implicitHeight: 26
                                 radius: Tokens.radius.md
-                                color: on ? Colors.alpha(Colors.color6, 0.22) : modeMouse.containsMouse ? Colors.fade(0.08) : "transparent"
-                                border.width: 1
-                                border.color: on ? Colors.color6 : Colors.fade(0.15)
+                                color: on ? Colors.alpha(Colors.accent, 0.22) : modeMouse.containsMouse ? Colors.fade(0.08) : "transparent"
+                                border.width: Tokens.border.thin
+                                border.color: on ? Colors.accent : Colors.fade(0.15)
                                 Text {
                                     id: modeLabel
                                     anchors.centerIn: parent
@@ -469,7 +470,7 @@ BarPopup {
             width: root.marker?.w ?? 0
             height: root.marker?.h ?? 0
             radius: 1.5
-            color: Colors.color6
+            color: Colors.accent
         }
     }
 
@@ -506,6 +507,7 @@ BarPopup {
     Component {
         id: headerCard
         Card {
+            cut: true
             implicitHeight: header.implicitHeight + 24
             CCHeader {
                 id: header
@@ -541,6 +543,7 @@ BarPopup {
     Component {
         id: notificationsCard
         Card {
+            cut: true
             implicitHeight: notifs.implicitHeight + 20
             NotificationsSection {
                 id: notifs

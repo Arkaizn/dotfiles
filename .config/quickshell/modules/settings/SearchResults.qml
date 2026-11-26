@@ -55,7 +55,7 @@ ColumnLayout {
                     implicitHeight: 18
                     radius: 5
                     color: Colors.fade(0.08)
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Colors.line(0.14)
                     Text { id: kt; anchors.centerIn: parent; text: modelData[0]; color: Colors.ink; font.pixelSize: Tokens.font.micro; font.bold: true; font.family: Properties.fontFamily }
                 }

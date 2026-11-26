@@ -239,7 +239,7 @@ Rectangle {
         color: Colors.surfacePopover
         // red tint over the solid background (see-through it was unreadable over the message)
         Rectangle { anchors.fill: parent; radius: parent.radius; visible: linkBar.warn; color: Colors.alpha(Colors.red, 0.14) }
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: warn ? Colors.red : Properties.cardBorder
         opacity: root.hoverLink ? 1 : 0
         visible: opacity > 0
@@ -273,7 +273,7 @@ Rectangle {
                 Layout.maximumWidth: linkBar.parent.width - 44
                 Text {
                     text: linkBar.warn ? "󰀦" : linkBar.info?.scheme === "mailto" ? I.mail : linkBar.info?.scheme === "qsdate" ? "󰃭" : "󰌹"
-                    color: linkBar.warn ? Colors.red : linkBar.info?.scheme === "qsdate" ? Colors.color6 : Colors.fade(0.55)
+                    color: linkBar.warn ? Colors.red : linkBar.info?.scheme === "qsdate" ? Colors.accent : Colors.fade(0.55)
                     font.pixelSize: Tokens.font.body
                     font.family: Properties.fontFamily
                 }

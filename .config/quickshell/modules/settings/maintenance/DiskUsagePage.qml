@@ -140,14 +140,14 @@ ColumnLayout {
                         width: parent.width * row.modelData.size / Math.max(1, page.items[0].size)
                         visible: width >= 4
                         radius: Math.min(8, width / 2)
-                        color: Colors.alpha(Colors.color6, 0.12)
+                        color: Colors.alpha(Colors.accent, 0.12)
                     }
                     HoverHandler { id: hover; cursorShape: row.modelData.dir ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: row.modelData.dir && !page.scanning; onTapped: page.scan(row.full) }
                     RowLayout {
                         anchors { fill: parent; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s6 }
                         spacing: Tokens.space.s10
-                        Text { text: row.modelData.dir ? "󰉋" : "󰈔"; color: row.modelData.dir ? Colors.color6 : Colors.fade(0.5); font.pixelSize: 15; font.family: Properties.fontFamily }
+                        Text { text: row.modelData.dir ? "󰉋" : "󰈔"; color: row.modelData.dir ? Colors.accent : Colors.fade(0.5); font.pixelSize: 15; font.family: Properties.fontFamily }
                         Text { Layout.fillWidth: true; text: row.modelData.name; color: Colors.ink; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily; elide: Text.ElideMiddle }
                         Text { text: (page.total > 0 ? Math.round(100 * row.modelData.size / page.total) : 0) + " %"; color: Colors.fade(0.4); font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily }
                         Text { Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: Format.bytes(row.modelData.size); color: Colors.ink; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }

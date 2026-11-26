@@ -1,0 +1,142 @@
+{
+  "id": "spider",
+  "name": "Spider-Man inspired",
+  "description": "Red and blue comic style with webs along the bar and a small original spider swinging from it.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.94,
+      "colors": {
+        "background": "#0c1020",
+        "panel": "#0c1020f0",
+        "ink": "#ffffff",
+        "accent": "#e23636",
+        "accent2": "#2b5fd9",
+        "gold": "#ffd23f",
+        "button": "#d62c2c",
+        "buttonPressed": "#aa1c1c",
+        "buttonHover": "#ff6050",
+        "onButton": "#ffffff",
+        "primary": "#ffd23f",
+        "onPrimary": "#000000",
+        "shadow": "#05060c",
+        "line": "#05060c",
+        "danger": "#ff6b5c",
+        "card": "#2b5fd91f",
+        "raised": "#00000066",
+        "field": "#00000073",
+        "muted": "#ffffff8c"
+      },
+      "signature": [
+        "accent",
+        "accent2",
+        "gold",
+        "button",
+        "buttonPressed",
+        "buttonHover",
+        "primary",
+        "shadow",
+        "line",
+        "danger"
+      ],
+      "tint": [
+        "background",
+        "panel",
+        "raised",
+        "field",
+        "muted"
+      ]
+    },
+    "typography": {
+      "display": "Nimbus Sans Narrow",
+      "displayWeight": 700,
+      "displayItalic": true,
+      "displayCase": "upper"
+    },
+    "shape": {
+      "outline": "rounded",
+      "join": "none",
+      "panelGap": 6,
+      "barRadius": 12,
+      "barBorder": 2.5,
+      "barButtonRadius": 8,
+      "panelRadius": 14,
+      "border": 2,
+      "offsetShadow": 4,
+      "workspaceMarker": "disc"
+    },
+    "effects": {
+      "blur": false,
+      "gradientButtons": false,
+      "shadow": true
+    },
+    "motion": {
+      "workspace": "hop",
+      "durations": {
+        "theme": 480,
+        "panelIn": 260,
+        "panelOut": 160,
+        "button": 120,
+        "workspace": 180,
+        "swing": 700
+      }
+    },
+    "surfaceOpen": {
+      "kind": "web",
+      "popup": [
+        260,
+        160
+      ],
+      "notification": [
+        260,
+        160
+      ],
+      "dialog": [
+        260,
+        160
+      ]
+    },
+    "popups": {
+      "frame": "comic"
+    },
+    "dialogs": {
+      "frame": "comic",
+      "words": {
+        "polkitTitle": "Hold on! Password, please",
+        "polkitOk": "Go!"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "clockFx": "stroke",
+      "clockFxColor": "#05060c",
+      "cardShadow": "#05060c",
+      "words": {
+        "hello": "Hey, {name}!",
+        "greet": "Who's swinging in?",
+        "lockedSince": "Hanging around since {time}",
+        "anyKey": "Any key to swing back in",
+        "anyKeyGreeter": "Any key to suit up"
+      },
+      "decor": "webs"
+    },
+    "decorations": {
+      "web": true,
+      "spider": true,
+      "bar": [
+        "corner-webs",
+        "half-webs"
+      ]
+    },
+    "transition": {
+      "kind": "web-line",
+      "ms": 480
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/spider",
+      "default": "~/Pictures/Wallpapers/themes/spider/wallpaper.jpg"
+    },
+    "extras": {}
+  }
+}

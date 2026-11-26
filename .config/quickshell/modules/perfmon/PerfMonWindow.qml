@@ -21,7 +21,7 @@ Scope {
     onOpenChanged: PerfMon.active = open
 
     // one color per component, the same everywhere (gauges, charts, bars)
-    readonly property color cpuColor: Colors.color6
+    readonly property color cpuColor: Colors.accent
     readonly property color gpuColor: Colors.blue
     readonly property color memColor: Colors.green
     readonly property color liquidColor: Colors.teal

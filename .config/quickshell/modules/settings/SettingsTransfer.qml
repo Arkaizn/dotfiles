@@ -36,7 +36,7 @@ Rectangle {
     // feature groups: free-form objects, checked by their own validator if there is one
     readonly property var freeGroups: ["bar", "notifications", "theme", "audio", "bluetooth", "power", "defaultApps",
         "clipboard", "connections", "dotfiles", "netTools", "updates", "settingsProfiles", "wizard",
-        "health", "icons", "monitorsPage", "dashboard", "controlCenter", "lockscreen", "desktopWidgets", "media", "greeter", "panels", "iconColors", "files", "pets"]
+        "health", "icons", "monitorsPage", "dashboard", "controlCenter", "lockscreen", "desktopWidgets", "media", "greeter", "panels", "iconColors", "files", "pets", "looks"]
     // group → function(value, err) for the feature groups that need more than "is an object"
     property var validators: ({
         // enabled, monitors, instances [{ id, type, x, y, rot, scale, monitors, opts }] (services/lib/DeskWidgets.js)
@@ -58,6 +58,8 @@ Rectangle {
         },
         // desktop pets + the offline game (services/lib/PetBrain.js)
         pets: (v, err) => PetBrain.validate(v, Pets.animals, err),
+        // the theme engine: active theme, mix, overrides (services/lib/ThemeEngine.js)
+        looks: (v, err) => ThemeEngine.checkState(v, err),
         // the file manager (services/lib/FmSettings.js: its keys and their checks)
         files: (v, err) => FmSettings.validate(v, err),
         // bar edge / thickness, panel sizes and places (services/lib/PanelGeom.js)
@@ -538,7 +540,7 @@ Rectangle {
     }
 
     // ── Banner ───────────────────────────────────────────────────────────────
-    readonly property color tint: mode === "error" ? Colors.alpha(Colors.danger, 1) : Colors.color6
+    readonly property color tint: mode === "error" ? Colors.alpha(Colors.danger, 1) : Colors.accent
 
     visible: mode !== ""
     implicitHeight: body.implicitHeight + 20
@@ -558,7 +560,7 @@ Rectangle {
             Layout.alignment: Qt.AlignTop
             Layout.topMargin: Tokens.space.s1
             text: root.mode === "error" ? "󰀦" : root.mode === "confirm" ? "󰄬" : root.mode === "busy" ? "󰔟" : "󰄴"
-            color: root.mode === "error" ? Colors.red : Colors.color6
+            color: root.mode === "error" ? Colors.red : Colors.accent
             font.pixelSize: Tokens.font.title
             font.family: Properties.fontFamily
         }

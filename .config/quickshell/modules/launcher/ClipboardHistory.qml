@@ -159,17 +159,19 @@ ColumnLayout {
                 anchors.margins: Tokens.space.s2
                 radius: 6
                 visible: cell.isCurrent
-                color: Colors.fade(0.13)
+                color: curCut.on ? "transparent" : Colors.fade(0.13)
                 border.color: Colors.line(0.22)
-                border.width: 0.5
+                border.width: curCut.on ? 0 : 0.5
+                CutCard { id: curCut; fill: Colors.fade(0.13); stroke: Colors.line(0.22); strokeWidth: 0.5 }
             }
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: Tokens.space.s2
                 radius: 6
                 visible: cellHover.hovered && !cell.isCurrent
-                color: Colors.fade(0.08)
+                color: hoverCut.on ? "transparent" : Colors.fade(0.08)
                 Behavior on color { ColorAnimation { duration: Anim.instant } }
+                CutCard { id: hoverCut; fill: Colors.fade(0.08) }
             }
 
             RowLayout {

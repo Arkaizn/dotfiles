@@ -31,7 +31,7 @@ ColumnLayout {
         visible: root.disks.length === 0
         text: "No drives"
         color: Colors.fade(0.5)
-        font.pixelSize: 12
+        font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
     Repeater {
@@ -40,14 +40,14 @@ ColumnLayout {
             id: d
             required property var modelData
             readonly property real part: modelData.size > 0 ? modelData.used / modelData.size : 0
-            readonly property color tint: part > 0.9 ? Colors.red : part > 0.75 ? Colors.yellow : Colors.color6
+            readonly property color tint: part > 0.9 ? Colors.red : part > 0.75 ? Colors.yellow : Colors.accent
             Layout.fillWidth: true
             spacing: Tokens.space.s4
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "󰋊"; color: d.tint; font.pixelSize: 14; font.family: Properties.fontFamily }
-                Text { Layout.fillWidth: true; text: d.modelData.path; color: Colors.ink; font.pixelSize: 12; font.bold: true; elide: Text.ElideMiddle; font.family: Properties.fontFamily }
-                Text { text: Format.bytes(d.modelData.avail) + " free"; color: Colors.fade(0.6); font.pixelSize: 12; font.family: Properties.fontFamily }
+                Text { text: "󰋊"; color: d.tint; font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
+                Text { Layout.fillWidth: true; text: d.modelData.path; color: Colors.ink; font.pixelSize: Tokens.font.small; font.bold: true; elide: Text.ElideMiddle; font.family: Properties.fontFamily }
+                Text { text: Format.bytes(d.modelData.avail) + " free"; color: Colors.fade(0.6); font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
             }
             Rectangle {
                 Layout.fillWidth: true

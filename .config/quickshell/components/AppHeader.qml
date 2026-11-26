@@ -62,8 +62,11 @@ Item {
                 text: root.title
                 color: Colors.ink
                 font.pixelSize: Tokens.font.page
-                font.bold: true
-                font.family: Properties.fontFamily
+                font.weight: Tokens.font.displayWeight(Font.Bold)
+                font.family: Tokens.font.displayFamily
+                font.italic: Tokens.font.displayItalic
+                font.capitalization: Tokens.font.displayCaps
+                font.letterSpacing: Tokens.font.displayTracking * Tokens.font.page
                 elide: Text.ElideRight
             }
             Text {

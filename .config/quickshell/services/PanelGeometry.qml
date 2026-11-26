@@ -18,10 +18,12 @@ Singleton {
     readonly property bool barVertical: barEdge === "left" || barEdge === "right"
     readonly property int barThickness: g.bar.thickness
     // gap between the screen edge and the bar (Properties.barInset is the side gap)
-    readonly property int barGap: 10
+    // (0 when the theme puts the bar flush on the screen edge: Looks.parts.shape.flush)
+    readonly property int barGap: (Looks.parts.shape ?? {}).flush === true ? 0 : 10
     // the bar's buttons keep their distance to its edges, so they grow with it
     // (Properties.buttonHeight at the default 50 px)
-    readonly property int barButtonHeight: Math.max(20, Properties.buttonHeight + barThickness - defaults.bar.thickness)
+    // a theme may trim the bar buttons so they clear its rails (shape.barButtonTrim, ORV v10: 2)
+    readonly property int barButtonHeight: Math.max(20, Properties.buttonHeight + barThickness - defaults.bar.thickness - ((Looks.parts.shape ?? {}).barButtonTrim ?? 0))
 
     // ── panels ──────────────────────────────────────────────────────────────
     function panel(id) { return g[id] }

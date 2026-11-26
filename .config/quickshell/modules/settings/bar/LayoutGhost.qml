@@ -13,9 +13,9 @@ Rectangle {
     width: gRow.implicitWidth + 20
     height: 34
     radius: 9
-    color: Colors.alpha(Colors.color6, 0.30)
-    border.width: 1
-    border.color: Colors.color6
+    color: Colors.alpha(Colors.accent, 0.30)
+    border.width: Tokens.border.thin
+    border.color: Colors.accent
     Drag.active: active
     Drag.keys: ["barmod"]
     Drag.hotSpot.x: width / 2

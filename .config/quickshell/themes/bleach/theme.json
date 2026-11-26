@@ -1,0 +1,156 @@
+{
+  "id": "bleach",
+  "name": "Bleach",
+  "description": "Black, white and one orange; every surface is cut on the same diagonal.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.94,
+      "colors": {
+        "background": "#0b0b0c",
+        "panel": "#0b0b0cf0",
+        "ink": "#ffffff",
+        "accent": "#f47b20",
+        "danger": "#ff5b4d",
+        "warning": "#ffc857",
+        "success": "#b7e07a",
+        "info": "#cfd6de",
+        "button": "#ffffff1a",
+        "buttonHover": "#ffffff",
+        "onButton": "#000000",
+        "primary": "#ffffff",
+        "onPrimary": "#000000",
+        "buttonPressed": "#f47b20",
+        "card": "#ffffff0a",
+        "raised": "#0000008c",
+        "field": "#ffffff0d",
+        "muted": "#ffffff8c"
+      },
+      "signature": [
+        "ink",
+        "accent",
+        "danger",
+        "button",
+        "buttonHover",
+        "primary",
+        "buttonPressed"
+      ],
+      "tint": [
+        "background",
+        "panel",
+        "card",
+        "raised",
+        "field",
+        "muted"
+      ]
+    },
+    "typography": {
+      "display": "Nimbus Sans Narrow",
+      "displayWeight": 700,
+      "displayCase": "upper",
+      "labelCase": "upper",
+      "labelTracking": 0.24
+    },
+    "shape": {
+      "outline": "parallelogram",
+      "join": "straight",
+      "lean": 7,
+      "barBorder": 1.5,
+      "radius": 0,
+      "barRadius": 0,
+      "panelRadius": 0,
+      "popupRadius": 0,
+      "cardRadius": 0,
+      "buttonRadius": 0,
+      "dialogRadius": 0,
+      "fieldRadius": 0,
+      "cuts": {
+        "panel": 26,
+        "notification": 18,
+        "card": 12
+      },
+      "cutCorners": "br",
+      "cutCornersFor": {
+        "notification": "tl"
+      },
+      "toggle": "lean",
+      "buttonEdge": "lean",
+      "workspaceMarker": "tint"
+    },
+    "effects": {
+      "blur": false,
+      "shadow": true,
+      "shadowOn": "popups",
+      "shadowY": 6,
+      "shadowBlur": 14,
+      "shadowAlpha": 0.5,
+      "gradientButtons": false,
+      "greyscaleIcons": true
+    },
+    "motion": {
+      "workspace": "cut",
+      "durations": {
+        "theme": 420,
+        "hover": 80,
+        "toggle": 110,
+        "show": 110,
+        "button": 90,
+        "workspace": 90
+      }
+    },
+    "surfaceOpen": {
+      "kind": "slash",
+      "popup": [
+        200,
+        100
+      ],
+      "notification": [
+        170,
+        100
+      ],
+      "dialog": [
+        200,
+        100
+      ],
+      "launcher": [
+        200,
+        100
+      ]
+    },
+    "popups": {
+      "frame": "slash",
+      "numeral": true
+    },
+    "dialogs": {
+      "frame": "slash",
+      "words": {
+        "polkitTitle": "Release the seal",
+        "polkitOk": "Release"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "colon": "accent",
+      "words": {
+        "hello": "{name}",
+        "greet": "State your name",
+        "lockedSince": "Sealed since {time}",
+        "anyKey": "Any key: draw",
+        "anyKeyGreeter": "Any key: enter"
+      },
+      "decor": "slash",
+      "decorColor": "accent"
+    },
+    "decorations": {},
+    "transition": {
+      "kind": "slash",
+      "ms": 420
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/bleach",
+      "default": "~/Pictures/Wallpapers/themes/bleach/wallpaper.jpg"
+    },
+    "extras": {}
+  }
+}

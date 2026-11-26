@@ -8,7 +8,8 @@
 spawn-sh-at-startup "bash ~/.config/quickshell/scripts/set_wallpaper.sh --login"
 // then the shell: it locks the session itself at login (QS_LOCK_AT_START, quickshell LockScreen)
 // QS_LOCK_TIMING=1: TEMPORARY, login lock timing in ~/.cache/lock-timing.log (modules/lockscreen/LockTiming.qml)
-spawn-sh-at-startup "QS_LOCK_AT_START=1 QS_LOCK_TIMING=1 QS_NO_RELOAD_POPUP=1 QT_QPA_PLATFORMTHEME=qt6ct qs"
+// start-shell.sh: waits until niri has a GPU renderer (an output), else qs stays on llvmpipe (Q4)
+spawn-sh-at-startup "QS_LOCK_AT_START=1 QS_LOCK_TIMING=1 QS_NO_RELOAD_POPUP=1 QT_QPA_PLATFORMTHEME=qt6ct bash ~/.config/quickshell/scripts/start-shell.sh"
 // fail-closed: not locked a few seconds after niri started -> fallback (TIMEOUT / ACTION at the top of the script)
 spawn-sh-at-startup "QS_LOCK_TIMING=1 bash ~/.config/quickshell/scripts/lock-watchdog.sh"
 spawn-sh-at-startup "nm-applet --indicator"

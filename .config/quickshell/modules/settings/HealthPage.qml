@@ -21,7 +21,7 @@ ColumnLayout {
         return g
     }
 
-    function statusColor(s) { return s === "ok" ? Colors.color6 : s === "warn" ? Colors.yellow : s === "error" ? Colors.red : Colors.fade(0.5) }
+    function statusColor(s) { return s === "ok" ? Colors.accent : s === "warn" ? Colors.yellow : s === "error" ? Colors.red : Colors.fade(0.5) }
     function statusIcon(s) { return s === "ok" ? "󰄬" : s === "warn" ? "󰀦" : s === "error" ? "󰅙" : "󰔟" }
 
     // ── Summary ─────────────────────────────────────────────────────────────
@@ -29,7 +29,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: sumRow.implicitHeight + 28
         radius: Tokens.radius.card
-        readonly property color tint: Health.errors > 0 ? Colors.alpha(Colors.danger, 1) : Health.warnings > 0 ? Colors.alpha(Colors.warning, 1) : Colors.color6
+        readonly property color tint: Health.errors > 0 ? Colors.alpha(Colors.danger, 1) : Health.warnings > 0 ? Colors.alpha(Colors.warning, 1) : Colors.accent
         color: Qt.rgba(tint.r, tint.g, tint.b, 0.08)
         border.width: Properties.panelBorderWidth
         border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.35)

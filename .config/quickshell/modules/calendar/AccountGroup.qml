@@ -169,7 +169,7 @@ ColumnLayout {
                             columns: 6
                             spacing: Tokens.space.s6
                             Repeater {
-                                model: CalendarStore.palette.concat([Colors.color1, Colors.color3, Colors.color6, Colors.color8])
+                                model: CalendarStore.palette.concat([Colors.color1, Colors.color3, Colors.accent, Colors.color8])
                                 Rectangle {
                                     required property var modelData
                                     width: 20; height: 20; radius: 6

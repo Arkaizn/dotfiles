@@ -13,7 +13,7 @@ Rectangle {
     radius: Tokens.radius.lg
     color: Colors.surfacePopover
     border.color: Colors.lineSubtle
-    border.width: 1
+    border.width: Tokens.border.panel
 
     QsMenuOpener {
         id: subOpener

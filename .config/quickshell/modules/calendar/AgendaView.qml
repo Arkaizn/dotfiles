@@ -66,7 +66,7 @@ Item {
                     Text {
                         anchors.right: parent.right
                         text: group.modelData.day.getDate()
-                        color: group.today ? Colors.color6 : U.weekday(group.modelData.day) >= 5 ? Colors.fade(0.6) : Colors.ink
+                        color: group.today ? Colors.accent : U.weekday(group.modelData.day) >= 5 ? Colors.fade(0.6) : Colors.ink
                         font.pixelSize: 26
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -74,7 +74,7 @@ Item {
                     Text {
                         anchors.right: parent.right
                         text: group.today ? "Today" : U.dayShort[U.weekday(group.modelData.day)] + " · " + U.monthNames[group.modelData.day.getMonth()].slice(0, 3)
-                        color: group.today ? Colors.color6 : Colors.fade(0.5)
+                        color: group.today ? Colors.accent : Colors.fade(0.5)
                         font.pixelSize: Tokens.font.caption
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -94,7 +94,7 @@ Item {
                 radius: Tokens.radius.card
                 color: Colors.card
                 border.width: Properties.panelBorderWidth
-                border.color: group.today ? Colors.alpha(Colors.color6, 0.4) : Properties.cardBorder
+                border.color: group.today ? Colors.alpha(Colors.accent, 0.4) : Properties.cardBorder
 
                 Column {
                     id: rows
@@ -106,16 +106,16 @@ Item {
                             id: row
                             required property var modelData
                             required property int index
-                            readonly property color calColor: CalendarStore.calendarMap[modelData.calendar]?.color ?? Colors.color6
+                            readonly property color calColor: CalendarStore.calendarMap[modelData.calendar]?.color ?? Colors.accent
                             readonly property bool past: !modelData.allDay && modelData.end < Date.now()
                             readonly property bool picked: CalendarStore.isSelected(modelData.id)
                             width: rows.width
                             height: 50
                             radius: Tokens.radius.lg
-                            color: picked ? Colors.alpha(Colors.color6, 0.14)
+                            color: picked ? Colors.alpha(Colors.accent, 0.14)
                                  : rowMouse.containsMouse ? Colors.fade(0.06) : "transparent"
                             border.width: picked ? 1.5 : 0
-                            border.color: Colors.color6
+                            border.color: Colors.accent
                             Behavior on color { ColorAnimation { duration: Anim.fast } }
                             opacity: past ? 0.5 : 1
 

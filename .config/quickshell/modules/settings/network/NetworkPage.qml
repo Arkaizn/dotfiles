@@ -151,14 +151,14 @@ ColumnLayout {
             implicitHeight: 26
             radius: 13
             readonly property bool ok: Network.connectivity === "full"
-            color: ok ? Colors.alpha(Colors.color6, 0.14) : Colors.alpha(Colors.warning, 0.14)
+            color: ok ? Colors.alpha(Colors.accent, 0.14) : Colors.alpha(Colors.warning, 0.14)
             RowLayout {
                 id: connRow
                 anchors.centerIn: parent
                 spacing: Tokens.space.s6
                 Rectangle {
                     width: 7; height: 7; radius: 3.5
-                    color: parent.parent.ok ? Colors.color6 : Colors.yellow
+                    color: parent.parent.ok ? Colors.accent : Colors.yellow
                 }
                 Text {
                     text: !Network.networking ? "Networking off"
@@ -206,9 +206,9 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: toastRow.implicitHeight + 16
             radius: Tokens.radius.xl
-            readonly property color tint: toast.msg?.error ? Colors.alpha(Colors.danger, 1) : Colors.color6
+            readonly property color tint: toast.msg?.error ? Colors.alpha(Colors.danger, 1) : Colors.accent
             color: Qt.rgba(tint.r, tint.g, tint.b, 0.12)
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.4)
             RowLayout {
                 id: toastRow
@@ -216,7 +216,7 @@ ColumnLayout {
                 spacing: Tokens.space.s8
                 Text {
                     text: toast.msg?.error ? "󰀦" : "󰄬"
-                    color: toast.msg?.error ? Colors.red : Colors.color6
+                    color: toast.msg?.error ? Colors.red : Colors.accent
                     font.pixelSize: 15
                     font.family: Properties.fontFamily
                 }
@@ -609,13 +609,13 @@ ColumnLayout {
                                 spacing: Tokens.space.s12
                                 Rectangle {
                                     width: 32; height: 32; radius: 16
-                                    color: Colors.alpha(Colors.color6, prow.c?.active ? 0.18 : 0.05)
+                                    color: Colors.alpha(Colors.accent, prow.c?.active ? 0.18 : 0.05)
                                     border.width: 1.5
-                                    border.color: prow.c?.active ? Colors.color6 : Colors.fade(0.15)
+                                    border.color: prow.c?.active ? Colors.accent : Colors.fade(0.15)
                                     Text {
                                         anchors.centerIn: parent
                                         text: Network.typeIcon(prow.c?.type ?? "")
-                                        color: prow.c?.active ? Colors.color6 : Colors.fade(0.65)
+                                        color: prow.c?.active ? Colors.accent : Colors.fade(0.65)
                                         font.pixelSize: Tokens.font.label
                                         font.family: Properties.fontFamily
                                     }
@@ -675,12 +675,12 @@ ColumnLayout {
                                     implicitWidth: actText.implicitWidth + 16
                                     implicitHeight: 20
                                     radius: Tokens.radius.lg
-                                    color: Colors.alpha(Colors.color6, 0.14)
+                                    color: Colors.alpha(Colors.accent, 0.14)
                                     Text {
                                         id: actText
                                         anchors.centerIn: parent
                                         text: "active"
-                                        color: Colors.color6
+                                        color: Colors.accent
                                         font.pixelSize: Tokens.font.micro
                                         font.bold: true
                                         font.family: Properties.fontFamily
@@ -775,7 +775,7 @@ ColumnLayout {
                 target: Network
                 function onGlobalDnsChanged() { if (!globalCard.dirty) globalCard.reset() }
             }
-            tint: isOn ? Colors.alpha(Colors.color6, 0.08) : "transparent"
+            tint: isOn ? Colors.alpha(Colors.accent, 0.08) : "transparent"
 
             SettingRow {
                 first: true
@@ -785,12 +785,12 @@ ColumnLayout {
                     implicitWidth: gs.implicitWidth + 18
                     implicitHeight: 22
                     radius: 11
-                    color: globalCard.isOn ? Colors.alpha(Colors.color6, 0.18) : Colors.fade(0.07)
+                    color: globalCard.isOn ? Colors.alpha(Colors.accent, 0.18) : Colors.fade(0.07)
                     Text {
                         id: gs
                         anchors.centerIn: parent
                         text: globalCard.isOn ? "global" : "per network"
-                        color: globalCard.isOn ? Colors.color6 : Colors.fade(0.6)
+                        color: globalCard.isOn ? Colors.accent : Colors.fade(0.6)
                         font.pixelSize: Tokens.font.micro
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -1020,7 +1020,7 @@ ColumnLayout {
                 Text {
                     visible: !hostsTab.dirty
                     text: hostsTab.inSync ? "in /etc/hosts" : "not applied"
-                    color: hostsTab.inSync ? Colors.color6 : Colors.yellow
+                    color: hostsTab.inSync ? Colors.accent : Colors.yellow
                     font.pixelSize: Tokens.font.caption
                     font.bold: true
                     font.family: Properties.fontFamily

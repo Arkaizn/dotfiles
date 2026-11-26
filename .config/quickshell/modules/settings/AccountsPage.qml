@@ -37,7 +37,7 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 first: index === 0
-                color: modelData.color || Colors.color6
+                color: modelData.color || Colors.accent
                 title: MailStore.accountLabel(modelData)
                 sub: modelData.email + (modelData.enabled === false ? "  ·  off"
                      : MailStore.errors[modelData.id] ? "  ·  󰀦 " + MailStore.errors[modelData.id] : "")
@@ -71,7 +71,7 @@ ColumnLayout {
                 required property int index
                 readonly property int failing: page.calErrors.filter(e => String(e.calendar ?? "").startsWith(modelData.id + "|")).length
                 first: index === 0
-                color: modelData.calendars?.[0]?.color || Colors.color6
+                color: modelData.calendars?.[0]?.color || Colors.accent
                 title: modelData.name
                 sub: page.calKind(modelData) + "  ·  " + modelData.calendars.length + (modelData.calendars.length === 1 ? " calendar" : " calendars")
                      + (failing ? "  ·  󰀦 " + failing + " couldn't sync" : "")

@@ -41,10 +41,12 @@ Rectangle {
     visible: player !== null
     implicitWidth: 380
     implicitHeight: 112
-    radius: 20
-    color: Properties.panelColor
-    border.width: Properties.panelBorderWidth
+    // square in a square-card theme (kit .lockmedia: ORV, Cyberpunk), cut where cards are cut (TH-D12)
+    radius: Tokens.radius.card === 0 ? 0 : 20
+    color: mediaCut.on ? "transparent" : Properties.panelColor
+    border.width: mediaCut.on ? 0 : Properties.panelBorderWidth
     border.color: Properties.panelBorder
+    CutCard { id: mediaCut; fill: Properties.panelColor; stroke: Properties.panelBorder; strokeWidth: Properties.panelBorderWidth }
 
     // position only updates when asked
     Timer {
@@ -168,7 +170,7 @@ Rectangle {
                     implicitWidth: 30; implicitHeight: 30
                     icon: "󰒝"
                     tooltip: "Shuffle"
-                    textColor: root.player?.shuffle ? Colors.color6 : Properties.color
+                    textColor: root.player?.shuffle ? Colors.accent : Properties.color
                     interactive: (root.player?.canControl ?? false) && (root.player?.shuffleSupported ?? false)
                     onClicked: root.player.shuffle = !root.player.shuffle
                 }
@@ -195,7 +197,7 @@ Rectangle {
                     icon: root.player?.loopState === MprisLoopState.Track ? "󰑘" : "󰑖"
                     tooltip: "Repeat"
                     textColor: (root.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
-                        ? Colors.color6 : Properties.color
+                        ? Colors.accent : Properties.color
                     interactive: (root.player?.canControl ?? false) && (root.player?.loopSupported ?? false)
                     onClicked: root.cycleLoop()
                 }

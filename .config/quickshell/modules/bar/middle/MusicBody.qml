@@ -123,7 +123,7 @@ Item {
             visible: albumArt.status === Image.Error || albumArt.status === Image.Null
             text: Icons.get("music")
             font.pixelSize: music.height * 0.5
-            color: Properties.color
+            color: buttonBackground.contentColor(Properties.color)
         }
 
         // remote session (e.g. the phone): a small marker on the cover
@@ -132,7 +132,7 @@ Item {
             x: artClip.x + artClip.width - width + 3
             y: artClip.y + artClip.height - height + 3
             width: 13; height: 13; radius: 7
-            color: Colors.color6
+            color: Colors.accent
             Text {
                 font.family: Properties.fontFamily
                 anchors.centerIn: parent
@@ -160,7 +160,7 @@ Item {
                     // both are stepped by the Media service, not animated per display frame
                     height: music.hearsIt ? (Media.visualizer[index] ?? 3) : music.isPlaying ? Media.bounce[index] : 3
                     radius: width / 2
-                    color: Properties.color
+                    color: buttonBackground.contentColor(Properties.color)
                     opacity: music.isPlaying ? 1.0 : 0.6
 
                     Behavior on height {
@@ -193,8 +193,8 @@ Item {
                 font.family: Properties.fontFamily
                 anchors.verticalCenter: parent.verticalCenter
                 text: Icons.get("previous")
-                font.pixelSize: Properties.pixelSize +7 //music.height * 0.38
-                color: Properties.color
+                font.pixelSize: Tokens.font.titleLarge //music.height * 0.38
+                color: buttonBackground.contentColor(Properties.color)
                 opacity: !(music.player?.canGoPrevious ?? false) ? 0.25 : prevHover.containsMouse ? 1.0 : 0.65
 
                 Behavior on opacity { NumberAnimation { duration: Anim.fast } }
@@ -213,8 +213,8 @@ Item {
                 font.family: Properties.fontFamily
                 anchors.verticalCenter: parent.verticalCenter
                 text: music.isPlaying ? Icons.get("pause") : Icons.get("play")
-                font.pixelSize: Properties.pixelSize + 3
-                color: Properties.color
+                font.pixelSize: Tokens.font.subtitle
+                color: buttonBackground.contentColor(Properties.color)
                 opacity: music.player?.remote && !music.player.canTogglePlaying ? 0.25 : playHover.containsMouse ? 1.0 : 0.65
 
                 Behavior on opacity { NumberAnimation { duration: Anim.fast } }
@@ -237,8 +237,8 @@ Item {
                 font.family: Properties.fontFamily
                 anchors.verticalCenter: parent.verticalCenter
                 text: Icons.get("next")
-                font.pixelSize: Properties.pixelSize +7
-                color: Properties.color
+                font.pixelSize: Tokens.font.titleLarge
+                color: buttonBackground.contentColor(Properties.color)
                 opacity: !(music.player?.canGoNext ?? false) ? 0.25 : nextHover.containsMouse ? 1.0 : 0.65
 
                 Behavior on opacity { NumberAnimation { duration: Anim.fast } }

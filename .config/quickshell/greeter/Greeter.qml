@@ -70,6 +70,20 @@ Scope {
     // { owner, yubikey, yubikeyMode, face } written by the shell
     readonly property var meta: { try { return JSON.parse(metaFile.text()) } catch (e) { return {} } }
     FileView { id: metaFile; path: root.dataDir + "/meta.json"; blockLoading: true; printErrors: false }
+    // the shell's theme (meta.json "look", checked by GreeterLib.cleanLook; none = Blur):
+    // its radii, fonts, timings and role colours; the base colours are colors.json
+    readonly property var look: GreeterLib.cleanLook(meta.look)
+    onLookChanged: applyLook()
+    function applyLook() {
+        Properties.panelAlphaFloor = look.floor
+        Properties.themeShape = look.shape
+        Properties.themeType = look.type ?? {}
+        Properties.themeLayer = look.properties
+        Anim.themeDurations = look.durations
+        Anim.themeScale = look.scale
+        Colors.themeRoles = look.roles
+        Properties.themeLock = look.lock
+    }
     readonly property string wallpaper: dataDir + "/wallpaper.jpg"
     readonly property string hostname: Files.read("/etc/hostname").trim()
 
@@ -323,6 +337,7 @@ Scope {
     CapsLock { id: caps; active: sessionLock.locked }
 
     Component.onCompleted: {
+        applyLook()
         niriOutputs.running = true
         niriFocused.running = true
         if (!Greetd.available) console.warn("greeter: GREETD_SOCK isn't set, logging in won't work")

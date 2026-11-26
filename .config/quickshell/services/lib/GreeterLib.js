@@ -145,3 +145,85 @@ function lockAtStart(mode, bootId, lastBoot) {
     if (mode === "autologin-boot") return !bootId || bootId !== lastBoot
     return true
 }
+
+// The shell's theme for the login screen (theme engine S8b): meta.json "look", written by
+// GreeterSync from services/Looks.qml. Data from the user's side: only known keys, numbers
+// in the engine's ranges, colours as plain hex, a font name from a narrow charset; anything
+// else is dropped. Missing or junk = Blur (empty layers). Base colours come in colors.json.
+var LOOK_NUMBERS = {
+    radius: [0, 40], barRadius: [0, 60], panelRadius: [0, 80], popupRadius: [0, 60], buttonradius: [0, 40],
+    barInset: [0, 60], panelBorderWidth: [0, 6], flareRadius: [0, 80], pixelSize: [8, 32], bDuration: [0, 2000],
+    onPressedButtonScale: [0.5, 1.2], onEnteredButtonScale: [0.5, 1.5]
+}
+var LOOK_DURATIONS = ["instant", "fast", "normal", "medium", "slow", "slower", "theme", "panelIn", "panelOut"]
+var LOOK_SHAPE = { cardRadius: [0, 40], dialogRadius: [0, 60], fieldRadius: [0, 40], buttonRadius: [0, 40], barButtonRadius: [0, 40], barBorder: [0, 6] }
+var LOOK_ROLES = ["ink", "accent", "onAccent", "danger", "warning", "success", "info", "card", "raised", "field", "muted", "line", "frame", "frameAlt", "gold", "decoration", "glow", "button", "buttonHover", "buttonPressed", "onButton", "primary", "onPrimary", "btnTop", "btnBottom", "btnTopHover", "btnBottomHover"]
+// shape keys for the shared theme parts (ButtonEdge, ThemeCut, the toggle) and the display type (Tokens.font.display*)
+var LOOK_SHAPE_ENUM = { buttonEdge: ["ticks", "chamfer", "lean"], cutCorners: ["all", "far", "br", "tl"], toggle: ["pill", "rect", "lean", "diamond"] }
+var LOOK_SHAPE_MAPS = { buttonCuts: ["button", "small", "tile", "strip"], buttonTicks: ["button", "small", "tile", "strip"], cuts: ["field", "tooltip", "menu", "toggle", "notification", "badge", "avatar"] }
+// the lock part (ThemeEngine.lockLayer): words from a narrow set of keys, printable text without markup
+// characters, ≤ 120 chars (shown as plain text anyway); colours as hex; the effect from a fixed list
+var LOOK_LOCK_WORDS = ["lockedSince", "anyKey", "anyKeyGreeter", "hello", "greet"]
+var LOOK_LOCK_FX = ["split", "stroke", "glow", "soft"]
+var LOOK_LOCK_DECOR = ["lily", "slash", "wall", "ring", "hud", "crystals", "webs"]
+function cleanLockLook(l) {
+    const out = {}
+    if (l === null || typeof l !== "object" || Array.isArray(l)) return out
+    const hex = v => typeof v === "string" && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v)
+    if (l.words !== null && typeof l.words === "object" && !Array.isArray(l.words)) {
+        const w = {}
+        for (const k of LOOK_LOCK_WORDS) {
+            const v = l.words[k]
+            if (typeof v === "string" && v.length <= 120 && /^[^\u0000-\u001f\u007f<>`$\\]+$/.test(v)) w[k] = v
+        }
+        if (Object.keys(w).length) out.words = w
+    }
+    if (hex(l.colon)) out.colon = l.colon
+    if (LOOK_LOCK_FX.includes(l.clockFx)) {
+        out.clockFx = l.clockFx
+        if (hex(l.clockFxColor)) out.clockFxColor = l.clockFxColor
+        if (hex(l.clockFxColor2)) out.clockFxColor2 = l.clockFxColor2
+    }
+    if (typeof l.clockWeight === "number" && isFinite(l.clockWeight) && l.clockWeight >= 100 && l.clockWeight <= 900) out.clockWeight = l.clockWeight
+    if (hex(l.cardShadow)) out.cardShadow = l.cardShadow
+    if (LOOK_LOCK_DECOR.includes(l.decor)) {
+        out.decor = l.decor
+        if (hex(l.decorColor)) out.decorColor = l.decorColor
+    }
+    return out
+}
+function cleanLook(look) {
+    const out = { properties: {}, durations: {}, scale: 1, roles: {}, floor: 0, shape: {}, type: {}, lock: {} }
+    const obj = v => v !== null && typeof v === "object" && !Array.isArray(v)
+    const num = (v, r) => typeof v === "number" && isFinite(v) && v >= r[0] && v <= r[1]
+    if (!obj(look)) return out
+    const p = obj(look.properties) ? look.properties : {}
+    for (const k of Object.keys(LOOK_NUMBERS)) if (num(p[k], LOOK_NUMBERS[k])) out.properties[k] = p[k]
+    if (typeof p.fontBold === "boolean") out.properties.fontBold = p.fontBold
+    if (typeof p.fontFamily === "string" && /^[A-Za-z0-9 ._-]{1,64}$/.test(p.fontFamily)) out.properties.fontFamily = p.fontFamily
+    const d = obj(look.durations) ? look.durations : {}
+    for (const k of LOOK_DURATIONS) if (num(d[k], [0, 5000])) out.durations[k] = d[k]
+    if (num(look.scale, [0.25, 4])) out.scale = look.scale
+    const r = obj(look.roles) ? look.roles : {}
+    for (const k of LOOK_ROLES) if (typeof r[k] === "string" && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(r[k])) out.roles[k] = r[k]
+    if (num(look.floor, [0, 1])) out.floor = look.floor
+    const sh = obj(look.shape) ? look.shape : {}
+    for (const k of Object.keys(LOOK_SHAPE)) if (num(sh[k], LOOK_SHAPE[k])) out.shape[k] = sh[k]
+    for (const k of Object.keys(LOOK_SHAPE_ENUM)) if (LOOK_SHAPE_ENUM[k].includes(sh[k])) out.shape[k] = sh[k]
+    for (const k of Object.keys(LOOK_SHAPE_MAPS)) if (obj(sh[k])) {
+        const m = {}
+        for (const n of LOOK_SHAPE_MAPS[k]) if (num(sh[k][n], [0, 40])) m[n] = sh[k][n]
+        out.shape[k] = m
+    }
+    if (num(sh.buttonLean, [0, 12])) out.shape.buttonLean = sh.buttonLean
+    if (typeof sh.iconStrip === "boolean") out.shape.iconStrip = sh.iconStrip
+    const t = obj(look.type) ? look.type : {}
+    if (typeof t.display === "string" && /^[A-Za-z0-9 ._-]{1,64}$/.test(t.display)) out.type.display = t.display
+    if (["none", "upper", "lower"].includes(t.displayCase)) out.type.displayCase = t.displayCase
+    for (const [k, r] of [["displayWeight", [100, 900]], ["clockWeight", [100, 900]], ["displayTracking", [-0.2, 0.5]], ["labelTracking", [-0.2, 0.5]]])
+        if (num(t[k], r)) out.type[k] = t[k]
+    if (typeof t.displayItalic === "boolean") out.type.displayItalic = t.displayItalic
+    out.lock = cleanLockLook(look.lock)
+    return out
+}
+

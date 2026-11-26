@@ -1,0 +1,161 @@
+{
+  "id": "cyber",
+  "name": "Cyberpunk Edgerunners",
+  "description": "Neon yellow, cyan and pink on black; the bar is a HUD, popups glitch once when they appear.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.92,
+      "colors": {
+        "background": "#0b0b0d",
+        "panel": "#0b0b0deb",
+        "ink": "#f4f4ee",
+        "accent": "#fcee0a",
+        "info": "#00e5ff",
+        "status": "#ff4fd8",
+        "danger": "#ff3b6b",
+        "success": "#3dffb0",
+        "button": "#fcee0a12",
+        "buttonHover": "#fcee0a",
+        "onButton": "#000000",
+        "primary": "#fcee0a",
+        "onPrimary": "#000000",
+        "card": "#00e5ff09",
+        "raised": "#00000080",
+        "field": "#0000008c",
+        "muted": "#f4f4ee8c"
+      },
+      "signature": [
+        "accent",
+        "info",
+        "status",
+        "danger",
+        "button",
+        "buttonHover",
+        "primary"
+      ],
+      "tint": [
+        "background",
+        "panel",
+        "card",
+        "raised",
+        "field",
+        "muted"
+      ]
+    },
+    "typography": {
+      "display": "Nimbus Sans Narrow",
+      "displayWeight": 700,
+      "displayCase": "upper",
+      "displayTracking": 0.06,
+      "labelCase": "upper",
+      "labelTracking": 0.3
+    },
+    "shape": {
+      "outline": "hud",
+      "join": "straight",
+      "flush": true,
+      "barInset": 0,
+      "barBorder": 1.5,
+      "radius": 0,
+      "barRadius": 0,
+      "panelRadius": 0,
+      "popupRadius": 0,
+      "cardRadius": 0,
+      "buttonRadius": 0,
+      "dialogRadius": 0,
+      "fieldRadius": 0,
+      "cuts": {
+        "panel": 18,
+        "button": 6,
+        "card": 8
+      },
+      "cutCorners": "far",
+      "toggle": "rect",
+      "buttonEdge": "chamfer",
+      "workspaceMarker": "block"
+    },
+    "effects": {
+      "blur": true,
+      "gradientButtons": false,
+      "glow": true,
+      "glowRadius": 8,
+      "shadowOn": "popups"
+    },
+    "motion": {
+      "workspace": "flicker",
+      "durations": {
+        "theme": 360,
+        "panelIn": 180,
+        "panelOut": 110,
+        "notifIn": 120,
+        "notifOut": 110,
+        "workspace": 100,
+        "button": 90
+      }
+    },
+    "surfaceOpen": {
+      "kind": "glitch",
+      "popup": [
+        180,
+        110
+      ],
+      "notification": [
+        120,
+        110
+      ],
+      "dialog": [
+        200,
+        110
+      ],
+      "launcher": [
+        180,
+        110
+      ]
+    },
+    "popups": {
+      "frame": "hud"
+    },
+    "dialogs": {
+      "frame": "hud",
+      "words": {
+        "polkitTitle": "Access request // root",
+        "polkitOk": "Authorize",
+        "cancel": "Abort"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "colon": "accent",
+      "clockFx": "split",
+      "clockFxColor": "#ff3b6b8c",
+      "clockFxColor2": "#00e5ff8c",
+      "words": {
+        "hello": "ID confirmed: {name}",
+        "greet": "Jack in",
+        "lockedSince": "LOCKED // {time}",
+        "anyKey": "ANY KEY // WAKE",
+        "anyKeyGreeter": "ANY KEY // JACK IN"
+      },
+      "decor": "hud",
+      "decorColor": "accent"
+    },
+    "decorations": {
+      "bar": [
+        "hud-line",
+        "ticks",
+        "status-line"
+      ]
+    },
+    "transition": {
+      "kind": "glitch",
+      "ms": 360
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/cyber",
+      "default": "~/Pictures/Wallpapers/themes/cyber/wallpaper.jpg"
+    },
+    "extras": {}
+  }
+}

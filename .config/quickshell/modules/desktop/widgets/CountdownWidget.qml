@@ -26,7 +26,7 @@ ColumnLayout {
         text: root.opts.title ?? ""
         visible: text !== ""
         color: Colors.fade(0.7)
-        font.pixelSize: 14
+        font.pixelSize: Tokens.font.label
         font.family: Properties.fontFamily
     }
     Text {
@@ -42,7 +42,7 @@ ColumnLayout {
         visible: root.target !== null
         text: root.target ? (root.days > 0 ? root.hours + " h " + root.mins + " min " : "") + (root.diff >= 0 ? "to go" : "ago") + "  ·  " + Qt.formatDateTime(root.target, "d MMM yyyy") : ""
         color: Colors.fade(0.55)
-        font.pixelSize: 12
+        font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
 }

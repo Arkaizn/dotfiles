@@ -73,3 +73,5 @@ TokenSize TokenSize.qml
 singleton FileManager FileManager.qml
 singleton Pets Pets.qml
 singleton OfflineGame OfflineGame.qml
+singleton Looks Looks.qml
+singleton Agents Agents.qml

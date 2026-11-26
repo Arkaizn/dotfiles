@@ -1,0 +1,292 @@
+{
+  "id": "orv",
+  "name": "Omniscient Reader's Viewpoint",
+  "description": "Near-black and matte with a double line rail; pick a character: the variant sets the line colour and the wallpaper.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.88,
+      "colors": {
+        "background": "#060607",
+        "panel": "#060607e0",
+        "ink": "#f2f2f4",
+        "accent": "#cfd2da",
+        "onAccent": "#0a0a0c",
+        "frame": "#b9bcc6",
+        "frameAlt": "#b9bcc680",
+        "line": "#b9bcc64d",
+        "gold": "#d6b45a",
+        "decoration": "#ececf2",
+        "glow": "#dce0eb38",
+        "danger": "#ef6a78",
+        "warning": "#d6b45a",
+        "success": "#8fd6a8",
+        "info": "#b8c6dc",
+        "card": "#b9bcc60b",
+        "raised": "#00000052",
+        "field": "#00000059",
+        "muted": "#f2f2f48c",
+        "windowTop": "#121215",
+        "windowBottom": "#08080a"
+      },
+      "signature": [
+        "accent",
+        "frame",
+        "frameAlt",
+        "gold",
+        "decoration",
+        "glow",
+        "danger"
+      ],
+      "tint": [
+        "background"
+      ],
+      "defaultVariant": "dokja",
+      "variantNames": {
+        "dokja": "Kim Dokja",
+        "joonghyuk": "Yoo Joonghyuk",
+        "sooyoung": "Han Sooyoung",
+        "starstream": "Star Stream"
+      },
+      "variants": {
+        "dokja": {
+          "background": "#060607",
+          "panel": "#060607e0",
+          "ink": "#f2f2f4",
+          "accent": "#cfd2da",
+          "onAccent": "#0a0a0c",
+          "frame": "#b9bcc6",
+          "frameAlt": "#b9bcc680",
+          "line": "#b9bcc64d",
+          "gold": "#d6b45a",
+          "decoration": "#ececf2",
+          "glow": "#dce0eb38",
+          "danger": "#ef6a78",
+          "warning": "#d6b45a",
+          "success": "#8fd6a8",
+          "info": "#b8c6dc",
+          "card": "#b9bcc60b",
+          "raised": "#00000052",
+          "field": "#00000059",
+          "muted": "#f2f2f48c",
+          "windowTop": "#121215",
+          "windowBottom": "#08080a"
+        },
+        "joonghyuk": {
+          "background": "#04070d",
+          "panel": "#04070de0",
+          "ink": "#eaf2fa",
+          "accent": "#3f9ae0",
+          "onAccent": "#03101d",
+          "frame": "#2f8ad2",
+          "frameAlt": "#2f8ad280",
+          "line": "#2f8ad266",
+          "gold": "#d9a948",
+          "decoration": "#d4283f",
+          "glow": "#3a95dc38",
+          "danger": "#ef5a6e",
+          "warning": "#e0b04a",
+          "success": "#6fd3a2",
+          "info": "#7fbff0",
+          "card": "#2f8ad20b",
+          "raised": "#00000052",
+          "field": "#00000059",
+          "muted": "#eaf2fa8c",
+          "windowTop": "#0a1a30",
+          "windowBottom": "#050b16"
+        },
+        "sooyoung": {
+          "background": "#07050b",
+          "panel": "#07050be0",
+          "ink": "#f2edfb",
+          "accent": "#ab8ff0",
+          "onAccent": "#120a20",
+          "frame": "#9378dc",
+          "frameAlt": "#9378dc80",
+          "line": "#9378dc5c",
+          "gold": "#d9b25e",
+          "decoration": "#e6cbff",
+          "glow": "#ab8ff038",
+          "danger": "#f06a86",
+          "warning": "#d9b25e",
+          "success": "#8ad8b0",
+          "info": "#a9c2f5",
+          "card": "#9378dc0b",
+          "raised": "#00000052",
+          "field": "#00000059",
+          "muted": "#f2edfb8c",
+          "windowTop": "#160f26",
+          "windowBottom": "#0a0712"
+        },
+        "starstream": {
+          "background": "#05070d",
+          "panel": "#05070de0",
+          "ink": "#f7f2e6",
+          "accent": "#dcb75f",
+          "onAccent": "#1a1204",
+          "frame": "#c9a24e",
+          "frameAlt": "#c9a24e80",
+          "line": "#c9a24e5c",
+          "gold": "#8ec3ff",
+          "decoration": "#f3d27a",
+          "glow": "#e6be6438",
+          "danger": "#f06a78",
+          "warning": "#e7c46a",
+          "success": "#8fd6a8",
+          "info": "#8ec3ff",
+          "card": "#c9a24e0b",
+          "raised": "#00000052",
+          "field": "#00000059",
+          "muted": "#f7f2e68c",
+          "windowTop": "#111727",
+          "windowBottom": "#070a13"
+        }
+      }
+    },
+    "typography": {
+      "display": "P052",
+      "displayWeight": 600,
+      "displayTracking": 0.03,
+      "clockWeight": 500
+    },
+    "shape": {
+      "outline": "cut",
+      "join": "none",
+      "panelGap": 6,
+      "radius": 0,
+      "barRadius": 0,
+      "panelRadius": 0,
+      "popupRadius": 0,
+      "cardRadius": 0,
+      "buttonRadius": 0,
+      "dialogRadius": 0,
+      "fieldRadius": 0,
+      "cutCorners": "all",
+      "cuts": {
+        "panel": 16,
+        "bar": 12,
+        "window": 14,
+        "card": 8,
+        "button": 6,
+        "buttonSmall": 5,
+        "tile": 9,
+        "toggle": 5,
+        "field": 6,
+        "tooltip": 5,
+        "menu": 9,
+        "lockCard": 10,
+        "badge": 4,
+        "avatar": 18
+      },
+      "border": 1,
+      "railOuter": 1.5,
+      "railGap": 3,
+      "railInner": 1,
+      "buttonEdge": "ticks",
+      "ticks": {
+        "button": 6,
+        "small": 4,
+        "tile": 9,
+        "strip": 8
+      },
+      "iconStrip": true,
+      "barButtonTrim": 2,
+      "toggle": "diamond",
+      "workspaceMarker": "rule",
+      "workspaceNumerals": "roman"
+    },
+    "effects": {
+      "blur": true,
+      "glow": true,
+      "glowRadius": 7,
+      "glowAlpha": 0.22,
+      "shadow": false,
+      "shadowOn": "popups"
+    },
+    "motion": {
+      "workspace": "light",
+      "durations": {
+        "panelIn": 220,
+        "panelOut": 150,
+        "notifIn": 180,
+        "notifOut": 120,
+        "button": 120,
+        "workspace": 180
+      }
+    },
+    "surfaceOpen": {
+      "kind": "blink",
+      "popup": [
+        220,
+        150
+      ],
+      "notification": [
+        180,
+        120
+      ],
+      "dialog": [
+        240,
+        150
+      ],
+      "launcher": [
+        220,
+        150
+      ],
+      "bright": false
+    },
+    "popups": {
+      "frame": "rails"
+    },
+    "dialogs": {
+      "frame": "rails",
+      "words": {
+        "polkitTitle": "[Constellation authorisation required]",
+        "polkitOk": "Authorise",
+        "cancel": "Decline"
+      }
+    },
+    "lockscreen": {
+      "style": "orv-rings",
+      "clockAboveCard": true,
+      "words": {
+        "hello": "[Reader '{name}' has returned.]",
+        "greet": "[Choose your incarnation.]",
+        "lockedSince": "[The scenario has been paused since {time}.]",
+        "anyKey": "[Press any key to resume the scenario]",
+        "anyKeyGreeter": "[Press any key to enter the scenario]"
+      }
+    },
+    "decorations": {
+      "corners": "diamonds",
+      "bar": [
+        "chevron"
+      ],
+      "panel": [
+        "chevron-top",
+        "node-bottom",
+        "corner-brackets"
+      ],
+      "dot": "sparkle",
+      "groupIcon": "plain"
+    },
+    "transition": {
+      "kind": "system-window",
+      "ms": 600
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/orv",
+      "default": "~/Pictures/Wallpapers/themes/orv/dokja.jpg",
+      "variants": {
+        "dokja": "~/Pictures/Wallpapers/themes/orv/dokja.jpg",
+        "joonghyuk": "~/Pictures/Wallpapers/themes/orv/joonghyuk.jpg",
+        "sooyoung": "~/Pictures/Wallpapers/themes/orv/sooyoung.jpg",
+        "starstream": "~/Pictures/Wallpapers/themes/orv/starstream.jpg"
+      }
+    },
+    "extras": {
+      "scenario": true,
+      "variantPicker": true
+    }
+  }
+}

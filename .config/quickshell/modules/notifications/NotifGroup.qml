@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.components
 import qs.services
 
 // ── One app's notifications in the center ──
@@ -37,9 +38,11 @@ Item {
         width: root.width
         height: col.implicitHeight + 20
         radius: Tokens.radius.xl
-        color: Colors.card
-        border.width: 1
+        color: cardCut.on ? "transparent" : Colors.card
+        border.width: cardCut.on ? 0 : Tokens.border.panel
         border.color: headerHover.hovered ? Colors.fade(0.18) : Properties.cardBorder
+        // the theme's cut corners (TH-D12); off with Blur
+        CutCard { id: cardCut; fill: Colors.card; stroke: card.border.color; strokeWidth: Tokens.border.panel }
 
         // slide in from the right on add, out to the right on removal
         x: 60
@@ -75,7 +78,9 @@ Item {
                         Layout.preferredWidth: 34
                         Layout.preferredHeight: 34
                         radius: 9
-                        color: Colors.fade(0.13)
+                        // a theme's plain icon (ORV v10: decorations.groupIcon "plain"): no box
+                        readonly property bool plain: (Looks.parts.decorations ?? {}).groupIcon === "plain"
+                        color: plain ? "transparent" : Colors.fade(0.13)
 
                         Image {
                             id: appIconImg
@@ -90,7 +95,7 @@ Item {
                             visible: appIconImg.status !== Image.Ready
                             anchors.centerIn: parent
                             text: root.model.glyph || (root.model.appName || "?").charAt(0).toUpperCase()
-                            color: root.model.glyph ? Colors.color6 : Colors.fade(0.8)
+                            color: parent.plain ? Colors.frame : root.model.glyph ? Colors.accent : Colors.fade(0.8)
                             font { bold: !root.model.glyph; pixelSize: root.model.glyph ? 17 : 15; family: Properties.fontFamily }
                         }
                     }

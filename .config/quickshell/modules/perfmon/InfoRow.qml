@@ -10,7 +10,7 @@ ColumnLayout {
     property string value
     property string detail: ""          // dim text after the value
     property real bar: -1
-    property color barColor: Colors.color6
+    property color barColor: Colors.accent
     property bool warnColors: true
     Layout.fillWidth: true
     spacing: Tokens.space.s4

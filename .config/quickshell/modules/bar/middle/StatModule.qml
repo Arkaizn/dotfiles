@@ -20,8 +20,11 @@ BarButton {
     cursorShape: Qt.ArrowCursor
 
     // its own gradient under the button's (the chips' slightly denser look)
+    // (not with a theme button edge: the BarButton draws the theme's frame itself)
+    ButtonFace { id: statFace; visible: false }
     Rectangle {
         z: -1
+        visible: !statFace.on
         anchors.fill: parent
         radius: Properties.buttonradius
         gradient: ButtonGradient {

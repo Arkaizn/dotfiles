@@ -286,7 +286,7 @@ ColumnLayout {
                         spacing: 9
                         Text {
                             text: tile.modelData.icon
-                            color: Colors.color6
+                            color: Colors.accent
                             font.pixelSize: Tokens.font.title
                             font.family: Properties.fontFamily
                             // a little nudge on hover

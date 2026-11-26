@@ -116,7 +116,7 @@ Modal {
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.space.s10
-            Text { text: I.mail; color: Colors.color6; font.pixelSize: Tokens.font.headline; font.family: Properties.fontFamily }
+            Text { text: I.mail; color: Colors.accent; font.pixelSize: Tokens.font.headline; font.family: Properties.fontFamily }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
@@ -180,7 +180,7 @@ Modal {
             implicitHeight: found.implicitHeight + 20
             Behavior on implicitHeight { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
             radius: Tokens.radius.lg
-            color: Colors.alpha(Colors.color6, 0.08)
+            color: Colors.alpha(Colors.accent, 0.08)
             ColumnLayout {
                 id: found
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Tokens.space.s12 }

@@ -46,9 +46,18 @@ Rectangle {
     readonly property int pad: own ? 12 : 0
     implicitHeight: ids.length === 0 && !editing && !own ? 0 : col.implicitHeight + pad * 2
     radius: Tokens.radius.card
-    color: own ? Colors.card : "transparent"
-    border.width: own ? Properties.panelBorderWidth : 0
+    color: own && !cutBg.on ? Colors.card : "transparent"
+    border.width: own && !cutBg.on ? Properties.panelBorderWidth : 0
     border.color: Properties.cardBorder
+
+    // the theme's cut corners (TH-D12); off with Blur
+    CutCard {
+        id: cutBg
+        wanted: card.own
+        fill: Colors.card
+        stroke: Properties.cardBorder
+        strokeWidth: Properties.panelBorderWidth
+    }
 
     ColumnLayout {
         id: col
@@ -72,8 +81,8 @@ Rectangle {
                 visible: card.editing
                 radius: 6
                 color: Colors.fade(nameInput.activeFocus ? 0.10 : 0.05)
-                border.width: 1
-                border.color: nameInput.activeFocus ? Colors.color6 : Colors.fade(0.12)
+                border.width: Tokens.border.thin
+                border.color: nameInput.activeFocus ? Colors.accent : Colors.fade(0.12)
                 TextInput {
                     id: nameInput
                     anchors { fill: parent; leftMargin: Tokens.space.s8; rightMargin: Tokens.space.s8 }
@@ -126,8 +135,9 @@ Rectangle {
             implicitHeight: 56
             radius: Tokens.radius.xl
             color: "transparent"
-            border.width: 1
+            border.width: emptyCut.on ? 0 : 1
             border.color: Colors.line(0.15)
+            CutCard { id: emptyCut; stroke: Colors.line(0.15); strokeWidth: 1 }
             Text {
                 anchors.centerIn: parent
                 text: card.editing ? "Drag buttons here" : "Empty card — long-press to edit"
@@ -139,6 +149,7 @@ Rectangle {
         // ── Wi-Fi / Bluetooth list ──
         Card {
             id: detailCard
+            cut: true
             Layout.fillWidth: true
             readonly property real target: card.list === "wifi" ? wifiList.implicitHeight + 24
                                          : card.list === "bluetooth" ? btList.implicitHeight + 24

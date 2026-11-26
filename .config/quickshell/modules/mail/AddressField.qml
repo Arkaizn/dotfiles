@@ -62,7 +62,7 @@ SearchField {
                     width: parent.width
                     height: 32
                     radius: 7
-                    color: index === root.pick ? Colors.alpha(Colors.color6, 0.16)
+                    color: index === root.pick ? Colors.alpha(Colors.accent, 0.16)
                          : hitMouse.containsMouse ? Colors.fade(0.06) : "transparent"
                     RowLayout {
                         anchors.fill: parent

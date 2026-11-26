@@ -36,7 +36,7 @@ ColumnLayout {
         visible: root.upcoming.length === 0
         text: "Nothing in the next " + (root.opts.days ?? 14) + " days"
         color: Colors.fade(0.5)
-        font.pixelSize: 12
+        font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
     Repeater {
@@ -49,13 +49,13 @@ ColumnLayout {
             Rectangle {
                 Layout.fillHeight: true
                 implicitWidth: 3; radius: Tokens.radius.xs
-                color: CalendarStore.calendarMap[ev.modelData.calendar]?.color ?? Colors.color6
+                color: CalendarStore.calendarMap[ev.modelData.calendar]?.color ?? Colors.accent
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.space.s1
-                Text { Layout.fillWidth: true; text: ev.modelData.title; color: Colors.ink; font.pixelSize: 13; elide: Text.ElideRight; font.family: Properties.fontFamily }
-                Text { text: root.when(ev.modelData); color: Colors.fade(0.55); font.pixelSize: 11; font.family: Properties.fontFamily }
+                Text { Layout.fillWidth: true; text: ev.modelData.title; color: Colors.ink; font.pixelSize: Tokens.font.body; elide: Text.ElideRight; font.family: Properties.fontFamily }
+                Text { text: root.when(ev.modelData); color: Colors.fade(0.55); font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily }
             }
         }
     }

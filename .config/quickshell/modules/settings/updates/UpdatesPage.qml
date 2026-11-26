@@ -41,7 +41,7 @@ ColumnLayout {
             implicitHeight: rebootRow.implicitHeight + 20
             radius: Tokens.radius.lg
             color: Colors.alpha(Colors.orange, 0.14)
-            border.width: 1
+            border.width: Tokens.border.thin
             border.color: Colors.alpha(Colors.orange, 0.5)
             RowLayout {
                 id: rebootRow

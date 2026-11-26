@@ -123,7 +123,7 @@ Modal {
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.space.s10
-            Text { text: root.mode === "export" ? "󰈔" : "󰇚"; color: Colors.color6; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
+            Text { text: root.mode === "export" ? "󰈔" : "󰇚"; color: Colors.accent; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
@@ -156,7 +156,7 @@ Modal {
                     spacing: Tokens.space.s10
                     Text {
                         text: root.picked[row.k] ? "󰄵" : "󰄱"
-                        color: root.picked[row.k] ? Colors.color6 : Colors.fade(0.4)
+                        color: root.picked[row.k] ? Colors.accent : Colors.fade(0.4)
                         font.pixelSize: Tokens.font.subtitle
                         font.family: Properties.fontFamily
                     }
@@ -224,7 +224,7 @@ Modal {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.error || root.done || (root.busy ? (root.mode === "export" ? "Exporting…" : "Reading…") : "")
-            color: root.error ? Colors.red : root.done ? Colors.color6 : Colors.fade(0.5)
+            color: root.error ? Colors.red : root.done ? Colors.accent : Colors.fade(0.5)
             font.pixelSize: Tokens.font.caption
             font.family: Properties.fontFamily
             wrapMode: Text.Wrap

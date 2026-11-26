@@ -1,0 +1,184 @@
+{
+  "id": "ninjago",
+  "name": "Ninjago",
+  "description": "A dojo at night; pick a ninja: the variant sets accent, trim and wallpaper together.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.92,
+      "colors": {
+        "background": "#13110e",
+        "ink": "#f6f1e7",
+        "accent": "#e23b2e",
+        "trim": "#e23b2e",
+        "gold": "#e8b53a",
+        "danger": "#ff6a5c",
+        "warning": "#e8b53a",
+        "success": "#7ed489",
+        "card": "#ffffff09",
+        "raised": "#00000066",
+        "field": "#0000006b",
+        "muted": "#f6f1e78c",
+        "btnTop": "#5c54468c",
+        "btnBottom": "#28241e80",
+        "btnTopHover": "#80745cb2",
+        "btnBottomHover": "#3c362a8c"
+      },
+      "signature": [
+        "accent",
+        "trim",
+        "gold",
+        "danger"
+      ],
+      "tint": [
+        "background",
+        "card",
+        "raised",
+        "field",
+        "muted"
+      ],
+      "defaultVariant": "kai",
+      "variantNames": {
+        "kai": "Kai",
+        "jay": "Jay",
+        "zane": "Zane",
+        "cole": "Cole",
+        "lloyd": "Lloyd",
+        "nya": "Nya"
+      },
+      "variants": {
+        "kai": {
+          "accent": "#e23b2e",
+          "trim": "#e23b2e",
+          "background": "#13110e"
+        },
+        "jay": {
+          "accent": "#3d8bea",
+          "trim": "#3d8bea",
+          "background": "#0c111a",
+          "btnTop": "#4050688c",
+          "btnBottom": "#1c243280",
+          "btnTopHover": "#566e92b2",
+          "btnBottomHover": "#28364c8c"
+        },
+        "zane": {
+          "accent": "#cfe6f5",
+          "trim": "#cfe6f5",
+          "background": "#10151a",
+          "btnTop": "#54606a8c",
+          "btnBottom": "#242a3080",
+          "btnTopHover": "#70808cb2",
+          "btnBottomHover": "#343c448c"
+        },
+        "cole": {
+          "accent": "#d18a3c",
+          "trim": "#d18a3c",
+          "background": "#12100d",
+          "btnTop": "#6052408c",
+          "btnBottom": "#2a241c80",
+          "btnTopHover": "#826c50b2",
+          "btnBottomHover": "#3e34268c"
+        },
+        "lloyd": {
+          "accent": "#4dbb5a",
+          "trim": "#4dbb5a",
+          "background": "#0c140e",
+          "btnTop": "#405c468c",
+          "btnBottom": "#1c2a2080",
+          "btnTopHover": "#567c5eb2",
+          "btnBottomHover": "#283c2e8c"
+        },
+        "nya": {
+          "accent": "#22b8b8",
+          "trim": "#22b8b8",
+          "background": "#0b1416",
+          "btnTop": "#3c5e628c",
+          "btnBottom": "#1a2a2e80",
+          "btnTopHover": "#507e82b2",
+          "btnBottomHover": "#263c408c"
+        }
+      }
+    },
+    "typography": {
+      "display": "URW Gothic",
+      "displayWeight": 700
+    },
+    "shape": {
+      "outline": "rounded",
+      "join": "concave",
+      "joinRadius": 16,
+      "barRadius": 10,
+      "barButtonRadius": 7,
+      "panelRadius": 16,
+      "cardRadius": 10,
+      "dialogRadius": 12,
+      "buttonRadius": 6,
+      "popupRadius": 8,
+      "workspaceMarker": "diamond"
+    },
+    "effects": {
+      "blur": true,
+      "shadow": true,
+      "shadowY": 10,
+      "shadowBlur": 28,
+      "shadowAlpha": 0.4
+    },
+    "motion": {
+      "workspace": "spin",
+      "durations": {
+        "theme": 520,
+        "panelIn": 290,
+        "panelOut": 190,
+        "workspace": 260,
+        "button": 140
+      }
+    },
+    "surfaceOpen": {
+      "kind": "slide"
+    },
+    "popups": {
+      "frame": "panel"
+    },
+    "dialogs": {
+      "frame": "panel",
+      "words": {
+        "polkitTitle": "The master's permission",
+        "polkitOk": "Grant"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "colon": "trim",
+      "words": {
+        "hello": "Welcome back, ninja.",
+        "greet": "Who trains today?",
+        "lockedSince": "The dojo is closed since {time}",
+        "anyKey": "Any key to enter the dojo",
+        "anyKeyGreeter": "Any key to begin"
+      },
+      "decor": "ring",
+      "decorColor": "trim"
+    },
+    "decorations": {},
+    "transition": {
+      "kind": "spin",
+      "ms": 520
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/ninjago",
+      "default": "~/Pictures/Wallpapers/themes/ninjago/wallpaper.jpg",
+      "variants": {
+        "kai": "~/Pictures/Wallpapers/themes/ninjago/kai.jpg",
+        "jay": "~/Pictures/Wallpapers/themes/ninjago/jay.jpg",
+        "zane": "~/Pictures/Wallpapers/themes/ninjago/zane.jpg",
+        "cole": "~/Pictures/Wallpapers/themes/ninjago/cole.jpg",
+        "lloyd": "~/Pictures/Wallpapers/themes/ninjago/lloyd.jpg",
+        "nya": "~/Pictures/Wallpapers/themes/ninjago/nya.jpg"
+      }
+    },
+    "extras": {
+      "variantPicker": true
+    }
+  }
+}

@@ -78,8 +78,9 @@ Scope {
     readonly property bool yubikey: keyMode !== "none"
     readonly property string keyHint: keyMode === "fido2" ? "…or touch your YubiKey" : ""
     readonly property bool emptySubmit: false
-    // Session.lock() → Panels.open("lockscreen")
-    readonly property var api: ({ open: () => root.lock() })
+    // Session.lock() → Panels.open("lockscreen"); locked() is read-only (the theme
+    // switch runs no transition overlay while locked: services/Looks.qml)
+    readonly property var api: ({ open: () => root.lock(), locked: () => sessionLock.locked })
     Component.onCompleted: {
         timing.mark("LockScreen onCompleted")
         Panels.register("lockscreen", api); Quickshell.watchFiles = !locked; Monitors.refresh()

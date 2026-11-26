@@ -14,7 +14,7 @@ Rectangle {
     radius: 9
     z: 50
     color: mouse.containsMouse ? (add ? Colors.accent : Colors.red) : Colors.surfacePopover
-    border.width: 1
+    border.width: Tokens.border.thin
     border.color: Colors.line(0.35)
     scale: mouse.pressed ? 0.85 : mouse.containsMouse ? 1.12 : 1
     Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }

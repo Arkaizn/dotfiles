@@ -42,8 +42,10 @@ ToolTip {
     }
     background: Rectangle {
         radius: Tokens.radius.md
-        color: Colors.surfacePopover
-        border.width: Tokens.border.thin
+        color: tipCut.on ? "transparent" : Colors.surfacePopover
+        border.width: tipCut.on ? 0 : Tokens.border.thin
         border.color: Colors.lineSubtle
+        // a theme's cut tooltip (ORV v10)
+        ThemeCut { id: tipCut; key: "tooltip"; fill: Colors.alpha(Colors.background, 0.97); stroke: Colors.alpha(Colors.frame, 0.55) }
     }
 }

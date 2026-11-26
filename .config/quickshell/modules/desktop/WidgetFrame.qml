@@ -27,7 +27,7 @@ Item {
         visible: frame.bg !== "none"
         radius: 22
         color: frame.bg === "glass" ? Colors.alpha(Colors.background, 0.32) : Properties.panelColor
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Properties.cardBorder
     }
 

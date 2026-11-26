@@ -22,15 +22,15 @@ Item {
         anchors.fill: parent
         anchors.bottomMargin: Tokens.space.s2
         radius: 6
-        color: cap.modifier ? Colors.alpha(Colors.color6, 0.16) : Colors.fade(0.08)
-        border.width: 1
-        border.color: cap.modifier ? Colors.alpha(Colors.color6, 0.45) : Colors.fade(0.16)
+        color: cap.modifier ? Colors.alpha(Colors.accent, 0.16) : Colors.fade(0.08)
+        border.width: Tokens.border.thin
+        border.color: cap.modifier ? Colors.alpha(Colors.accent, 0.45) : Colors.fade(0.16)
 
         Text {
             id: label
             anchors.centerIn: parent
             text: Keybinds.keyLabel(cap.key)
-            color: cap.modifier ? Colors.color6 : Colors.ink
+            color: cap.modifier ? Colors.accent : Colors.ink
             font.pixelSize: cap.compact ? 10 : 11
             font.bold: true
             font.family: Properties.fontFamily

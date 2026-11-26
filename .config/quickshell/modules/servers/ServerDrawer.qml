@@ -136,7 +136,7 @@ Item {
         }
         radius: Tokens.radius.lg
         color: Colors.card
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Colors.alpha(ServerStore.statusColor(root.name), 0.45)
         Behavior on border.color { ColorAnimation { duration: Anim.medium } }
 

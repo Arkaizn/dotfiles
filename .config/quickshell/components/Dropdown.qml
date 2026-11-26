@@ -36,6 +36,7 @@ Pressable {
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
     ButtonBackground {
+        id: dropBg
         hovered: root.hovered || root.activeFocus || list.visible
     }
 
@@ -55,7 +56,7 @@ Pressable {
         Text {
             Layout.fillWidth: true
             text: root.current?.label ?? "—"
-            color: Colors.ink
+            color: dropBg.contentColor(Colors.ink)       // a theme's solid hover fill: onButton
             font.pixelSize: Tokens.font.small
             font.family: Properties.fontFamily
             elide: Text.ElideRight

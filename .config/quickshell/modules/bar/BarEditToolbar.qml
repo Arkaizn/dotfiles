@@ -41,7 +41,7 @@ Rectangle {
             spacing: Tokens.space.s10
             Text {
                 text: "󰏫"
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: Tokens.font.title
                 font.family: Properties.fontFamily
             }

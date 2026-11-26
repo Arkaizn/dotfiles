@@ -37,6 +37,8 @@ PanelWindow {
     id: root
 
     // ── Config ────────────────────────────────────────────────
+    // the panel's outline (closed) for a theme texture (decorations.texture, AoT's stone); "" without one
+    readonly property string textureOutline: (Looks.parts.decorations ?? {}).texture ? (shape.closed ? shape.outline : shape.outline + "Z") : ""
     property string side: "right"      // "left" | "right" | "center" | "at" (left / right = the bar's start / end)
     property real atX: 0               // side "at": screen position along the bar the panel is centred on (clamped to the bar)
     property int panelWidth: 400
@@ -112,6 +114,34 @@ PanelWindow {
         x: Math.round(Snap.clamp((_place?.x ?? 0.5) * _sw - panelWidth / 2, 0, _sw - panelWidth)),
         y: Math.round(Snap.clamp((_place?.y ?? 0.5) * _sh - panelHeight / 2, 0, _sh - panelHeight)),
         w: panelWidth, h: Math.ceil(panelHeight) })
+    // ── theme shape (Looks.parts.shape; all unset with Blur = today's outline) ──
+    // join "none": the panel floats `panelGap` px below the bar with its own top edge;
+    // "straight" / "cut": it butts against the bar, whose line runs on (no flares:
+    // Properties.flareRadius is 0 then). Cut corners: `cuts.panel` on the corners
+    // `cutCorners` names (all / far / br / tl).
+    readonly property var _shape: Looks.parts.shape ?? {}
+    readonly property bool _joined: _shape.join === undefined || _shape.join === "concave"
+    readonly property bool _floatsBelow: !floating && _shape.join === "none"
+    readonly property int gap: _floatsBelow ? (_shape.panelGap ?? 6) : 0
+    readonly property real _cut: _shape.cuts?.panel ?? 0
+    // the theme outline replaces today's only where today's can't draw it
+    readonly property bool _themed: !floating && (_floatsBelow || _cut > 0) && flareL === 0 && flareR === 0
+    readonly property var _corners: {
+        const c = Math.min(_cut, h / 2), which = _shape.cutCorners ?? "all"
+        const cut = n => (which === "all" || (which === "far" && (n === "bl" || n === "br")) || which === n) ? { cut: c } : (n === "tl" || n === "tr") && !_floatsBelow ? 0 : r
+        return { tl: cut("tl"), tr: cut("tr"), br: cut("br"), bl: cut("bl") }
+    }
+    // cut corners out of the blur region as stairs (Region has no diagonals), surface coordinates
+    readonly property var _stairs: _themed && _cut > 0 && root.blurOn
+        ? Outline.cutStairs(alongLen, Math.ceil(h), _corners, 4).map(s => _m(ox + flareL + s.x, gap + s.y, s.w, s.h)) : []
+    // always blurred behind (TH-D9); a theme without blur gets a nearly opaque fill instead
+    readonly property bool blurOn: true
+    // the theme's rails go on a closed theme outline only (a panel floating below the bar)
+    readonly property bool _railed: _themed && _floatsBelow
+    // the theme's shadow under the panel (SurfaceShadow, ThemeParts.shadowSpec; 0 with Blur): the surface
+    // gets that much more depth, the mask stays the panel
+    readonly property int shadowRoom: ThemeParts.shadowSpec(Looks.parts.effects, Looks.parts.shape, floating ? "dialog" : "panel").room
+
     readonly property real fl: Math.min(flareL, Math.max(0, h - r))
     readonly property real fr: Math.min(flareR, Math.max(0, h - r))
 
@@ -128,7 +158,7 @@ PanelWindow {
         right: floating || EdgeMap.anchors(edge).right
     }
     // the surface's depth: the most the panel needs, or nearly the screen while editing
-    readonly property int surfDepth: fullscreen ? Math.max(depthMax, screenAcross - 80) : depthMax
+    readonly property int surfDepth: (fullscreen ? Math.max(depthMax, screenAcross - 80) : depthMax) + gap + shadowRoom
     readonly property int depthMax: vertical ? panelWidth : maxHeight
     implicitWidth: vertical ? surfDepth : 0
     implicitHeight: vertical ? 0 : surfDepth
@@ -163,7 +193,9 @@ PanelWindow {
         visible = true
         _attach()
         opening()
-        openAnim.start()
+        // a theme's surface-open animation: the panel is there at full size, the overlay plays
+        if (surfaceOpen.custom && !floating) { reveal = 1; surfaceOpen.play(true) }
+        else openAnim.start()
     }
 
     function close() {
@@ -171,7 +203,16 @@ PanelWindow {
         shown = false
         openAnim.stop()
         autoCloseTimer.stop()
-        closeAnim.start()
+        if (surfaceOpen.custom && !floating) surfaceOpen.play(false)
+        else closeAnim.start()
+    }
+    // the end of a close (either animation)
+    function _closed() {
+        if (root.shown) return
+        root.visible = false
+        BarState.detach(root._id)
+        root.popupClosed()
+        root.reveal = 0
     }
 
     // the panel (without flares) in frameItem, real coordinates: for grips
@@ -203,12 +244,14 @@ PanelWindow {
     function _attach() {
         const s = screen
         if (!s) return
-        if (floating) { BarState.detach(_id); return }
+        // floating, or a theme whose panels don't merge into the bar: the bar keeps its whole outline
+        if (floating || !_joined) { BarState.detach(_id); return }
         BarState.attach(_id, s.name, ox, ox + implicitAlong, placeSide)
     }
 
     onImplicitAlongChanged: if (shown) _attach()
     onFloatingChanged: if (shown) _attach()
+    on_JoinedChanged: if (shown) _attach()
 
     NumberAnimation {
         id: openAnim
@@ -220,12 +263,7 @@ PanelWindow {
         id: closeAnim
         target: root; property: "reveal"; to: 0
         duration: Anim.panelOut; easing.type: Anim.exit
-        onFinished: {
-            if (root.shown) return
-            root.visible = false
-            BarState.detach(root._id)
-            root.popupClosed()
-        }
+        onFinished: root._closed()
     }
 
     Timer {
@@ -245,24 +283,31 @@ PanelWindow {
     // the same functions for the rest of the shell: Panels.toggle(ipcName, screen)
     readonly property var _panel: ({ toggle: scr => root.toggle(scr), open: scr => root.open(scr), close: () => root.close() })
     Component.onCompleted: if (ipcName !== "") Panels.register(ipcName, _panel)
-    Component.onDestruction: Panels.unregister(ipcName, _panel)
+    Component.onDestruction: { Panels.unregister(ipcName, _panel); if (ipcName !== "") Panels.setOpen(ipcName, null) }
+    // where it is while open (Panels.openState): others make room for it
+    readonly property var _openInfo: shown && !floating && ipcName !== ""
+        ? { screen: screen?.name ?? "", edge: edge, x0: ox + flareL, x1: ox + flareL + alongLen } : null
+    on_OpenInfoChanged: if (ipcName !== "") Panels.setOpen(ipcName, _openInfo)
 
     // ── Regions ───────────────────────────────────────────────
     mask: Region { item: frame }
 
     // canonical rectangle → surface rectangle (for the regions below)
     function _m(u, v, w, d) { return EdgeMap.mapRect(edge, surfDepth, u, v, w, d) }
-    readonly property var _body: floating ? _floatRect : _m(ox + flareL, 0, alongLen, Math.ceil(h))
+    readonly property var _body: floating ? _floatRect : _m(ox + flareL, gap, alongLen, Math.ceil(h))
     readonly property var _bodyR: floating ? { tl: r, tr: r, br: r, bl: r }
-                                           : EdgeMap.corners(edge, { outerStart: 0, outerEnd: 0, innerEnd: r, innerStart: r })
+                                : _themed ? EdgeMap.corners(edge, { outerStart: typeof _corners.tl === "number" ? _corners.tl : 0, outerEnd: typeof _corners.tr === "number" ? _corners.tr : 0,
+                                                                    innerEnd: typeof _corners.br === "number" ? _corners.br : 0, innerStart: typeof _corners.bl === "number" ? _corners.bl : 0 })
+                                : EdgeMap.corners(edge, { outerStart: 0, outerEnd: 0, innerEnd: r, innerStart: r })
     readonly property var _flL: _m(ox + flareL - fl, 0, fl, fl)
     readonly property var _flLc: _m(ox + flareL - fl * 2, 0, fl * 2, fl * 2)
     readonly property var _flR: _m(ox + flareL + alongLen, 0, fr, fr)
     readonly property var _flRc: _m(ox + flareL + alongLen, 0, fr * 2, fr * 2)
 
     // Body (rounded far corners) + each flare = its square minus a circle,
-    // so the inverted corners are blurred too.
-    BackgroundEffect.blurRegion: Region {
+    // so the inverted corners are blurred too. A theme without blur: none.
+    BackgroundEffect.blurRegion: blurOn ? _blurRegion : null
+    property Region _blurRegion: Region {
         x: root._body.x; y: root._body.y
         width: root._body.w; height: root._body.h
         topLeftRadius: root._bodyR.tl; topRightRadius: root._bodyR.tr
@@ -286,13 +331,77 @@ PanelWindow {
                 width: root._flRc.w; height: root._flRc.h
             }
         }
+        // a theme's cut corners (empty with Blur: every stair has size 0)
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[0] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[1] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[2] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[3] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[4] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[5] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[6] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[7] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[8] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[9] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[10] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[11] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[12] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[13] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[14] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        Region { intersection: Intersection.Subtract; readonly property var s: root._stairs[15] ?? null
+                 x: s ? s.x : 0; y: s ? s.y : 0; width: s ? s.w : 0; height: s ? s.h : 0 }
+        // while a theme's open / close plays: only what is drawn (SurfaceOpen.cover)
+        Region { intersection: Intersection.Intersect; readonly property bool on: surfaceOpen.playing
+                 x: on ? surfaceOpen.x + surfaceOpen.cover.x : 0; y: on ? surfaceOpen.y + surfaceOpen.cover.y : 0
+                 width: on ? surfaceOpen.cover.width : 100000; height: on ? surfaceOpen.cover.height : 100000 }
     }
 
     // ── Visuals ───────────────────────────────────────────────
+    // the theme's shadow (stage 4): under the panel, in `frame`'s box but not clipped by it; on a panel
+    // attached to the bar it stops at the bar side
+    Item {
+        visible: root.shadowRoom > 0
+        x: frame.x; y: frame.y; width: frame.width; height: frame.height
+        opacity: frame.opacity
+        scale: frame.scale
+        Item {
+            width: root.implicitAlong
+            height: root.h
+            transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(root.edge, root.h)) }
+            Item {
+                clip: !root.floating
+                x: -root.shadowRoom; y: root.floating ? -root.shadowRoom : 0
+                width: parent.width + root.shadowRoom * 2
+                height: parent.height + root.shadowRoom * (root.floating ? 2 : 1)
+                SurfaceShadow {
+                    x: root.shadowRoom; y: root.floating ? root.shadowRoom : 0
+                    width: root.implicitAlong; height: root.h
+                    surface: root.floating ? "dialog" : "panel"
+                    path: shape.closed ? shape.outline : shape.outline + "Z"
+                    settled: root.reveal >= 1 && !surfaceOpen.playing
+                }
+            }
+        }
+    }
+
     // the unrolled part (panel + flares), real coordinates; clips the content
     Item {
         id: frame
-        readonly property var g: root.floating ? root._floatRect : root._m(root.ox, 0, root.implicitAlong, Math.ceil(root.h))
+        readonly property var g: root.floating ? root._floatRect : root._m(root.ox, root.gap, root.implicitAlong, Math.ceil(root.h))
         x: g.x
         y: g.y
         width: g.w
@@ -324,20 +433,50 @@ PanelWindow {
 
                 readonly property string outline: root.floating
                     ? Outline.rounded(root.panelWidth, root.h, root.r, Properties.panelBorderWidth / 2)
+                    : root._themed
+                    ? Outline.shaped(root.alongLen, root.h, root._corners, Properties.panelBorderWidth / 2, !root._floatsBelow, 0)
                     : Outline.panel(root.flareL, root.flareL + root.alongLen, root.h,
                                     root.fl, root.fr, root.r, Properties.panelBorderWidth / 2)
+                // closed already: rounded() and a floating theme outline end in Z
+                readonly property bool closed: root.floating || (root._themed && root._floatsBelow)
 
                 ShapePath {
                     fillColor: Properties.panelColor
                     strokeColor: "transparent"
-                    PathSvg { path: root.floating ? shape.outline : shape.outline + "Z" }
+                    PathSvg { path: shape.closed ? shape.outline : shape.outline + "Z" }
                 }
                 ShapePath {
                     fillColor: "transparent"
-                    strokeColor: Properties.panelBorder
+                    strokeColor: popupRails.on && root._railed ? "transparent" : Properties.panelBorder
                     strokeWidth: Properties.panelBorderWidth
                     PathSvg { path: shape.outline }
                 }
+            }
+        }
+
+        // the theme's texture on bar panels (ThemeParts.js: decorations texture, AoT's stone): over the fill,
+        // under the content, clipped by the look to `textureOutline`
+        PartSlots { anchors.fill: parent; part: "decorations"; fields: ["texture"]; host: root }
+
+        // a theme's double rail + ornaments (ORV v10), above the content
+        Item {
+            z: 2
+            width: root.implicitAlong
+            height: root.h
+            transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(root.edge, root.h)) }
+            RailFrame {
+                id: popupRails
+                visible: on && root._railed
+                x: root.flareL
+                width: root.alongLen
+                height: root.h
+                corners: root._corners
+                readonly property var deco: Looks.parts.decorations ?? {}
+                readonly property var parts: deco.panel ?? []
+                diamond: deco.corners === "diamonds" ? 9 : 0
+                chevron: parts.includes("chevron-top") ? "top" : ""
+                node: parts.includes("node-bottom") ? "bottom" : ""
+                brackets: parts.includes("corner-brackets") ? ["tl", "tr", "br", "bl"] : []
             }
         }
 
@@ -353,6 +492,16 @@ PanelWindow {
             height: g.h
             opacity: Math.min(1, root.reveal * 1.5)
         }
+    }
+
+    // the theme's surface-open animation (Looks.parts.surfaceOpen; not used with Blur)
+    SurfaceOpen {
+        id: surfaceOpen
+        target: frame
+        role: "popup"
+        x: frame.x; y: frame.y; width: frame.width; height: frame.height
+        z: 5
+        onFinished: opening => { if (!opening) root._closed() }
     }
 
     Item {

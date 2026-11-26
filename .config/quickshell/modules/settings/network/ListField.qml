@@ -80,7 +80,7 @@ ColumnLayout {
                 implicitHeight: Properties.buttonHeight - 4
                 radius: Tokens.radius.md
                 color: Colors.fade(pm.containsMouse ? 0.12 : 0.06)
-                border.width: 1
+                border.width: Tokens.border.thin
                 border.color: Colors.line(0.1)
                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                 Text {

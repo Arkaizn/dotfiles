@@ -57,8 +57,8 @@ Modal {
             spacing: Tokens.space.s12
             Rectangle {
                 implicitWidth: 38; implicitHeight: 38; radius: Tokens.radius.xl
-                color: Colors.alpha(Colors.color6, 0.14)
-                Text { anchors.centerIn: parent; text: I.folder; color: Colors.color6; font.pixelSize: Tokens.font.title; font.family: Properties.fontFamily }
+                color: Colors.alpha(Colors.accent, 0.14)
+                Text { anchors.centerIn: parent; text: I.folder; color: Colors.accent; font.pixelSize: Tokens.font.title; font.family: Properties.fontFamily }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -103,15 +103,15 @@ Modal {
                         width: chipRow.implicitWidth + 20
                         height: 30
                         radius: 15
-                        color: on ? Colors.alpha(Colors.color6, 0.16) : chipMouse.containsMouse ? Colors.fade(0.07) : Colors.fade(0.04)
-                        border.width: 1
-                        border.color: on ? Colors.alpha(Colors.color6, 0.6) : Colors.fade(0.1)
+                        color: on ? Colors.alpha(Colors.accent, 0.16) : chipMouse.containsMouse ? Colors.fade(0.07) : Colors.fade(0.04)
+                        border.width: Tokens.border.thin
+                        border.color: on ? Colors.alpha(Colors.accent, 0.6) : Colors.fade(0.1)
                         Behavior on color { ColorAnimation { duration: Anim.fast } }
                         Row {
                             id: chipRow
                             anchors.centerIn: parent
                             spacing: 7
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: Tokens.radius.sm; color: modelData.color || Colors.color6 }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: Tokens.radius.sm; color: modelData.color || Colors.accent }
                             Text { text: MailStore.accountLabel(modelData); color: on ? Colors.ink : Colors.fade(0.75); font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily }
                         }
                         MouseArea {

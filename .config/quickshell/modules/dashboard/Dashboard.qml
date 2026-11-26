@@ -31,8 +31,9 @@ BarPopup {
     panelHeight: cardsHeight + padding * 2 + (editing ? editBar.height + 10 : 0)
     // room for the edit bar, so the surface doesn't resize while it slides in
     maxHeight: Math.min(cardsHeight + padding * 2 + 50, (screen?.height ?? 1440) - 70)
-    // inner cards: panel radius minus the padding, so the corners nest concentrically
-    property int radius: Tokens.radius.inner(Properties.panelRadius, padding)
+    // inner cards: panel radius minus the padding, so the corners nest concentrically;
+    // square in the square themes (cardRadius 0), where cut themes add CutCard (TH-D12)
+    property int radius: Properties.themeShape.cardRadius === 0 ? 0 : Tokens.radius.inner(Properties.panelRadius, padding)
 
     readonly property bool editing: EditMode.target === "dashboard"
     autoClose: !editing
@@ -138,7 +139,7 @@ BarPopup {
                 RowLayout {
                     anchors { fill: parent; leftMargin: Tokens.space.s12; rightMargin: Tokens.space.s6 }
                     spacing: Tokens.space.s8
-                    Text { text: "󰏫"; color: Colors.color6; font.pixelSize: Tokens.font.subtitle; font.family: Properties.fontFamily }
+                    Text { text: "󰏫"; color: Colors.accent; font.pixelSize: Tokens.font.subtitle; font.family: Properties.fontFamily }
                     Text {
                         text: "Editing the dashboard"
                         color: Colors.ink
@@ -250,7 +251,7 @@ BarPopup {
                             width: parent.width - 16
                             height: 3
                             radius: 1.5
-                            color: Colors.color6
+                            color: Colors.accent
                             y: dashColumn.markerY
                         }
                     }
@@ -345,8 +346,14 @@ BarPopup {
                 anchors.fill: parent
                 radius: parent.radius
                 color: "transparent"
-                border.width: Properties.panelBorderWidth
+                border.width: musicOutline.on ? 0 : Properties.panelBorderWidth
                 border.color: Properties.cardBorder
+                CutCard {
+                    id: musicOutline
+                    behind: false
+                    stroke: Properties.cardBorder
+                    strokeWidth: Properties.panelBorderWidth
+                }
             }
         }
     }

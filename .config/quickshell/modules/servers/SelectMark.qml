@@ -23,7 +23,7 @@ Item {
             color: Colors.background
             opacity: root.selected ? 1 : 0
             scale: root.selected ? 1 : 0.4
-            font.pixelSize: 12; font.family: Properties.fontFamily
+            font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily
             Behavior on opacity { NumberAnimation { duration: Anim.fast } }
             Behavior on scale { NumberAnimation { duration: Anim.normal; easing.type: Anim.pop } }
         }

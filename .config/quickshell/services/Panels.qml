@@ -20,6 +20,19 @@ Singleton {
 
     property var _panels: ({})
 
+    // Which bar panels are open, and where (BarPopup publishes it):
+    //   openState.controlCenter = { screen: "DP-1", edge: "top", x0, x1 }   (x along the bar, screen px)
+    // so a surface can make room for another (notification popups slide aside of
+    // the control center) without either knowing the other.
+    property var openState: ({})
+    function setOpen(name, info) {
+        const o = Object.assign({}, openState)
+        if (info) o[name] = info
+        else if (o[name] !== undefined) delete o[name]
+        else return
+        openState = o
+    }
+
     function register(name, api) { _panels[name] = api }
     // only if it's still that surface's registration (a reload registers the new one first)
     function unregister(name, api) { if (_panels[name] === api) delete _panels[name] }

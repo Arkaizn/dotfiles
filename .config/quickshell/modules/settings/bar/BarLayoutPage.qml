@@ -99,7 +99,7 @@ Item {
                     anchors { fill: parent; margins: Tokens.space.s12 }
                     radius: Tokens.radius.lg
                     color: Properties.panelColor
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Properties.panelBorder
 
                     Row {
@@ -206,9 +206,9 @@ Item {
         width: gRow.implicitWidth + 20
         height: 34
         radius: 9
-        color: Colors.alpha(Colors.color6, 0.30)
-        border.width: 1
-        border.color: Colors.color6
+        color: Colors.alpha(Colors.accent, 0.30)
+        border.width: Tokens.border.thin
+        border.color: Colors.accent
         Drag.active: page.dragId !== ""
         Drag.keys: ["barmod"]
         Drag.hotSpot.x: width / 2

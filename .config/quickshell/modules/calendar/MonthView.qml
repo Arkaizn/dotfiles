@@ -172,7 +172,7 @@ ColumnLayout {
                              : inMonth ? (weekend ? Colors.shade(0.23) : Colors.card)
                              : (weekend ? Colors.shade(0.13) : Colors.shade(0.08))
                         border.width: Properties.panelBorderWidth
-                        border.color: isSel ? Colors.alpha(Colors.color6, 0.6)
+                        border.color: isSel ? Colors.alpha(Colors.accent, 0.6)
                                     : hover.hovered ? Colors.fade(0.16) : Properties.cardBorder
                         Behavior on color { ColorAnimation { duration: Anim.normal } }
                         Behavior on border.color { ColorAnimation { duration: Anim.normal } }
@@ -189,14 +189,14 @@ ColumnLayout {
                             width: Math.max(22, num.implicitWidth + 12)
                             height: 20
                             radius: Tokens.radius.lg
-                            color: cell.today ? Colors.color6 : numHover.hovered ? Colors.fade(0.1) : "transparent"
+                            color: cell.today ? Colors.accent : numHover.hovered ? Colors.fade(0.1) : "transparent"
                             scale: numHover.pressed ? Properties.onPressedButtonScale : numHover.hovered ? Properties.onEnteredButtonScale : 1
                             Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                             Text {
                                 id: num
                                 anchors.centerIn: parent
                                 text: cell.day.getDate() === 1 ? cell.day.getDate() + ". " + U.monthNames[cell.day.getMonth()].slice(0, 3) : cell.day.getDate()
-                                color: cell.today ? U.onColor(Colors.color6)
+                                color: cell.today ? U.onColor(Colors.accent)
                                      : cell.inMonth ? (cell.weekend ? Colors.fade(0.6) : Colors.ink) : Colors.fade(0.3)
                                 font.pixelSize: Tokens.font.caption
                                 font.bold: cell.today || cell.day.getDate() === 1

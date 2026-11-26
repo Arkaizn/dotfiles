@@ -21,8 +21,9 @@ Singleton {
     id: root
 
     readonly property string dir: Quickshell.env("HOME") + "/Pictures/Wallpapers"
-    readonly property string outputPath: Quickshell.env("HOME") + "/.local/share/backgrounds/pywallpaper.png"
-    readonly property string scriptPath: Quickshell.shellDir + "/scripts/set_wallpaper.sh"
+    // QS_WALLPAPER_FILE / QS_WALLPAPER_CMD: tests (qsr nested-start points them at scratch / a stub)
+    readonly property string outputPath: Quickshell.env("QS_WALLPAPER_FILE") || Quickshell.env("HOME") + "/.local/share/backgrounds/pywallpaper.png"
+    readonly property string scriptPath: Quickshell.env("QS_WALLPAPER_CMD") || Quickshell.shellDir + "/scripts/set_wallpaper.sh"
     readonly property string thumbDir: Quickshell.cachePath("wallpaper_thumbs")   // persists across restarts
 
     property var items: []
@@ -82,6 +83,7 @@ Singleton {
     function openFolder() { FileManager.open(dir) }
 
     function apply(path) {
+        Looks.ownWallpaperPicked()          // a picture I choose is my own, also while a theme shows its own
         if (applyProc.running) return
         pickedPath = path
         setStatus("Applying…", "info")

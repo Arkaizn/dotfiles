@@ -75,7 +75,7 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignHCenter
                 text: modelData
                 color: Colors.fade(0.45)
-                font.pixelSize: 11
+                font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
             }
         }
@@ -91,14 +91,14 @@ ColumnLayout {
                 Rectangle {
                     anchors.centerIn: parent
                     width: 26; height: 26; radius: 13
-                    color: cell.isToday ? Colors.color6 : "transparent"
+                    color: cell.isToday ? Colors.accent : "transparent"
                 }
                 Text {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -1
                     text: cell.modelData.n
                     color: cell.isToday ? Colors.background : cell.modelData.inMonth ? Colors.ink : Colors.fade(0.28)
-                    font.pixelSize: 12
+                    font.pixelSize: Tokens.font.small
                     font.bold: cell.isToday
                     font.family: Properties.fontFamily
                 }
@@ -106,7 +106,7 @@ ColumnLayout {
                     visible: cell.events > 0
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Tokens.space.s1 }
                     width: 4; height: 4; radius: Tokens.radius.xs
-                    color: cell.isToday ? Colors.ink : Colors.color6
+                    color: cell.isToday ? Colors.ink : Colors.accent
                     opacity: cell.modelData.inMonth ? 1 : 0.4
                 }
             }

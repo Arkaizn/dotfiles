@@ -21,4 +21,20 @@ QtObject {
     // change or sit in a column (no visible effect with a mono font, matters
     // as soon as the Font setting is a proportional one)
     readonly property var tnum: ({ "tnum": 1 })
+
+    // Display type (a theme's headings, clocks, numerals; typography.display*). With Blur every
+    // value is today's: the body family, the caller's own weight, no tracking, no case change.
+    //   font.family: Tokens.font.displayFamily; font.weight: Tokens.font.displayWeight(Font.Bold)
+    //   font.letterSpacing: Tokens.font.displayTracking * <the size> (not font.pixelSize: a binding loop); font.capitalization: Tokens.font.displayCaps
+    readonly property var _t: Properties.themeType ?? {}
+    readonly property string displayFamily: _t.display ?? Properties.fontFamily
+    function displayWeight(fallback: int): int { return _t.displayWeight ?? fallback }
+    function clockWeight(fallback: int): int { return _t.clockWeight ?? _t.displayWeight ?? fallback }
+    readonly property real displayTracking: _t.displayTracking ?? 0      // em
+    readonly property bool displayItalic: _t.displayItalic === true
+    readonly property int displayCaps: _t.displayCase === "upper" ? Font.AllUppercase : _t.displayCase === "lower" ? Font.AllLowercase : Font.MixedCase
+    // small labels above content (a notification's app name; typography.labelCase / labelTracking). Blur: as typed, no tracking
+    //   font.capitalization: Tokens.font.labelCaps; font.letterSpacing: Tokens.font.labelTracking * <the size>
+    readonly property int labelCaps: _t.labelCase === "upper" ? Font.AllUppercase : Font.MixedCase
+    readonly property real labelTracking: _t.labelTracking ?? 0            // em
 }

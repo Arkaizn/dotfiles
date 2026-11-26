@@ -80,7 +80,7 @@ Item {
                     Rectangle {
                         anchors { right: parent.right; bottom: parent.bottom; rightMargin: -3; bottomMargin: -3 }
                         width: 17; height: 17; radius: 9
-                        color: row.src.remote ? Colors.color6 : Colors.surfacePopover
+                        color: row.src.remote ? Colors.accent : Colors.surfacePopover
                         border.width: Tokens.border.thin
                         border.color: Colors.surfacePopover
                         Text {

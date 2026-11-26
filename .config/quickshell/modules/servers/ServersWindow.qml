@@ -507,7 +507,7 @@ Scope {
                                 implicitHeight: selRow.implicitHeight + 2 * Tokens.space.s8
                                 radius: Tokens.radius.lg
                                 color: Colors.alpha(Colors.accent, 0.10)
-                                border.width: 1
+                                border.width: Tokens.border.thin
                                 border.color: Colors.alpha(Colors.accent, 0.35)
                                 RowLayout {
                                     id: selRow

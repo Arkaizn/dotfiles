@@ -65,9 +65,9 @@ Item {
         anchors.fill: parent
         anchors.margins: Tokens.space.s2
         radius: Tokens.radius.lg
-        color: Colors.alpha(Colors.color6, 0.22)
+        color: Colors.alpha(Colors.accent, 0.22)
         border.width: 1.5
-        border.color: Colors.color6
+        border.color: Colors.accent
         opacity: 0
         SequentialAnimation {
             id: flashAnim
@@ -85,9 +85,9 @@ Item {
         anchors.fill: parent
         anchors.margins: 3
         radius: Tokens.radius.lg
-        color: Colors.alpha(Colors.color6, root.selected ? 0.1 : 0)
+        color: Colors.alpha(Colors.accent, root.selected ? 0.1 : 0)
         border.width: root.selected ? 1 : 0
-        border.color: Colors.alpha(Colors.color6, 0.45)
+        border.color: Colors.alpha(Colors.accent, 0.45)
         Behavior on color { ColorAnimation { duration: Anim.fast } }
     }
     opacity: parentOn ? 1 : 0.4
@@ -123,7 +123,7 @@ Item {
             Text {
                 visible: root.crumb !== ""
                 text: root.crumb + "  󰅂"
-                color: crumbMouse.containsMouse ? Colors.color6 : Colors.fade(0.4)
+                color: crumbMouse.containsMouse ? Colors.accent : Colors.fade(0.4)
                 font.pixelSize: Tokens.font.micro
                 font.family: Properties.fontFamily
                 Behavior on color { ColorAnimation { duration: Anim.fast } }
@@ -143,7 +143,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     wrapMode: Text.Wrap
-                    text: root.query !== "" ? SI.highlight(root.spec.label, root.query, Colors.color6.toString()) : root.spec.label
+                    text: root.query !== "" ? SI.highlight(root.spec.label, root.query, Colors.accent.toString()) : root.spec.label
                     textFormat: root.query !== "" ? Text.StyledText : Text.PlainText
                     color: Colors.ink
                     font.pixelSize: Tokens.font.body
@@ -154,7 +154,7 @@ Item {
                 Rectangle {
                     visible: root.changed
                     width: 6; height: 6; radius: 3
-                    color: Colors.color6
+                    color: Colors.accent
                 }
             }
             Text {

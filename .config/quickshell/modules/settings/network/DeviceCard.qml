@@ -21,7 +21,7 @@ Rectangle {
     readonly property bool connected: d.stateCode === 100
     readonly property bool connecting: d.stateCode > 30 && d.stateCode < 100
     readonly property bool managedHere: d.managed && !d.external && d.uuid !== ""
-    readonly property color stateColor: connected ? Colors.color6
+    readonly property color stateColor: connected ? Colors.accent
                                        : connecting ? Colors.yellow
                                        : d.stateCode <= 10 ? Colors.fade(0.3) : Colors.fade(0.5)
 
@@ -94,7 +94,7 @@ Rectangle {
     radius: Tokens.radius.card
     color: expanded ? Colors.fade(0.045) : hover.hovered ? Colors.fade(0.03) : Colors.card
     border.width: Properties.panelBorderWidth
-    border.color: expanded ? Colors.alpha(Colors.color6, 0.35) : Properties.cardBorder
+    border.color: expanded ? Colors.alpha(Colors.accent, 0.35) : Properties.cardBorder
     opacity: isHidden ? 0.6 : 1
     Behavior on color { ColorAnimation { duration: Anim.normal } }
     Behavior on border.color { ColorAnimation { duration: Anim.normal } }
@@ -125,7 +125,7 @@ Rectangle {
                     Text {
                         anchors.centerIn: parent
                         text: Network.typeIcon(card.d.type)
-                        color: card.connected ? Colors.color6 : Colors.fade(0.75)
+                        color: card.connected ? Colors.accent : Colors.fade(0.75)
                         font.pixelSize: Tokens.font.title
                         font.family: Properties.fontFamily
                     }
@@ -181,7 +181,7 @@ Rectangle {
                         id: stateText
                         anchors.centerIn: parent
                         text: card.d.external ? "external" : card.d.state
-                        color: card.connected ? Colors.color6 : Colors.fade(0.65)
+                        color: card.connected ? Colors.accent : Colors.fade(0.65)
                         font.pixelSize: Tokens.font.micro
                         font.bold: true
                         font.family: Properties.fontFamily
@@ -255,8 +255,8 @@ Rectangle {
                 implicitHeight: ipCol.implicitHeight + 24
                 radius: Tokens.radius.xl
                 color: Colors.shade(0.18)
-                border.width: 1
-                border.color: card.dirty ? Colors.alpha(Colors.color6, 0.4) : Colors.fade(0.06)
+                border.width: Tokens.border.thin
+                border.color: card.dirty ? Colors.alpha(Colors.accent, 0.4) : Colors.fade(0.06)
                 Behavior on border.color { ColorAnimation { duration: Anim.normal } }
 
                 ColumnLayout {

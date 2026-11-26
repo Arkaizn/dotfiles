@@ -1,0 +1,164 @@
+{
+  "id": "aot",
+  "name": "Attack on Titan",
+  "description": "Dark grey stone; the bar is the top of a wall, notifications are paper notes, regiments as variants.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "colors": {
+        "background": "#1b1c1e",
+        "ink": "#eceae5",
+        "accent": "#8fb4e3",
+        "accent2": "#f2f4f7",
+        "stone": "#3f4145",
+        "stoneLow": "#2b2d30",
+        "paper": "#eadfc2",
+        "paperLow": "#d6c59c",
+        "paperInk": "#2e2518",
+        "decoration": "#c9412f",
+        "danger": "#e8705a",
+        "warning": "#dcb860",
+        "success": "#8fc79a",
+        "card": "#1213159e",
+        "muted": "#eceae59e",
+        "btnTop": "#52555a99",
+        "btnBottom": "#30323699",
+        "btnTopHover": "#70747abf",
+        "btnBottomHover": "#42454ab2"
+      },
+      "signature": [
+        "accent",
+        "accent2",
+        "stone",
+        "stoneLow",
+        "paper",
+        "paperLow",
+        "paperInk",
+        "decoration",
+        "danger"
+      ],
+      "tint": [
+        "background",
+        "muted"
+      ],
+      "defaultVariant": "scouts",
+      "variantNames": {
+        "scouts": "Survey Corps",
+        "garrison": "Garrison",
+        "police": "Military Police"
+      },
+      "variants": {
+        "scouts": {
+          "accent": "#8fb4e3",
+          "accent2": "#f2f4f7"
+        },
+        "garrison": {
+          "accent": "#d9707c",
+          "accent2": "#f2e6e7"
+        },
+        "police": {
+          "accent": "#79bd93",
+          "accent2": "#eef4ef"
+        }
+      }
+    },
+    "typography": {
+      "display": "C059",
+      "displayWeight": 700,
+      "labelCase": "upper",
+      "labelTracking": 0.22
+    },
+    "shape": {
+      "outline": "rounded",
+      "join": "concave",
+      "joinRadius": 18,
+      "barRadius": 14,
+      "panelRadius": 18,
+      "cardRadius": 12,
+      "popupRadius": 12,
+      "dialogRadius": 16,
+      "buttonRadius": 9,
+      "radius": 8,
+      "workspaceMarker": "frame"
+    },
+    "effects": {
+      "blur": true,
+      "blurRadius": 14,
+      "grain": true,
+      "shadow": true,
+      "shadowY": 12,
+      "shadowBlur": 30,
+      "shadowAlpha": 0.5,
+      "iconSaturation": 0.55
+    },
+    "motion": {
+      "workspace": "swing",
+      "durations": {
+        "theme": 560,
+        "notifIn": 260,
+        "notifOut": 180,
+        "panelIn": 320,
+        "panelOut": 200,
+        "workspace": 220,
+        "button": 140
+      }
+    },
+    "surfaceOpen": {
+      "kind": "unroll",
+      "popup": [
+        320,
+        200
+      ],
+      "notification": [
+        260,
+        180
+      ],
+      "dialog": [
+        320,
+        200
+      ]
+    },
+    "popups": {
+      "frame": "paper"
+    },
+    "dialogs": {
+      "frame": "paper",
+      "words": {
+        "polkitTitle": "By order of the command",
+        "polkitOk": "Sign the order",
+        "cancel": "Refuse"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "words": {
+        "hello": "At your post, {name}.",
+        "greet": "Name and rank",
+        "lockedSince": "Gate closed since {time}",
+        "anyKey": "Any key to open the gate",
+        "anyKeyGreeter": "Any key to report for duty"
+      },
+      "decor": "wall"
+    },
+    "decorations": {
+      "texture": "stone"
+    },
+    "transition": {
+      "kind": "dust",
+      "ms": 560
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/aot",
+      "default": "~/Pictures/Wallpapers/themes/aot/wallpaper.jpg",
+      "variants": {
+        "scouts": "~/Pictures/Wallpapers/themes/aot/scouts.jpg",
+        "garrison": "~/Pictures/Wallpapers/themes/aot/garrison.jpg",
+        "police": "~/Pictures/Wallpapers/themes/aot/police.jpg"
+      }
+    },
+    "extras": {
+      "variantPicker": true
+    }
+  }
+}

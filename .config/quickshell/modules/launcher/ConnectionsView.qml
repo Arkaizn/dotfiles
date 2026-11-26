@@ -73,9 +73,11 @@ ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Tokens.space.s2
                 radius: 6
-                color: cell.isCurrent ? Colors.fade(0.13) : hover.hovered ? Colors.fade(0.08) : "transparent"
+                color: rowCut.on ? "transparent" : rowFill
                 border.color: cell.isCurrent ? Colors.fade(0.22) : "transparent"
-                border.width: 0.5
+                border.width: rowCut.on ? 0 : 0.5
+                readonly property color rowFill: cell.isCurrent ? Colors.fade(0.13) : hover.hovered ? Colors.fade(0.08) : "transparent"
+                CutCard { id: rowCut; fill: parent.rowFill; stroke: parent.border.color; strokeWidth: 0.5 }
             }
 
             RowLayout {
@@ -86,7 +88,7 @@ ColumnLayout {
 
                 Text {
                     text: RemoteConnections.types[cell.c.type].icon
-                    color: Colors.color6
+                    color: Colors.accent
                     font.pixelSize: Tokens.font.titleLarge
                     font.family: Properties.fontFamily
                 }
@@ -125,12 +127,12 @@ ColumnLayout {
                     implicitWidth: badge.implicitWidth + 12
                     implicitHeight: 18
                     radius: 9
-                    color: Colors.alpha(Colors.color6, 0.15)
+                    color: Colors.alpha(Colors.accent, 0.15)
                     Text {
                         id: badge
                         anchors.centerIn: parent
                         text: "󰒋 Servers"
-                        color: Colors.color6
+                        color: Colors.accent
                         font.pixelSize: Tokens.font.caption
                         font.family: Properties.fontFamily
                     }

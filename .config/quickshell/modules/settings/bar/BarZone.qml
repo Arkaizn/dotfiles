@@ -18,9 +18,9 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: col.implicitHeight + 24
     radius: Tokens.radius.xl
-    color: target ? Colors.alpha(Colors.color6, 0.08) : Colors.shade(0.1)
-    border.width: 1
-    border.color: target ? Colors.alpha(Colors.color6, 0.6) : Colors.fade(0.06)
+    color: target ? Colors.alpha(Colors.accent, 0.08) : Colors.shade(0.1)
+    border.width: Tokens.border.thin
+    border.color: target ? Colors.alpha(Colors.accent, 0.6) : Colors.fade(0.06)
     Behavior on color { ColorAnimation { duration: Anim.fast } }
     Behavior on border.color { ColorAnimation { duration: Anim.fast } }
 
@@ -84,7 +84,7 @@ Rectangle {
                 visible: zoneBox.target && zoneBox.zone !== ""
                 width: 3
                 radius: 1.5
-                color: Colors.color6
+                color: Colors.accent
                 property var at: zoneBox.markerAt(zoneBox.page.dropIndex)
                 x: at.x
                 y: at.y

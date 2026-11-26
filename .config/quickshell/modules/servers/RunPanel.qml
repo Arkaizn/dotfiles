@@ -71,7 +71,7 @@ Item {
         anchors.fill: parent
         anchors.topMargin: Tokens.space.s4
         radius: Tokens.radius.lg
-        border.width: 1
+        border.width: Tokens.border.thin
         border.color: Colors.alpha(root.tone, 0.35)
         Behavior on border.color { ColorAnimation { duration: Anim.medium } }
         color: !root.open && barHover.hovered ? Colors.fade(0.07) : Colors.card
@@ -201,12 +201,12 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 4
-                radius: 2
+                radius: Tokens.radius.xs
                 color: Colors.fade(0.08)
                 Rectangle {
                     width: parent.width * (root.busy ? Math.max(0.03, ServerRuns.progress) : 1)
                     height: parent.height
-                    radius: 2
+                    radius: Tokens.radius.xs
                     color: root.tone
                     Behavior on width { NumberAnimation { duration: Anim.slow; easing.type: Anim.standard } }
                     Behavior on color { ColorAnimation { duration: Anim.medium } }
@@ -235,7 +235,7 @@ Item {
                             implicitHeight: 22
                             radius: 11
                             color: Colors.fade(0.07)
-                            border.width: 1
+                            border.width: Tokens.border.thin
                             border.color: Colors.fade(0.12)
                             Row {
                                 id: qrow
@@ -271,7 +271,7 @@ Item {
                     implicitHeight: askCol.implicitHeight + 2 * Tokens.space.s10
                     radius: Tokens.radius.md
                     color: Colors.alpha(Colors.orange, 0.10)
-                    border.width: 1
+                    border.width: Tokens.border.thin
                     border.color: Colors.alpha(Colors.orange, 0.45)
                     ColumnLayout {
                         id: askCol

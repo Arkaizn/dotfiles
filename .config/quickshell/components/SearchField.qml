@@ -18,17 +18,20 @@ TextField {
     property bool password: false
     property bool clearable: !password
     property bool error: false          // red border + shake (e.g. wrong password)
+    property color ink: "transparent"   // on a theme's paper: text, icon and underline in this ink
+    readonly property bool inked: ink.a > 0
+    function inkA(a) { return inked ? Colors.alpha(ink, a) : Colors.fade(a) }
 
     implicitHeight: Properties.buttonHeight + 4
     leftPadding: icon !== "" ? 38 : 14
     rightPadding: clearBtn.visible ? 34 : 14
     verticalAlignment: TextInput.AlignVCenter
-    color: Properties.color
+    color: inked ? ink : Properties.color
     font.pixelSize: Tokens.font.body
     font.family: Properties.fontFamily
     selectionColor: Colors.fade(0.28)
     selectedTextColor: Colors.ink
-    placeholderTextColor: Colors.fade(0.35)
+    placeholderTextColor: inkA(0.5)
     echoMode: password ? TextInput.Password : TextInput.Normal
     passwordCharacter: "●"
     // spread the dots out a bit (only once something is typed, so the placeholder stays normal)
@@ -47,7 +50,7 @@ TextField {
         NumberAnimation { target: root; property: "shakeX"; to: 0; duration: 40 }
     }
 
-    background: FieldBackground { focused: root.activeFocus; hovered: hover.hovered; error: root.error }
+    background: FieldBackground { focused: root.activeFocus; hovered: hover.hovered; error: root.error; ink: root.ink }
 
     HoverHandler { id: hover; cursorShape: Qt.IBeamCursor }
 
@@ -56,7 +59,7 @@ TextField {
         visible: root.icon !== ""
         anchors { left: parent.left; leftMargin: 13; verticalCenter: parent.verticalCenter }
         text: root.icon
-        color: Colors.fade(root.activeFocus ? 0.7 : 0.45)
+        color: root.inkA(root.activeFocus ? 0.7 : 0.45)
         font.pixelSize: 15
         font.family: Properties.fontFamily
         scale: root.activeFocus ? 1.05 : 1

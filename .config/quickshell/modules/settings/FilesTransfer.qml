@@ -154,7 +154,7 @@ Modal {
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.space.s10
-            Text { text: root.importing ? "󰋺" : "󰈝"; color: Colors.color6; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
+            Text { text: root.importing ? "󰋺" : "󰈝"; color: Colors.accent; font.pixelSize: Tokens.font.titleLarge; font.family: Properties.fontFamily }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0

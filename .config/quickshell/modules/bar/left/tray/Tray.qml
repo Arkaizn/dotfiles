@@ -104,6 +104,8 @@ Item {
                         width: Properties.iconSize
                         height: Properties.iconSize
                         source: modelData.icon
+                        layer.enabled: Looks.iconFilter
+                        layer.effect: IconFilter {}
                     }
 
                     MouseArea {

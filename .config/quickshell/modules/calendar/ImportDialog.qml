@@ -122,7 +122,7 @@ Modal {
             spacing: Tokens.space.s10
             Text {
                 text: "󰋺"
-                color: Colors.color6
+                color: Colors.accent
                 font.pixelSize: Tokens.font.titleLarge
                 font.family: Properties.fontFamily
             }
@@ -190,9 +190,9 @@ Modal {
             visible: root.step === 1 && notes.text !== ""
             implicitHeight: notes.implicitHeight + 20
             radius: Tokens.radius.xl
-            color: Colors.alpha(Colors.color6, 0.08)
+            color: Colors.alpha(Colors.accent, 0.08)
             border.width: Properties.panelBorderWidth
-            border.color: Colors.alpha(Colors.color6, 0.25)
+            border.color: Colors.alpha(Colors.accent, 0.25)
             Text {
                 id: notes
                 anchors.fill: parent
@@ -243,7 +243,7 @@ Modal {
                                 Layout.preferredHeight: 22
                                 radius: Tokens.radius.xs
                                 color: root.targetCal?.color
-                                    ?? (root.sources.find(s => s.label === prevRow.modelData.source)?.color || Colors.color6)
+                                    ?? (root.sources.find(s => s.label === prevRow.modelData.source)?.color || Colors.accent)
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -309,7 +309,7 @@ Modal {
                             .map(c => ({ label: c.name, value: c.id, hint: c.accountName, color: c.color }))
                             .concat([{ label: root.sources.length > 1 ? "New calendars (one per file)" : "New calendar",
                                        value: "new", hint: "On this computer",
-                                       color: root.sources[0]?.color || Colors.color6 }])
+                                       color: root.sources[0]?.color || Colors.accent }])
                         value: root.target
                         onEdited: v => root.target = v
                     }
@@ -374,7 +374,7 @@ Modal {
                     width: parent.width * (root.total > 0 ? root.done / root.total : 0)
                     height: parent.height
                     radius: Tokens.radius.sm
-                    color: Colors.color6
+                    color: Colors.accent
                     Behavior on width { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                 }
             }
@@ -399,7 +399,7 @@ Modal {
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: root.undone ? "󰕌" : (root.result?.failed?.length ?? 0) > 0 ? "󰀦" : "󰄬"
-                    color: root.undone ? Colors.fade(0.5) : (root.result?.failed?.length ?? 0) > 0 ? Colors.color3 : Colors.color6
+                    color: root.undone ? Colors.fade(0.5) : (root.result?.failed?.length ?? 0) > 0 ? Colors.color3 : Colors.accent
                     font.pixelSize: Tokens.font.display
                     font.family: Properties.fontFamily
                 }

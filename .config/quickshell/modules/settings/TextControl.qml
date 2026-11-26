@@ -70,7 +70,7 @@ SearchField {
                 Text {
                     anchors { left: parent.left; leftMargin: Tokens.space.s10; right: parent.right; rightMargin: Tokens.space.s10; verticalCenter: parent.verticalCenter }
                     text: entry.modelData
-                    color: entry.modelData === root.value ? Colors.color6 : Colors.ink
+                    color: entry.modelData === root.value ? Colors.accent : Colors.ink
                     font.pixelSize: Tokens.font.small
                     font.family: entry.modelData
                     elide: Text.ElideRight

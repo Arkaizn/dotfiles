@@ -1,0 +1,138 @@
+{
+  "id": "ghoul",
+  "name": "Tokyo Ghoul",
+  "description": "Black and blood red, sharp and quiet; a spider lily on the bar blooms at night.",
+  "parts": {
+    "palette": {
+      "mode": "dark",
+      "pywalDefault": false,
+      "panelAlpha": 0.93,
+      "colors": {
+        "background": "#09090a",
+        "panel": "#09090aed",
+        "ink": "#eeeeee",
+        "accent": "#e5383b",
+        "decoration": "#b3121d",
+        "danger": "#ff5a5f",
+        "warning": "#d9b36a",
+        "success": "#9fbf9a",
+        "info": "#a9b4c2",
+        "buttonHover": "#6e1a1e",
+        "buttonPressed": "#300a0d",
+        "card": "#ffffff08",
+        "raised": "#00000080",
+        "field": "#0000008c",
+        "muted": "#eeeeee8c"
+      },
+      "signature": [
+        "accent",
+        "decoration",
+        "danger",
+        "buttonHover",
+        "buttonPressed"
+      ],
+      "tint": [
+        "panel",
+        "card",
+        "raised",
+        "field",
+        "muted"
+      ]
+    },
+    "typography": {
+      "display": "Noto Serif",
+      "displayWeight": 600,
+      "labelTracking": 0.3,
+      "labelCase": "upper"
+    },
+    "shape": {
+      "outline": "square",
+      "join": "straight",
+      "flush": true,
+      "barInset": 0,
+      "barRadius": 0,
+      "barButtonRadius": 1,
+      "panelRadius": 2,
+      "popupRadius": 0,
+      "cardRadius": 2,
+      "fieldRadius": 1,
+      "buttonRadius": 1,
+      "radius": 1,
+      "toggle": "rect",
+      "workspaceMarker": "rule"
+    },
+    "effects": {
+      "blur": true,
+      "blurRadius": 6,
+      "shadow": true,
+      "shadowY": 14,
+      "shadowBlur": 40,
+      "shadowAlpha": 0.6,
+      "greyscaleIcons": true
+    },
+    "motion": {
+      "workspace": "slide",
+      "durations": {
+        "theme": 520,
+        "panelIn": 200,
+        "panelOut": 140,
+        "button": 110,
+        "workspace": 160,
+        "bloom": 1800
+      }
+    },
+    "surfaceOpen": {
+      "kind": "settle",
+      "popup": [
+        200,
+        140
+      ],
+      "notification": [
+        200,
+        140
+      ],
+      "dialog": [
+        200,
+        140
+      ]
+    },
+    "popups": {
+      "frame": "plain"
+    },
+    "dialogs": {
+      "frame": "plain",
+      "words": {
+        "polkitTitle": "Show who you are",
+        "polkitOk": "Unmask"
+      }
+    },
+    "lockscreen": {
+      "clockAboveCard": true,
+      "colon": "accent",
+      "words": {
+        "hello": "Mask off, {name}.",
+        "greet": "Who are you tonight?",
+        "lockedSince": "Closed since {time}",
+        "anyKey": "Press any key. The caf\u00e9 is closed.",
+        "anyKeyGreeter": "Press any key to come in"
+      },
+      "decor": "lily",
+      "decorColor": "decoration"
+    },
+    "decorations": {
+      "lily": true,
+      "bar": [
+        "rule-bottom"
+      ]
+    },
+    "transition": {
+      "kind": "curtain",
+      "ms": 520
+    },
+    "wallpapers": {
+      "folder": "~/Pictures/Wallpapers/themes/ghoul",
+      "default": "~/Pictures/Wallpapers/themes/ghoul/wallpaper.jpg"
+    },
+    "extras": {}
+  }
+}

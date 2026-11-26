@@ -365,8 +365,8 @@ ColumnLayout {
                     width: parent.width
                     height: 74
                     radius: Tokens.radius.lg
-                    color: row.picked ? Colors.alpha(Colors.color6, 0.24)
-                         : row.sel ? Colors.alpha(Colors.color6, 0.16)
+                    color: row.picked ? Colors.alpha(Colors.accent, 0.24)
+                         : row.sel ? Colors.alpha(Colors.accent, 0.16)
                          : "transparent"
                     Behavior on color { ColorAnimation { duration: Anim.instant } }
 
@@ -379,7 +379,7 @@ ColumnLayout {
                         visible: (row.r.unread ?? 0) > 0
                         x: 5; y: 18
                         width: 7; height: 7; radius: Tokens.radius.sm
-                        color: Colors.color6
+                        color: Colors.accent
                     }
 
                     RowLayout {
@@ -397,7 +397,7 @@ ColumnLayout {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: width / 2
-                                color: Colors.color6
+                                color: Colors.accent
                                 opacity: row.picked ? 1 : 0
                                 scale: row.picked ? 1 : 0.6
                                 visible: opacity > 0
@@ -442,7 +442,7 @@ ColumnLayout {
                                 Text {
                                     visible: !card.actions
                                     text: MailUtil.shortDate(row.r.latest, root.now)
-                                    color: (row.r.unread ?? 0) > 0 ? Colors.color6 : Colors.fade(0.45)
+                                    color: (row.r.unread ?? 0) > 0 ? Colors.accent : Colors.fade(0.45)
                                     font.pixelSize: Tokens.font.micro
                                     font.family: Properties.fontFamily
                                 }
@@ -563,7 +563,7 @@ ColumnLayout {
             radius: 20
             color: Colors.surfacePopover
             border.width: Properties.panelBorderWidth
-            border.color: Colors.color6
+            border.color: Colors.accent
             // the bar takes clicks / hover / the wheel (the rows under it don't react)
             MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: w => w.accepted = true }
             readonly property bool mails: root.pickedMsgs.length > 0      // only drafts: just Delete

@@ -13,9 +13,19 @@ Rectangle {
     property Item backdrop: null
 
     radius: Tokens.radius.xl
-    color: backdrop ? Colors.alpha(Colors.surfacePopover, 0.72) : Colors.surfacePopover
-    border.width: Properties.panelBorderWidth
+    // a theme's cut menu (ORV v10): ThemeCut with an inner hairline
+    readonly property bool themed: menuCut.on
+    color: themed ? "transparent" : backdrop ? Colors.alpha(Colors.surfacePopover, 0.72) : Colors.surfacePopover
+    border.width: themed ? 0 : Properties.panelBorderWidth
     border.color: Properties.panelBorder
+    ThemeCut {
+        id: menuCut
+        z: 1
+        key: "menu"
+        fill: root.backdrop ? Colors.alpha(Colors.surfacePopover, 0.72) : Colors.alpha(Colors.background, 0.98)
+        stroke: Colors.alpha(Colors.frame, 0.60)
+        hairline: Colors.alpha(Colors.frame, 0.22)
+    }
 
     // the part of the backdrop right under the popover, blurred, under the color
     Item {

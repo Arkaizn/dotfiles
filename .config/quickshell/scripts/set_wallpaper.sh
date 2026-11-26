@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 
-WALLPAPER="${HOME}/.local/share/backgrounds/pywallpaper.png"
+# set_wallpaper.sh [--login] [--fast] [--no-wal]
+#   --login   niri's startup: no wipe (it's there at once)
+#   --fast    no wipe either (a theme switch under its transition); prints "shown" once awww has it
+#   --no-wal  picture only: no wal / niri colours / OpenRGB (the theme engine handles the colours)
+LOGIN=0; FAST=0; NOWAL=0
+for a in "$@"; do case "$a" in --login) LOGIN=1 ;; --fast) FAST=1 ;; --no-wal) NOWAL=1 ;; esac; done
+WALLPAPER="${QS_WALLPAPER_FILE:-${HOME}/.local/share/backgrounds/pywallpaper.png}"
 HYPRLOCK_COLORS_CACHE="${HOME}/.cache/wal/hyprlock_colors"
 
 # Set wallpaper awww first: at login it's what shows until the lockscreen is up
@@ -11,11 +17,13 @@ pgrep -x awww-daemon >/dev/null 2>&1 || setsid -f awww-daemon >/dev/null 2>&1
 for _ in {1..20}; do awww query >/dev/null 2>&1 && break; sleep 0.1; done
 
 # Set wallpaper awww (--login, from niri's startup: no wipe, it's there at once)
-if [ "${1:-}" = --login ]; then
+if [ $LOGIN = 1 ] || [ $FAST = 1 ]; then
     awww img "$WALLPAPER" --transition-type none
 else
     awww img "$WALLPAPER" --transition-type wipe --transition-angle 210 --transition-fps 60 --transition-duration .5
 fi
+
+echo shown
 
 # Generate blurred wallpaper (same directory as the source wallpaper)
 filename=$(basename -- "$WALLPAPER")
@@ -30,6 +38,8 @@ magick "$WALLPAPER" -resize 10% -blur 0x6 -resize 1000% "$BLURRED"
 pkill swaybg 2>/dev/null || true
 # Set wallpaper swaybg
 setsid -f swaybg -i "$BLURRED" -m fill >/dev/null 2>&1
+
+[ $NOWAL = 1 ] && exit 0
 
 # Remove cache
 rm -fr ~/.cache/wal/schemes
