@@ -12,7 +12,8 @@ import qs.services
 //   security   just the security packages (Arch servers: the full upgrade, it has no
 //              safe partial one); containers and other packages stay
 //   all        everything pending: packages, containers
-//   critical   everything, but only on servers with something critical
+//   critical   everything, but only on servers with security updates or a reboot waiting
+//              (the id stays "critical": IPC confirmUpdate and the notifications use it)
 //   UpdateDialog { id: u }   u.start("security", ["svs-pbs01"])   (servers: [] = every one that has something)
 Modal {
     id: root
@@ -40,7 +41,7 @@ Modal {
         if (!i || i.reachable === false) return false
         if (k === "security") return i.security > 0
         if (k === "critical") return i.critical
-        return i.packages + i.containers > 0 || i.reboot
+        return i.packages + i.containers + (i.aioNew ?? 0) > 0 || i.reboot
     }
     // the servers this kind can update (archived never); custom: every one
     readonly property var candidates: kind === "custom" ? ServerStore.active
@@ -140,8 +141,9 @@ Modal {
         const withCt = k !== "security" && k !== "os" && (i.containers ?? 0) > 0 && i.ctMode === "update"
         const withPk = k !== "containers" && (k === "security" ? (i.security ?? 0) > 0 : (i.packages ?? 0) > 0)
         const withPlain = k !== "security" && k !== "os" && (i.plainNew ?? 0) > 0 && s?.plainContainers && i.ctMode === "update"
+        const withAio = k !== "security" && k !== "os" && (i.aioNew ?? 0) > 0
         // (only downloading images changes nothing that runs: no snapshot for that)
-        if (s?.guest && (withCt || withPk || withPlain)) n.push(root.snapshot === "off" || s.noSnapshot ? "no snapshot" + (s.noSnapshot && root.snapshot !== "off" ? " (off for this server" + (s.noSnapshotReason ? ": " + s.noSnapshotReason : "") + ")" : "")
+        if (s?.guest && (withCt || withPk || withPlain || withAio)) n.push(root.snapshot === "off" || s.noSnapshot ? "no snapshot" + (s.noSnapshot && root.snapshot !== "off" ? " (off for this server" + (s.noSnapshotReason ? ": " + s.noSnapshotReason : "") + ")" : "")
                                                        : "󰆓 snapshot on " + s.guest.node + " first" + (root.snapshot === "drop" ? ", deleted if it passes" : ""))
         // its snapshot needs the Proxmox host: say so now when that can't be reached
         if (s?.guest && root.snapshot !== "off" && !s.noSnapshot) {
@@ -152,6 +154,8 @@ Modal {
         }
         if (k !== "security" && k !== "os" && (i.containers ?? 0) > 0 && i.ctMode === "pull") n.push("containers: images only downloaded, nothing restarts")
         if (k !== "security" && k !== "os" && (i.plainNew ?? 0) > 0 && s?.plainContainers && i.ctMode === "update") n.push(i.plainNew + " plain " + (i.plainNew === 1 ? "container" : "containers") + " through Watchtower")
+        if (withAio) n.push("Nextcloud AIO through its own update script (stops and starts all of it, takes minutes)")
+        else if (k !== "security" && k !== "os" && (i.aioWaiting ?? 0) > 0) n.push("Nextcloud AIO left alone (Edit → Nextcloud AIO)")
         // what goes down, and when (the things one wants to know before pressing the button)
         const mayReboot = root.reboot === "auto" && !i.proxmox && !s?.noReboot && k !== "containers" && (withPk || i.reboot)
         if (withCt) n.push("restarts " + i.containers + (i.containers === 1 ? " container" : " containers") + (mayReboot ? " (once, with the reboot if there is one)" : ""))
@@ -196,7 +200,7 @@ Modal {
     }
 
     readonly property var title: ({ custom: "Choose what to update", security: "Install security updates", all: "Update servers",
-                                    critical: "Update servers with critical updates" })
+                                    critical: "Update servers with security updates or a reboot" })
     readonly property string subtitle: kind === "custom" ? "Per server: what gets updated. Your defaults are preselected (Settings → Servers)"
                                      : kind === "security" ? "Only the security packages; containers and other packages stay for a normal update"
                                      : "Packages and containers, in your waves; checks before and after, rollback if something breaks"
@@ -209,7 +213,7 @@ Modal {
             Layout.fillWidth: true
             spacing: Tokens.space.s12
             Rectangle {
-                readonly property color tone: root.kind === "security" || root.kind === "critical" ? Colors.red : Colors.accent
+                readonly property color tone: root.kind === "security" ? Colors.orange : root.kind === "critical" ? Colors.warning : Colors.accent
                 implicitWidth: 38; implicitHeight: 38; radius: Tokens.radius.xl
                 color: Colors.alpha(tone, 0.14)
                 Text { anchors.centerIn: parent; text: root.kind === "custom" ? "󰒆" : root.kind === "all" ? "󰚰" : "󰒃"; color: parent.tone
@@ -231,7 +235,7 @@ Modal {
         Segmented {
             Layout.fillWidth: true
             options: [{ label: "Choose per server", value: "custom", icon: "󰒆" }, { label: "Security only", value: "security", icon: "󰒃" },
-                      { label: "Servers with critical", value: "critical", icon: "󰀦" }, { label: "Everything", value: "all", icon: "󰚰" }]
+                      { label: "Security or reboot", value: "critical", icon: "󰜉" }, { label: "Everything", value: "all", icon: "󰚰" }]
             value: root.kind
             onEdited: v => root.switchKind(v)
         }

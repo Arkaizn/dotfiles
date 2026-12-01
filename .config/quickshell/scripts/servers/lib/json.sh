@@ -14,6 +14,7 @@
 #                new, security }], containers: [{ name, project, service, image,
 #                oldVersion, newVersion, oldId, newId, state: pulled | remote }],
 #                plain: [{ name, image, oldId, oldVersion }] (docker run containers with a newer image),
+#                aio: [{ name, image, oldId, oldVersion }] (Nextcloud AIO containers with a newer image),
 #                skipped: [{ name, kind: plain | aio | missing, reason }], warnings, time }
 #   check      { server, reachable, checks: [{ type, name, target, ok, detail }],
 #                containers: [{ name, status, health }], issues, time }
@@ -69,6 +70,7 @@ scan_json() {
                    | {name: .[0], project: .[1], service: .[2], image: .[3], oldId: .[4], newId: .[5],
                       oldVersion: .[6], newVersion: .[7], state: (.[10] // "pulled")}],
       plain: [f("PLAINUPD")[] | split("|") | {name: .[0], image: .[1], oldId: .[2], oldVersion: .[3]}],
+      aio: [f("AIOUPD")[] | split("|") | {name: .[0], image: .[1], oldId: .[2], oldVersion: .[3]}],
       skipped: [f("CTSKIP")[] | split("|") | {name: .[0], kind: .[1], reason: (.[2:] | join("|"))}],
       warnings: f("WARN") }' < "$2"
 }

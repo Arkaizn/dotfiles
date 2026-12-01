@@ -17,7 +17,9 @@ import qs.services.lib
 //
 //   servers / groups / active / archived     from servers.json
 //   info[name]   { online, reachable, lastScan, stale, pm, proxmox, reboot, packages,
-//                  security, containers, critical, checks, checksFailed, containersBad }
+//                  security, containers, critical, checks, checksFailed, containersBad, aioNew }
+//                 critical (security updates or a reboot) only picks servers for the update kind
+//                 "critical"; the colours: statusColor
 //   put(server, oldName) · remove(name) · archive(name, on) · setGroups(name, ids)
 //   addGroup(name, icon) · renameGroup · setGroupIcon · moveGroup · deleteGroup
 //   ssh(name) · sftp(name) · copyKey(name) · openUrl(url) · probe()
@@ -74,7 +76,7 @@ Singleton {
     function pendingChoice(name) {
         const i = info[name]
         if (!i || i.reachable === false || !i.scanOk) return "skip"
-        return (i.packages ?? 0) + (i.containers ?? 0) > 0 || i.reboot ? "all" : "skip"
+        return (i.packages ?? 0) + (i.containers ?? 0) + (i.aioNew ?? 0) > 0 || i.reboot ? "all" : "skip"
     }
     // what the dialog preselects for a server
     function updateChoiceFor(name) {
@@ -118,6 +120,9 @@ Singleton {
             // update the ones started with docker run (through Watchtower, run once)
             containers: ["update", "pull", "never"].includes(s.containers) ? s.containers : "",
             plainContainers: s.plainContainers === true,
+            // Nextcloud AIO: updated only through its own script (docker exec … /daily-backup.sh
+            // with AUTOMATIC_UPDATES=1), and only when this is on; never by Compose / Watchtower
+            aioUpdates: s.aioUpdates === true,
             // what it is: "" = a server (a scan may still find it to be a Proxmox machine) |
             // pve (a Proxmox VE host: has guests, never rebooted) | pbs (Proxmox Backup Server)
             kind: ["pve", "pbs"].includes(s.kind) ? s.kind : "",
@@ -132,6 +137,7 @@ Singleton {
             guest: s.guest && s.guest.vmid !== undefined && s.guest.vmid !== null ? { node: String(s.guest.node ?? ""), type: s.guest.type === "lxc" ? "lxc" : "qemu", vmid: Number(s.guest.vmid) } : null,
             checks: Array.isArray(s.checks) ? s.checks.filter(c => c && c.type && c.name && c.target)
                         .map(c => ({ type: String(c.type), name: String(c.name), target: String(c.target), expect: String(c.expect ?? "") })) : [],
+            // never updated: container names or whole compose stacks (project names)
             excludeContainers: Array.isArray(s.excludeContainers) ? s.excludeContainers.map(String) : [],
             wol: String(s.wol ?? ""),
             links: Array.isArray(s.links) ? s.links.filter(l => l && l.url).map(l => ({ name: String(l.name ?? l.url), url: String(l.url) })) : [],
@@ -253,6 +259,8 @@ Singleton {
         const own = updatePerOf(s.name), w = waveOf(s.name), i = info[s.name] ?? {}
         const parts = [own ? choiceLabel(own).toLowerCase() + " by default" : ""]
         if (i.docker || s.containers) parts.push("containers " + (ctModeLabels[ctMode(s)] ?? "updated") + (s.plainContainers ? ", plain ones too" : ""))
+        if (s.aioUpdates || (i.aio ?? 0) > 0) parts.push(s.aioUpdates ? "Nextcloud AIO through its own script" : "Nextcloud AIO left alone")
+        if ((s.excludeContainers ?? []).length) parts.push("never: " + s.excludeContainers.join(", "))
         parts.push(isHost(s) || isPbs(s) ? "never rebooted (Proxmox)" : s.noReboot ? "never rebooted" : "reboots when you allow it")
         if (s.guest) parts.push(s.noSnapshot ? "no snapshot" + (s.noSnapshotReason ? " (" + s.noSnapshotReason + ")" : "") : "snapshot on " + s.guest.node)
         parts.push(w < 0 ? (waves.length ? "after every wave" : "") : "wave " + (w + 1))
@@ -387,7 +395,10 @@ Singleton {
             // on a "download only" server an image that is already there is nothing an update
             // would do: it waits for a restart by hand
             const waiting = ctMode(s) === "update" ? [] : allCts.filter(c => c.state === "pulled")
-            const cts = ctMode(s) === "never" ? [] : allCts.filter(c => !waiting.includes(c))
+            // excluded (Edit, or the details' stack chips): shown, never counted as waiting
+            const excl = s.excludeContainers ?? []
+            const isExcluded = c => excl.includes(c.name) || (!!c.project && excl.includes(c.project))
+            const cts = ctMode(s) === "never" ? [] : allCts.filter(c => !waiting.includes(c) && !isExcluded(c))
             const skipped = sc?.skipped ?? []
             const r = reach[s.name]
             const reachable = r === "up" ? true : r === "down" ? false : (sc ? sc.reachable : ck ? ck.reachable : null)
@@ -408,8 +419,13 @@ Singleton {
                 warnings: (sc?.warnings ?? []).length,
                 restartPending: waiting.length, ctMode: ctMode(s),
                 apiOnly: s.kind === "pve" && s.pve?.access === "api" && s.pve.apiOnly === true,
-                plain: skipped.filter(k => k.kind === "plain").length, plainNew: (sc?.plain ?? []).length,
-                aio: skipped.filter(k => k.kind === "aio").length
+                plain: skipped.filter(k => k.kind === "plain").length, plainNew: (sc?.plain ?? []).filter(p => !excl.includes(p.name)).length,
+                excludedNew: allCts.filter(isExcluded).length,
+                aio: skipped.filter(k => k.kind === "aio").length,
+                // Nextcloud AIO containers with a newer image (only AIO's script updates them)
+                aioNew: s.aioUpdates && ctMode(s) === "update" && !excl.some(x => x === "nextcloud-aio" || x === "nextcloud-aio-mastercontainer")
+                        ? (sc?.aio ?? []).length : 0,
+                aioWaiting: (sc?.aio ?? []).length
             }
         }
         return m
@@ -440,26 +456,31 @@ Singleton {
     function setIcon(name, icon) { patch(name, { icon: icon }) }
 
     // one colour per state, everywhere in the app:
-    //   grey  offline / not reachable / not scanned yet / the last scan failed (e.g. ssh refused)
-    //   red   critical (security updates, reboot needed) or failing health checks
-    //   orange  normal updates waiting (packages, containers)
+    //   grey    offline / not reachable / not scanned yet / the last scan failed (e.g. ssh refused)
+    //   red     something is broken: failing health checks, unhealthy containers
+    //   amber   a reboot is needed (Colors.warning: its own state, not an error)
+    //   orange  updates waiting (packages, security ones included, containers)
     //   green   nothing to do
+    // Security updates alone aren't red: nearly all of them are services and libraries that
+    // don't need a reboot (the scans here: none did), and the ones that do (kernel, glibc,
+    // microcode) turn the server amber after they are installed.
     function statusColor(name) {
         const i = info[name]
         // grey: offline, or nothing known yet (never scanned: online alone isn't "up to date")
         if (!i || !i.scanOk || i.reachable === false || i.reachable === null || i.reachable === undefined) return Colors.fade(0.38)
-        if (i.critical || i.checksFailed > 0 || i.containersBad > 0) return Colors.red
-        if (i.packages + i.containers > 0) return Colors.orange
+        if (i.checksFailed > 0 || i.containersBad > 0) return Colors.red
+        if (i.reboot) return Colors.warning
+        if (i.packages + i.containers + (i.aioNew ?? 0) > 0) return Colors.orange
         return Colors.green
     }
-    // worst first: offline, failing checks, critical, updates, fine
+    // worst first: offline, failing checks, reboot needed, updates, fine
     function severity(name) {
         const i = info[name]
         if (!i) return 0
         if (i.reachable === false) return 4
         if (i.checksFailed > 0 || i.containersBad > 0) return 3
-        if (i.critical) return 2
-        if (i.packages + i.containers > 0) return 1
+        if (i.reboot) return 2
+        if (i.packages + i.containers + (i.aioNew ?? 0) > 0) return 1
         return 0
     }
 

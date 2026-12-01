@@ -18,6 +18,11 @@ TIMEOUT = 30
 PREVIEW = 2048           # bytes of the first text part fetched for the list preview
 
 
+SCAN = 32768             # bytes read of a new unread message, so the shell can find a login code
+SCAN_TEXT = 4000         # characters of that text handed to the shell (never cached)
+SCAN_MAX = 20            # messages per folder and check that get the longer read
+
+
 LIMIT = 300              # newest messages kept per folder
 
 

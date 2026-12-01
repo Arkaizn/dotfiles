@@ -5,7 +5,9 @@ import qs.services
 
 // A group in the Servers app: a header (chevron, icon, name, count, what needs
 // attention, its menu) and its servers as cards (a grid) or rows (list view).
-// Clicking the header folds it; folding animates the height.
+// Clicking the header folds it; folding animates the height. In the window the groups
+// are columns placed by hand (ServersWindow: sections.relayout): `glide` lets a move
+// to a new place animate, `maxColumns: 1` lists the servers downwards.
 //
 //   GroupSection { gid: "docker"; title: "Docker"; icon: "󰡨"; servers: [...]; shown: s => bool }
 ColumnLayout {
@@ -20,6 +22,12 @@ ColumnLayout {
     property bool compact: ServerStore.view === "list"
     // off while the details pane is being resized: the cards follow the width directly
     property bool animateMoves: true
+    // its place (set by the window): animated while the window says so
+    property bool glide: false
+    property int maxColumns: 0              // cards per row at most (0: as many as fit)
+    Behavior on x { enabled: root.glide && root.animateMoves; NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
+    Behavior on y { enabled: root.glide && root.animateMoves; NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
+    Behavior on width { enabled: root.glide && root.animateMoves; NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
     readonly property var visibleServers: servers.filter(s => shown(s))
     readonly property bool collapsed: ServerStore.isCollapsed(gid)
 
@@ -44,6 +52,11 @@ ColumnLayout {
         for (let i = 0; i < flow.children.length; i++) {
             const c = flow.children[i]
             if (c.modelData && c.visible && c.modelData.name !== root.dragName) cells.push(c)
+        }
+        // one card per row: above a card's middle is before it
+        if (content.columns === 1) {
+            for (let i = 0; i < cells.length; i++) if (p.y < cells[i].y + cells[i].height / 2) return cells[i].modelData.name
+            return ""
         }
         for (let i = 0; i < cells.length; i++) {
             const c = cells[i]
@@ -72,9 +85,17 @@ ColumnLayout {
     Behavior on shownVisible { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
 
     readonly property int offline: visibleServers.filter(s => ServerStore.info[s.name]?.reachable === false).length
-    readonly property int critical: visibleServers.filter(s => ServerStore.info[s.name]?.critical).length
+    readonly property int reboot: visibleServers.filter(s => ServerStore.info[s.name]?.reboot === true && ServerStore.info[s.name]?.reachable !== false).length
     readonly property int failing: visibleServers.filter(s => (ServerStore.info[s.name]?.checksFailed ?? 0) > 0).length
     readonly property int pending: visibleServers.filter(s => { const i = ServerStore.info[s.name]; return i && i.packages + i.containers > 0 }).length
+
+    // what needs attention, in words (while a card hovers over it: what a drop does), and its
+    // colour; in a narrow column it gets its own line under the header, so nothing is cut off
+    readonly property string statusText: hot ? (gid === "__archived" ? "drop to archive it" : gid === "__ungrouped" ? "drop to take it out of its group" : "drop to move it here")
+        : [offline ? offline + " offline" : "", failing ? failing + " failing checks" : "",
+           reboot ? reboot + " reboot needed" : "", pending ? pending + " with updates" : ""].filter(x => x).join("  ·  ")
+    readonly property color statusColor: hot ? Colors.accent : failing ? Colors.red : reboot ? Colors.warning : pending ? Colors.orange : offline ? Colors.fade(0.5) : Colors.textMuted
+    readonly property bool statusBelow: width < 560
 
     // ── header ──
     Pressable {
@@ -130,14 +151,10 @@ ColumnLayout {
                     font.family: Properties.fontFamily
                 }
             }
-            // what needs attention, in words (while a card hovers over it: what a drop does)
             Text {
                 Layout.fillWidth: true
-                text: root.hot ? (root.gid === "__archived" ? "drop to archive it" : root.gid === "__ungrouped" ? "drop to take it out of its group" : "drop to move it here")
-                    : [root.offline ? root.offline + " offline" : "", root.failing ? root.failing + " failing checks" : "",
-                       root.critical ? root.critical + " critical" : "", root.pending ? root.pending + " with updates" : ""]
-                      .filter(x => x).join("  ·  ")
-                color: root.hot ? Colors.accent : root.failing || root.critical ? Colors.red : root.pending ? Colors.orange : root.offline ? Colors.fade(0.5) : Colors.textMuted
+                text: root.statusBelow ? "" : root.statusText
+                color: root.statusColor
                 font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
                 elide: Text.ElideRight
@@ -164,6 +181,19 @@ ColumnLayout {
                 onClicked: root.groupMenu(this, width / 2, height)
             }
         }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        Layout.leftMargin: Tokens.space.s6
+        Layout.topMargin: -Tokens.space.s6
+        visible: root.statusBelow && root.statusText !== ""
+        text: root.statusText
+        color: root.statusColor
+        font.pixelSize: Tokens.font.caption
+        font.family: Properties.fontFamily
+        wrapMode: Text.Wrap
+        Behavior on color { ColorAnimation { duration: Anim.fast } }
     }
 
     // ── body: folds by animating its height ──
@@ -199,7 +229,8 @@ ColumnLayout {
             }
 
             // cards: as many columns as fit (at least 270 px wide), filling the width
-            readonly property int columns: root.compact ? 1 : Math.max(1, Math.floor((width + flow.spacing) / (270 + flow.spacing)))
+            readonly property int columns: root.compact || root.maxColumns === 1 ? 1
+                : Math.max(1, Math.min(root.maxColumns > 0 ? root.maxColumns : 99, Math.floor((width + flow.spacing) / (270 + flow.spacing))))
             // floored: a fraction of a pixel too wide would push the last card of a row onto the next one
             readonly property real cardWidth: Math.floor((width - (columns - 1) * flow.spacing) / columns) - 1
 
@@ -243,12 +274,15 @@ ColumnLayout {
                         Rectangle {
                             readonly property bool before: root.reordering && root.dropBefore === cell.modelData.name
                             readonly property bool atEnd: root.reordering && root.dropBefore === "" && cell.modelData.name === root.lastShown
+                            // one card per row: a line across the gap above (or below the last one)
+                            readonly property bool across: content.columns === 1
                             visible: opacity > 0
                             opacity: before || atEnd ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
-                            x: atEnd ? parent.width + flow.spacing / 2 - width / 2 : -flow.spacing / 2 - width / 2
-                            width: 3
-                            height: parent.height
+                            x: across ? 0 : atEnd ? parent.width + flow.spacing / 2 - width / 2 : -flow.spacing / 2 - width / 2
+                            y: !across ? 0 : atEnd ? parent.height + flow.spacing / 2 - height / 2 : -flow.spacing / 2 - height / 2
+                            width: across ? parent.width : 3
+                            height: across ? 3 : parent.height
                             radius: width / 2
                             color: Colors.accent
                             z: 2

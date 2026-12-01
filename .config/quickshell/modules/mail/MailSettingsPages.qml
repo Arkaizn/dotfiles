@@ -366,7 +366,7 @@ ColumnLayout {
                     }
                     Text {
                         text: "Saved when you click elsewhere"
-                        color: Colors.fade(0.35)
+                        color: Colors.textMuted
                         font.pixelSize: Tokens.font.micro
                         font.family: Properties.fontFamily
                     }

@@ -78,6 +78,52 @@ Singleton {
         return "normal"
     }
 
+    // Quick mute from a notification or the center: an exact-name rule. Muted =
+    // silent (no popups, still in the center); "hide" is picked on the settings page.
+    // Unmute removes exact-name rules only (wildcard rules are the settings page's).
+    function isMuted(appName) { return ruleFor(appName) !== "normal" }
+    function muteApp(appName) {
+        const name = String(appName || "").trim()
+        if (name === "" || name === "Unknown") return
+        const rules = Array.isArray(cfg.rules) ? cfg.rules : []
+        const same = r => r && typeof r.app === "string" && r.app.trim().toLowerCase() === name.toLowerCase()
+        if (rules.some(same)) Settings.set("notifications", "rules", rules.map(r => same(r) ? { app: r.app, action: r.action === "hide" ? "hide" : "silent" } : r))
+        else Settings.set("notifications", "rules", rules.concat([{ app: name, action: "silent" }]))
+    }
+    function unmuteApp(appName) {
+        const name = String(appName || "").trim().toLowerCase()
+        const rules = Array.isArray(cfg.rules) ? cfg.rules : []
+        Settings.set("notifications", "rules", rules.filter(r => !(r && typeof r.app === "string" && r.app.trim().toLowerCase() === name)))
+    }
+    // from a popup: mute and take this popup away (it stays in the center); the
+    // popups show "<app> muted · Undo" for a few seconds (NotifMuteToast)
+    property var muteNote: null            // { app, at } while that note shows
+    function mutePopup(uid, appName) {
+        muteApp(appName)
+        hidePopup(uid)
+        if (!isMuted(appName)) return
+        muteNote = { app: String(appName), at: Date.now() }
+    }
+
+    // ── Secrets in a notification (a login code from Mail) ──
+    // The sender puts the secret in the hint "x-quickshell-secret". The lock screen
+    // shows such a notification with the secret masked (whatever private mode says),
+    // and its actions (Copy code) do nothing while the screen is locked.
+    // Locked = the lockscreen says so, or can't be asked (fails closed, like Looks.locked).
+    function screenLocked() {
+        const l = Panels._panels.lockscreen
+        return !l || typeof l.locked !== "function" || l.locked() !== false
+    }
+    function secretOf(notif) { return String(notif?.hints?.["x-quickshell-secret"] ?? "") }
+    // text with every copy of the secret (also with spaces / dashes in between) as "••••••"
+    function hideSecret(text, secret) {
+        const t = String(text ?? "")
+        const chars = String(secret ?? "").replace(/[\s-]/g, "").split("")
+        if (chars.length === 0) return t
+        const pat = chars.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]?")
+        return t.replace(new RegExp(pat, "gi"), "••••••")
+    }
+
     // app names seen this session, for the settings page's rule picker
     property var seenApps: []
 
@@ -169,6 +215,7 @@ Singleton {
 
     function invokeAction(uid, identifier) {
         const n = _notifs[uid]
+        if (secretOf(n) !== "" && screenLocked()) return      // no Copy code from a locked screen
         const a = n?.actions.find(a => a.identifier === identifier)
         if (a) a.invoke()
         dismiss(uid)
@@ -279,7 +326,7 @@ Singleton {
         })
 
         // ── center ──
-        const item = { uid, summary: notif.summary || "", body: notif.body || "", image, time, closing: false }
+        const item = { uid, summary: notif.summary || "", body: notif.body || "", image, time, closing: false, secret: secretOf(notif) }
         let gi = _groupIndex(appName)
         if (gi < 0) {
             groupModel.insert(0, { appName, appIcon, glyph, time, expanded: false, closing: false, items: [item] })

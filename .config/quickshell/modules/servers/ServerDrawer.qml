@@ -244,10 +244,10 @@ Item {
                 readonly property var pkgs: (root.scan?.packages ?? [])
                 Text {
                     visible: col.pkgs.some(p => p.security)
-                    text: "󰒃  Critical: " + col.pkgs.filter(p => p.security).length + " security"
-                    color: Colors.red; font.pixelSize: Tokens.font.small; font.bold: true; font.family: Properties.fontFamily
+                    text: "󰒃  Security: " + col.pkgs.filter(p => p.security).length
+                    color: Colors.orange; font.pixelSize: Tokens.font.small; font.bold: true; font.family: Properties.fontFamily
                 }
-                PkgList { Layout.fillWidth: true; tone: Colors.red; items: col.pkgs.filter(p => p.security).map(p => ({ name: p.name, from: p.old, to: p.new })) }
+                PkgList { Layout.fillWidth: true; tone: Colors.orange; items: col.pkgs.filter(p => p.security).map(p => ({ name: p.name, from: p.old, to: p.new })) }
                 RowLayout {
                     visible: col.pkgs.some(p => !p.security)
                     Text {
@@ -263,7 +263,9 @@ Item {
                 readonly property string ctMode: root.info.ctMode ?? "update"
                 readonly property var allCts: root.scan?.containers ?? []
                 readonly property var waiting: ctMode === "update" ? [] : allCts.filter(c => c.state === "pulled")
-                readonly property var newCts: allCts.filter(c => !waiting.includes(c))
+                // excluded ones (Edit, or the stack chips below) are named apart, never as waiting
+                readonly property var exclCts: allCts.filter(c => (root.server?.excludeContainers ?? []).some(x => x === c.name || (c.project && x === c.project)))
+                readonly property var newCts: allCts.filter(c => !waiting.includes(c) && !exclCts.includes(c))
                 readonly property var skipped: root.scan?.skipped ?? []
                 function shortId(id) { return (id ?? "").replace(/^sha256:/, "").slice(0, 12) }
                 Text {
@@ -278,6 +280,12 @@ Item {
                     tone: Colors.orange
                     items: col.newCts.map(c => ({ name: c.name, from: c.oldVersion || col.shortId(c.oldId),
                                                   to: c.newVersion || col.shortId(c.newId) || "newer image" }))
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: col.exclCts.length > 0
+                    text: "󰜺  New image, not updated here (excluded): " + col.exclCts.map(c => c.name).join(", ")
+                    color: Colors.textMuted; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily; wrapMode: Text.Wrap
                 }
                 Banner {
                     Layout.fillWidth: true
@@ -303,11 +311,53 @@ Item {
                     visible: text !== ""
                     readonly property var plain: col.skipped.filter(k => k.kind === "plain").map(k => k.name)
                     readonly property int aio: col.skipped.filter(k => k.kind === "aio").length
+                    readonly property int aioNew: (root.scan?.aio ?? []).length
                     text: (root.scan?.warnings ?? []).map(w => "⚠ " + w)
                           .concat(plain.length ? ["· Plain (started with docker run, not from Compose): " + plain.join(", ")] : [])
-                          .concat(aio ? ["· " + aio + " managed by Nextcloud AIO: it updates them itself, the tool leaves them alone"] : [])
+                          .concat(aio ? ["· " + aio + " Nextcloud AIO" + (aio === 1 ? " container" : " containers") + (aioNew ? ", " + aioNew + " with a newer image" : "") + ": "
+                                         + (root.server?.aioUpdates ? "updated only through AIO's own script (Edit → Nextcloud AIO)" : "left alone, AIO updates itself from its daily backup if set up there (Edit → Nextcloud AIO)")] : [])
                           .concat(col.skipped.filter(k => k.kind !== "plain" && k.kind !== "aio").map(k => "· " + k.name + ": " + k.reason)).join("\n")
                     color: Colors.textMuted; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; wrapMode: Text.Wrap
+                }
+
+                // what may be updated: one chip per compose stack with a new image (and Nextcloud AIO),
+                // plus whatever is already excluded; a click switches it (servers.json excludeContainers)
+                readonly property var excluded: root.server?.excludeContainers ?? []
+                readonly property var stackChips: {
+                    const out = []
+                    for (const c of col.allCts) if (c.project && !out.includes(c.project)) out.push(c.project)
+                    // AIO only when the tool may update it at all (Edit → Nextcloud AIO)
+                    if (root.server?.aioUpdates && col.skipped.some(k => k.kind === "aio") && !out.includes("nextcloud-aio")) out.push("nextcloud-aio")
+                    for (const x of col.excluded) if (!out.includes(x)) out.push(x)
+                    return out
+                }
+                function toggleExclude(x) {
+                    const now = col.excluded.includes(x) ? col.excluded.filter(e => e !== x) : col.excluded.concat([x])
+                    ServerStore.patch(root.server.name, { excludeContainers: now })
+                }
+                Text {
+                    visible: col.stackChips.length > 0
+                    text: "Updated by the tool"
+                    color: Colors.textMuted; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    visible: col.stackChips.length > 0
+                    spacing: Tokens.space.s4
+                    Repeater {
+                        model: col.stackChips
+                        FilterChip {
+                            required property string modelData
+                            readonly property bool off: col.excluded.includes(modelData)
+                            icon: off ? "󰜺" : "󰄬"
+                            text: modelData === "nextcloud-aio" ? "Nextcloud AIO" : modelData
+                            checked: !off
+                            dim: off
+                            tooltip: off ? modelData + " is never updated here: click to include it again"
+                                         : "Click to never update " + (modelData === "nextcloud-aio" ? "Nextcloud AIO" : "the stack / container " + modelData) + " on this server"
+                            onToggled: col.toggleExclude(modelData)
+                        }
+                    }
                 }
 
                 // ── health ──

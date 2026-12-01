@@ -26,7 +26,7 @@ SearchField {
         anchors.verticalCenter: parent.verticalCenter
         x: 12
         text: root.label
-        color: Colors.fade(0.45)
+        color: Colors.textMuted
         font.pixelSize: Tokens.font.small
         font.family: Properties.fontFamily
     }
@@ -61,7 +61,7 @@ SearchField {
                     required property int index
                     width: parent.width
                     height: 32
-                    radius: 7
+                    radius: Tokens.radius.md
                     color: index === root.pick ? Colors.alpha(Colors.accent, 0.16)
                          : hitMouse.containsMouse ? Colors.fade(0.06) : "transparent"
                     RowLayout {
@@ -76,7 +76,7 @@ SearchField {
                             Layout.fillWidth: true
                             visible: !!modelData.name
                             text: modelData.email
-                            color: Colors.fade(0.45)
+                            color: Colors.textMuted
                             font.pixelSize: Tokens.font.caption
                             font.family: Properties.fontFamily
                             elide: Text.ElideRight

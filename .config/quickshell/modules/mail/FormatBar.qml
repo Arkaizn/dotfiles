@@ -264,7 +264,7 @@ RowLayout {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 3
-            width: 14; height: 3; radius: 1.5
+            width: 14; height: 3; radius: height / 2
             color: root.textColor || "transparent"
         }
         Popup {

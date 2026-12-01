@@ -105,7 +105,8 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     visible: !root.privateMode
-                    text: card.latest?.summary ?? ""
+                    // a login code (Notifs secret) is masked here, private mode or not
+                    text: Notifs.hideSecret(card.latest?.summary ?? "", card.latest?.secret)
                     color: "white"
                     font.pixelSize: Tokens.font.body
                     font.bold: true
@@ -115,7 +116,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     visible: text !== "" && !root.privateMode
-                    text: (card.latest?.body ?? "").replace(/<[^>]*>/g, "")
+                    text: Notifs.hideSecret((card.latest?.body ?? "").replace(/<[^>]*>/g, ""), card.latest?.secret)
                     color: Colors.onWallpaper(0.7)
                     font.pixelSize: Tokens.font.small
                     elide: Text.ElideRight

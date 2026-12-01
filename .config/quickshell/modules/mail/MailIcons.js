@@ -9,7 +9,7 @@ const junk = c(0xF0029), alert = c(0xF0026), folder = c(0xF024B), draft = c(0xF0
 const download = c(0xF01DA), open = c(0xF03CC), down = c(0xF0140), right = c(0xF0142)
 const left = c(0xF0141), shield = c(0xF0498), thread = c(0xF028C), back = c(0xF004D)
 const plus = c(0xF0415), refresh = c(0xF0450), cog = c(0xF0493), close = c(0xF0156)
-const check = c(0xF012C), unread = c(0xF0BA3), moon = c(0xF0594), sun = c(0xF05A8)
+const check = c(0xF012C), unread = c(0xF0BA3), moon = c(0xF0594), sun = c(0xF05A8), more = c(0xF01D8)
 
 // folder role → icon
 function role(r) {

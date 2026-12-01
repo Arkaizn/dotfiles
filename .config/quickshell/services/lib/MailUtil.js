@@ -95,6 +95,14 @@ function shortDate(t, now) {
     return d.getDate() + "." + (d.getMonth() + 1) + "." + String(d.getFullYear()).slice(2)
 }
 
+// a message's header: "Tue 1 Dec, 20:20" (the year too when it isn't this one)
+function cardDate(t, now) {
+    if (!t) return ""
+    const d = new Date(t), n = new Date(now || Date.now())
+    return weekdays[d.getDay()].slice(0, 3) + " " + d.getDate() + " " + months[d.getMonth()].slice(0, 3)
+         + (d.getFullYear() !== n.getFullYear() ? " " + d.getFullYear() : "") + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+}
+
 function longDate(t) {
     const d = new Date(t)
     return weekdays[d.getDay()] + ", " + d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear()
@@ -422,4 +430,132 @@ function linkDates(html, now, style, mark) {
 function parseDateLink(url) {
     const m = /^qsdate:(\d+)-(\d+)-([01])$/.exec(String(url || ""))
     return m ? { start: +m[1], end: +m[2], allDay: m[3] === "1" } : null
+}
+
+// After rows are taken away (archive / delete / move): the row to open instead of
+// the open one. keys: the list top to bottom; gone: the keys going away. The next
+// row below that stays, else the nearest above; "" when the open row stays or none is left.
+function nextKey(keys, gone, open) {
+    const away = {}
+    for (const k of gone || []) away[k] = true
+    if (!open || !away[open]) return ""
+    const i = keys.indexOf(open)
+    if (i < 0) return ""
+    for (let j = i + 1; j < keys.length; j++) if (!away[keys[j]]) return keys[j]
+    for (let j = i - 1; j >= 0; j--) if (!away[keys[j]]) return keys[j]
+    return ""
+}
+
+// Text from a mail for a notification body (the card shows bodies as rich text):
+// no tags, so a subject can't bring links or markup. A plain "&" stays as it is,
+// so the lock screen (which shows bodies as plain text) doesn't show "&amp;".
+function notifyText(s) {
+    return String(s || "").replace(/&(?=#?[A-Za-z0-9]+;)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+// ── One-time codes in new mail ──────────────────────────────────────────────
+// findCode(subject, text) → { code, shown } or null: a login / verification /
+// 2FA code ("123456 is your … code", "Dein Anmeldecode lautet 123 456").
+// shown: as written; code: what gets copied (digits without spaces / dashes).
+// Careful on purpose: a number only counts next to a word for a code, and
+// promo / zip / QR / error "codes", years, prices, dates, times, phone, order
+// and tracking numbers are skipped. No lookbehind: QML's JS engine is not node.
+const CODE_GOOD_PREFIX = ["login", "anmelde", "bestätigungs", "bestaetigungs", "sicherheits", "verifizierungs",
+    "verifikations", "einmal", "zugangs", "freischalt", "freischaltungs", "authentifizierungs", "authentisierungs",
+    "prüf", "pass", "sms", "otp", "2fa", "security", "anmeldungs", "bestätigung", "pin", "email", "mail",
+    "zweifaktor", "onetime", "aktivierungs", "verification", "activation", "access", "signin"]
+// "<word> code": not a login code
+const CODE_BAD_BEFORE = /(promo|promotional|discount|coupon|voucher|gift|redeem|referral|invite|invitation|qr|zip|postal|post|area|country|error|source|dress|bar|tracking|rabatt|gutschein|aktions|fehler|quell|einlöse|geschenk|empfehlungs)[\s:-]*$/
+const CODE_STRONG_BEFORE = /(verification|login|log-in|log in|sign-in|sign in|signin|security|confirmation|one-time|one time|single-use|temporary|authentication|access|activation|otp|2fa|two-factor|2-step|verify|bestätigungs?|anmelde|sicherheits)[\s:-]*$/
+// a plain "code" only counts with a direct link to the number: "code: 123456", "code is …",
+// "Code lautet …", or "code to sign in: …"
+const CODE_WEAK_LINK = /^\s*([:=]|is\b|ist\b|lautet\b)|(sign[- ]?in|log[- ]?in|anmeld|einlogg|verif|bestätig|confirm)[^.!?]*([:=]|\bis|\bist|\blautet)\s*$/
+// shop wording: then a mixed letters-and-digits code needs a clear code word (no "Use code SAVE20")
+const CODE_PROMO = /\d\s?%|% off|discount|rabatt|spar|checkout|\bsale\b|gutschein|coupon|voucher|angebot|\bshop/
+const CODE_WORDS = /[a-zäöüß0-9-]*code[sn]?(?![a-zäöüß])|\b(?:pin|tan|passcode|otp|2fa)\b|one[- ]time|einmal(?:passwort|kennwort)|two[- ](?:factor|step)|2-step|zwei-faktor/g
+// "code of conduct", "code review": not a code to type in
+const CODE_BAD_AFTER = /^[\s-]*(of conduct|of practice|of ethics|review|editor|snippet|block|base\b|name\b)/
+const CODE_CANDIDATE = /(?:^|[^A-Za-z0-9])((?:G-)?(?:\d{3}[ -]\d{3}|\d{4}[ -]\d{4}|\d{4,8}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,8}))(?![A-Za-z0-9])/g
+const CODE_NOT_BEFORE = /((^|[^a-zäöüß])(order|bestell|invoice|rechnung|kunden|customer|iban|tracking|sendung|ticket|referenz|reference|ref|nr|no|plz|zip|postal|postleitzahl|tel|phone|telefon|fax|mobile|handy|hotline|article|artikel|version)|number|nummer)[\s.:#-]*$|[+#$€£¥(]\s*$|(^|[^a-z])(eur|usd|chf|gbp)\s*$/
+const CODE_NOT_AFTER = /^\s*(€|\$|£|%|eur\b|usd\b|chf\b|,-|x\b|min|minute|sek|sec|second|std\b|stunde|hour|hrs\b|h\b|tag|day|mb\b|gb\b|kb\b|km\b|kg\b|px\b|uhr\b|am\b|pm\b|mal\b|times\b)/
+
+function codeAnchors(low) {
+    const out = []
+    let m
+    CODE_WORDS.lastIndex = 0
+    while ((m = CODE_WORDS.exec(low)) !== null) {
+        const w = m[0]
+        let strong = !/code[sn]?$/.test(w)          // otp, one-time, passcode, …
+        let ok = true
+        if (!strong) {
+            const prefix = w.replace(/code[sn]?$/, "").replace(/-/g, "")
+            if (CODE_BAD_AFTER.test(low.slice(m.index + w.length, m.index + w.length + 16))) ok = false
+            else if (prefix === "") {
+                const before = low.slice(Math.max(0, m.index - 25), m.index)
+                if (CODE_BAD_BEFORE.test(before)) ok = false
+                else strong = CODE_STRONG_BEFORE.test(before)
+            } else if (CODE_GOOD_PREFIX.indexOf(prefix) >= 0) strong = true
+            else ok = false                          // gutscheincode, qr-code, barcode, …
+        }
+        if (ok) out.push({ start: m.index, end: m.index + w.length, strong: strong })
+    }
+    return out
+}
+
+function codeCandidates(hay, low) {
+    const out = []
+    let m
+    CODE_CANDIDATE.lastIndex = 0
+    while ((m = CODE_CANDIDATE.exec(hay)) !== null) {
+        const shown = m[1]
+        const start = m.index + m[0].length - shown.length, end = start + shown.length
+        if (m[0].length > shown.length) CODE_CANDIDATE.lastIndex = end   // the next one may start right after
+        const digits = shown.replace(/^G-/, "").replace(/[ -]/g, "")
+        const isDigits = /^\d+$/.test(digits)
+        if (isDigits && (digits.length < 4 || digits.length > 8)) continue
+        if (/^\d{4}$/.test(digits) && /^(19|20)\d\d$/.test(digits)) continue            // a year
+        if (/^\d{4}[ -]\d{4}$/.test(shown) && /^(19|20)\d\d[ -](19|20)\d\d$/.test(shown)) continue
+        const b2 = hay.slice(Math.max(0, start - 2), start), a2 = hay.slice(end, end + 2)
+        if (/\d[.,:\/]$/.test(b2) || /^[.,:\/]\d/.test(a2)) continue                  // 1.234,56 · 30.11. · 18:45
+        if (/\d $/.test(b2) || /^ \d/.test(a2)) continue                               // +41 79 123 45 67
+        if (CODE_NOT_BEFORE.test(low.slice(Math.max(0, start - 30), start))) continue
+        if (CODE_NOT_AFTER.test(low.slice(end, end + 12))) continue
+        out.push({ start: start, end: end, shown: shown, code: isDigits ? digits : shown, digits: isDigits })
+    }
+    return out
+}
+
+function findCode(subject, text) {
+    const hay = (String(subject || "") + " \n " + String(text || "")).slice(0, 6000)
+        .replace(/(https?:\/\/|www\.)\S+/gi, " ").replace(/\S+@\S+\.\S+/g, " ")
+        .replace(/[ \s]+/g, " ")
+    const low = hay.toLowerCase()
+    const anchors = codeAnchors(low)
+    if (anchors.length === 0) return null            // no word about a code anywhere
+    const promo = CODE_PROMO.test(low)
+    const cands = codeCandidates(hay, low)
+    if (cands.length === 0) return null
+    let best = null
+    const near = {}
+    for (const c of cands) {
+        for (const a of anchors) {
+            if (promo && !c.digits && !a.strong) continue
+            const after = c.start >= a.end && c.start - a.end <= 60
+                && (a.strong || CODE_WEAK_LINK.test(low.slice(a.end, c.start)))
+            // "123456 is your code", "123456 – Ihr Anmeldecode"
+            const before = a.start >= c.end && a.start - c.end <= 40 && /^\s*([:=\-–—]|is\b|ist\b)/i.test(hay.slice(c.end, a.start))
+            if (after || before) {
+                if (!best) best = c
+                near[c.code] = true
+            }
+        }
+    }
+    if (Object.keys(near).length > 1) return null    // two different numbers: don't guess
+    // a code set apart from its heading (big box in an HTML mail): only with clear
+    // wording, and only when it is the one number of its kind in the whole mail
+    if (!best && anchors.some(a => a.strong)) {
+        const solo = cands.filter(c => c.digits && c.code.length >= 6)
+        if (solo.length > 0 && solo.every(c => c.code === solo[0].code)) best = solo[0]
+    }
+    return best ? { code: best.code, shown: best.shown } : null
 }

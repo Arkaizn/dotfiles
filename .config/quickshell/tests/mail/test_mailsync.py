@@ -275,6 +275,36 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((inbox["total"], inbox["unread"]), (7, 4))
         self.assertEqual(r["folders"][0]["path"], "INBOX")          # inbox first
 
+    def test_16_scan_for_codes(self):
+        # new unread mail gets a longer plain text ("scan") so the shell can find a login code
+        # further down an HTML mail; first syncs and read mail don't. The code is made up.
+        known = self.inbox()
+        html = ("<html><head><style>" + "p { color: #123456; margin: 0 }\n" * 120 + "</style></head><body>"
+                "<h1>Your login code</h1>" + "<p>Lorem ipsum dolor sit amet.</p>" * 40
+                + "<div class='code'>719 304</div></body></html>")
+        m = email.message.EmailMessage()
+        m["From"], m["To"], m["Subject"] = "Example <no-reply@example.org>", ME, "Your login code"
+        m.set_content(html, subtype="html", cte="base64")
+        deep = self.srv.add("INBOX", m.as_bytes())
+        short = self.srv.add("INBOX", message("Code", "Example", "no-reply@example.org", "Your code: 482 913"))
+        seen = self.srv.add("INBOX", message("Old code", "Example", "no-reply@example.org", "Your code: 555 111"), flags={"\\Seen"})
+        try:
+            f = self.ok("sync", {"accounts": [{"account": self.acc, "folders": [
+                {"path": "INBOX", "uidvalidity": known["uidvalidity"], "uids": known["uids"]}]}]})["results"][0]["folders"][0]
+            by_uid = {n["uid"]: n for n in f["new"]}
+            self.assertEqual(set(by_uid), {deep, short, seen})
+            self.assertNotIn("719 304", by_uid[deep]["preview"])       # the first 2048 bytes are style
+            self.assertIn("719 304", by_uid[deep]["scan"])
+            self.assertIn("Your login code", by_uid[deep]["scan"])
+            self.assertIn("482 913", by_uid[short]["scan"])
+            self.assertNotIn("scan", by_uid[seen])
+            self.assertLessEqual(len(by_uid[deep]["scan"]), 4000)
+            first = self.inbox()                                       # nothing known: no scan at all
+            self.assertFalse(any("scan" in n for n in first["new"]))
+        finally:
+            box = self.srv.boxes["INBOX"]
+            box.msgs = [x for x in box.msgs if x["uid"] not in (deep, short, seen)]
+
     def test_99_create_folder(self):
         r = self.ok("create-folder", {"account": self.acc, "name": "Rechnungen 2026 ä", "parent": "Projekte/Entwürfe & Ideen"})
         self.assertEqual(r["path"], "Projekte/Entwürfe & Ideen/Rechnungen 2026 ä")

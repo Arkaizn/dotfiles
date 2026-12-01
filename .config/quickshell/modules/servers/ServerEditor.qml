@@ -35,6 +35,7 @@ Modal {
     property int fWave: -1                  // the wave it is updated in (-1 = with the rest, last)
     property string fCt: ""                 // "" automatic | update | pull | never
     property bool fPlain: false
+    property bool fAio: false
     property string fIcon: ""               // "" = automatic, a logo name, or the path of an image
     property string fNode: ""
     property string fType: "qemu"
@@ -62,6 +63,7 @@ Modal {
         fKind = s?.kind ?? ""
         fWhy = s?.noSnapshotReason ?? ""
         fPlain = s?.plainContainers ?? false
+        fAio = s?.aioUpdates ?? false
         fIcon = s?.icon ?? ""
         fNode = s?.guest?.node ?? ""
         fType = s?.guest?.type ?? "qemu"
@@ -116,7 +118,7 @@ Modal {
         if (fNode !== "" && fVmid < 100) { error = "Proxmox guest: the ID is 100 or higher"; return }
         const s = Object.assign({}, base ?? {}, {
             name: name, host: fHost.trim(), port: fPort, user: fUser.trim(), groups: fGroups,
-            tags: csv(fTags), sftp: fSftp, noReboot: fNoReboot, noSnapshot: fNoSnapshot, containers: fCt, plainContainers: fPlain, kind: fKind, noSnapshotReason: fNoSnapshot ? fWhy.trim() : "", icon: fIcon,
+            tags: csv(fTags), sftp: fSftp, noReboot: fNoReboot, noSnapshot: fNoSnapshot, containers: fCt, plainContainers: fPlain, aioUpdates: fAio, kind: fKind, noSnapshotReason: fNoSnapshot ? fWhy.trim() : "", icon: fIcon,
             guest: fNode !== "" ? { node: fNode, type: fType, vmid: fVmid } : null,
             checks: ck.list, links: parseLinks(fLinks), excludeContainers: csv(fExclude),
             wol: fWol.trim(), notes: fNotes, archived: base?.archived ?? false
@@ -343,6 +345,12 @@ Modal {
                         ToggleSwitch { checked: root.fPlain; onToggled: v => root.fPlain = v }
                     }
                     SettingRow {
+                        label: "Nextcloud AIO"
+                        desc: root.fAio ? "updated through AIO's own update script (docker exec … /daily-backup.sh with AUTOMATIC_UPDATES=1): it stops Nextcloud, updates every AIO container, the mastercontainer too, and starts it again. A Proxmox snapshot is the way back"
+                                        : "left alone: never recreated by the tool (AIO updates itself when its daily backup is set to do that). The scan still shows when AIO has newer images"
+                        ToggleSwitch { checked: root.fAio; onToggled: v => root.fAio = v }
+                    }
+                    SettingRow {
                         visible: root.fNode !== ""
                         label: "Never take a Proxmox snapshot"
                         desc: "for guests Proxmox can't snapshot (an LXC with a bind mount, passed-through disks): updated without one instead of skipped"
@@ -408,9 +416,9 @@ Modal {
                     columns: 2
                     columnSpacing: Tokens.space.s10
                     rowSpacing: Tokens.space.s6
-                    Label { text: "Never update these containers (comma separated)" }
+                    Label { text: "Never update these containers or compose stacks (comma separated)" }
                     Label { text: "Wake-on-LAN (MAC)" }
-                    Field { placeholderText: "e.g. pihole"; text: root.fExclude; onTextChanged: root.fExclude = text }
+                    Field { placeholderText: "e.g. pihole, media (a whole stack)"; text: root.fExclude; onTextChanged: root.fExclude = text }
                     Field { placeholderText: "aa:bb:cc:dd:ee:ff"; text: root.fWol; onTextChanged: root.fWol = text }
                 }
 

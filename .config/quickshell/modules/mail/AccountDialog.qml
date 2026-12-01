@@ -131,9 +131,10 @@ Modal {
                 }
                 Text {
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
+                    // the whole list, on two lines when it needs them (no "…")
+                    wrapMode: Text.WordWrap
                     text: "iCloud, Gmail, Yahoo, Fastmail, GMX, mailbox.org, Posteo, any IMAP server"
-                    color: Colors.fade(0.5)
+                    color: Colors.textMuted
                     font.pixelSize: Tokens.font.caption
                     font.family: Properties.fontFamily
                 }
@@ -214,14 +215,12 @@ Modal {
         }
 
         // servers
-        Text {
-            text: '<a href="x">' + (root.advanced ? "Hide server settings" : "Server settings") + '</a>'
-            textFormat: Text.StyledText
-            linkColor: Colors.fade(0.55)
-            font.pixelSize: Tokens.font.caption
-            font.family: Properties.fontFamily
-            onLinkActivated: root.advanced = !root.advanced
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        ActionButton {
+            variant: "ghost"
+            icon: root.advanced ? I.down : I.right
+            text: root.advanced ? "Hide server settings" : "Server settings"
+            tooltip: root.advanced ? "" : "IMAP and SMTP servers, ports and security, set by hand"
+            onClicked: root.advanced = !root.advanced
         }
         Reveal {
           open: root.advanced
@@ -250,25 +249,27 @@ Modal {
           Text {
             Layout.fillWidth: true
             text: "\"None\" (no encryption) only works for servers on this computer, like Proton Mail Bridge."
-            color: Colors.fade(0.4)
+            color: Colors.textMuted
             font.pixelSize: Tokens.font.micro
             font.family: Properties.fontFamily
             wrapMode: Text.Wrap
           }
         }
 
-        RowLayout {
+        // the keyring note / the check / an error: a line of its own, above the buttons
+        Text {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.space.s4
+            text: root.error || (root.testing ? "Checking the login (receiving and sending)…" : "󰌾  The password goes to your keyring, nowhere else.")
+            color: root.error ? Colors.red : Colors.textMuted
+            font.pixelSize: Tokens.font.caption
+            font.family: Properties.fontFamily
+            wrapMode: Text.Wrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
             spacing: Tokens.space.s8
-            Text {
-                Layout.fillWidth: true
-                text: root.error || (root.testing ? "Checking the login (receiving and sending)…" : "󰌾  The password goes to your keyring, nowhere else.")
-                color: root.error ? Colors.red : Colors.fade(0.45)
-                font.pixelSize: Tokens.font.caption
-                font.family: Properties.fontFamily
-                wrapMode: Text.Wrap
-            }
+            Item { Layout.fillWidth: true }
             ActionButton { text: "Cancel"; onClicked: root.close() }
             ActionButton {
                 icon: "󰄬"

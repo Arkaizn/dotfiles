@@ -538,6 +538,80 @@ test("greeter settings check", () => {
 const MU = load("MailUtil.js")
 // arrays from the vm context have another prototype: compare as JSON
 const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b)
+test("mail: short date in a message header", () => {
+    const now = new Date(2026, 11, 1, 21, 0).getTime()
+    assert.equal(MU.cardDate(new Date(2026, 11, 1, 20, 20).getTime(), now), "Tue 1 Dec, 20:20")
+    assert.equal(MU.cardDate(new Date(2025, 2, 9, 8, 5).getTime(), now), "Sun 9 Mar 2025, 08:05")
+    assert.equal(MU.cardDate(0, now), "")
+})
+test("mail: the row that opens after rows go", () => {
+    const ks = ["a", "b", "c", "d", "e"]
+    assert.equal(MU.nextKey(ks, ["a"], "a"), "b")                  // top deleted: the next at the top
+    assert.equal(MU.nextKey(ks, ["c"], "c"), "d")
+    assert.equal(MU.nextKey(ks, ["e"], "e"), "d")                  // the last: the one above
+    assert.equal(MU.nextKey(ks, ["b", "c", "d"], "c"), "e")        // several: past all of them
+    assert.equal(MU.nextKey(ks, ["d", "e"], "e"), "c")
+    assert.equal(MU.nextKey(ks, ["b"], "c"), "")                   // another row: the open one stays
+    assert.equal(MU.nextKey(ks, ks, "c"), "")                      // none left
+    assert.equal(MU.nextKey(ks, ["x"], "x"), "")
+    assert.equal(MU.nextKey(ks, ["a"], ""), "")
+})
+test("mail: notification text carries no markup", () => {
+    assert.equal(MU.notifyText('<a href="file:///etc/passwd">Invoice</a>'), '&lt;a href="file:///etc/passwd"&gt;Invoice&lt;/a&gt;')
+    assert.equal(MU.notifyText("Tom & Jerry"), "Tom & Jerry")
+    assert.equal(MU.notifyText("&lt;b&gt; &#60;"), "&amp;lt;b&amp;gt; &amp;#60;")
+    assert.equal(MU.notifyText(undefined), "")
+})
+test("mail: one-time codes are found", () => {
+    // all codes here are made up
+    const cases = [
+        ["Your Spotify login code", "Hi, here is your Spotify login code. Enter this code in Spotify: 482 913 It expires in 15 minutes.", "482913"],
+        ["123456 is your Instagram code", "", "123456"],
+        ["Anmeldung", "Dein Anmeldecode lautet 123 456. Er ist 10 Minuten gültig.", "123456"],
+        ["Ihr Bestätigungscode", "Ihr Bestätigungscode: 4821", "4821"],
+        ["Verify your account", "Verification code: K7Q2ZP", "K7Q2ZP"],
+        ["Google", "G-482913 is your Google verification code.", "482913"],
+        ["Sign in", "Your one-time passcode is 48291375", "48291375"],
+        ["Sicherheitscode", "Ihr Sicherheitscode ist 5829-1047", "58291047"],
+        ["Your login code", "Welcome back! " + "Lorem ipsum dolor sit amet. ".repeat(6) + "719 304 If this was not you, ignore it. © 2026 Example Inc.", "719304"],
+        ["Your code", "Use this code to sign in: 3F9K2", "3F9K2"],
+        ["Anmeldung", "Dein PIN-Code für dein Konto: 4829", "4829"],
+        ["Apple", "Your Apple ID code: 482913", "482913"],
+        ["Two-factor", "Your one-time-code to start: 482913", "482913"],
+        ["Zwei-Faktor", "Dein Zwei-Faktor-Code: 731 904", "731904"],
+        ["Aktivierung", "Ihr Aktivierungscode für das Hotel: 552 817", "552817"],
+        ["Confirm", "E-Mail-Code: 908 112", "908112"],
+        ["Your code", "Your code is 271828", "271828"],
+    ]
+    for (const [subject, text, code] of cases) assert.equal(MU.findCode(subject, text)?.code, code, subject)
+    assert.equal(MU.findCode("Anmeldung", "Dein Anmeldecode lautet 123 456.").shown, "123 456")
+})
+test("mail: no code in look-alikes", () => {
+    const cases = [
+        ["Your order has shipped", "Order 12345678 is on the way, tracking number 99887766"],
+        ["20% off!", "Use promo code SAVE20 for 20% off. Valid until 31.12.2026"],
+        ["Gutschein", "Dein Gutscheincode: XMAS2026AB über 25 €"],
+        ["Rechnung 2026-11-30", "Betrag 1234 € — melde dich an: https://x.example/login?code=123456"],
+        ["Security alert", "New login from 192.168.12.34 on 30.11.2026 at 18:45. Call +41 79 123 45 67."],
+        ["QR code", "Scan the QR code, ticket 445566"],
+        ["Error code 4040", "Error code 50321 occurred"],
+        ["Your code", "Your verification code expires in 2026"],
+        ["Newsletter", "Log in to see 1200 new posts. Code of conduct updated in 2025."],
+        ["Zip code", "Please confirm your zip code 80331 and phone 0791234567"],
+        ["Verify your email", "Click the link to verify. Customer number 4455667"],
+        ["Bestellung", "Bestellnummer 4711-0815, Sendungsnummer 00340434161234567890, Rabattcode SOMMER24"],
+        ["Your login code", "Your code costs 1500 CHF and arrives in 2 days"],
+        ["Meeting", "Join with meeting code at 14:30, room 4.12, see you"],
+        ["Sign in to Example", "Your login code is below. Two numbers: 482913 and 771204"],
+        ["", ""],
+        ["Black Friday", "Use code SAVE20 at checkout for 20% off"],
+        ["Sommer", "Mit dem Code SOMMER24 sparst du 20 %"],
+        ["Weekly report", "Teams shipped more code with 12000 commits this week"],
+        ["Security digest", "Code scanning found 1234 alerts in 87 repositories"],
+        ["Shop", "Your discount code: XK42P for the sale"],
+    ]
+    for (const [subject, text] of cases) assert.equal(MU.findCode(subject, text), null, subject)
+})
 test("mail: base subject strips reply / forward prefixes", () => {
     assert.equal(MU.baseSubject("Re: AW: Fwd: Hallo"), "Hallo")
     assert.equal(MU.baseSubject("RE[2]: WG: Termin"), "Termin")

@@ -20,6 +20,150 @@ ColumnLayout {
     signal opened(var row)                  // { key, msgs, … } or a draft { draft }
     signal draftOpened(var draft)
     signal pickedGone(var keys)             // picked rows moved / deleted (the window closes the open one)
+    signal removing(var keys)               // rows start to leave (the window opens the next mail)
+
+    // ── Taking rows away: archive / junk / delete / move / dropping drafts ──
+    // Every way of removing rows comes here: the rows play their leave motion (fade,
+    // a small slide, the height closes so the rows below move up), then fn runs the
+    // MailStore action. Quick removals in a row are merged into one wait; none is lost.
+    property var leaving: ({})              // key -> true while its row leaves
+    property var leaveFns: []
+    // which way a row left: archive / move slide right (accent tint), delete / junk left
+    // (red tint); kept per key, so an undo brings it back from the same side
+    property var leftSide: ({})             // key -> 1 | -1
+    property var leaveDelay: ({})           // key -> ms before its row starts leaving
+    readonly property int staggerStep: Math.round(45 * Anim.scale)
+    function takeAway(ks, fn, action) {
+        const side = action === "archive" || action === "move" || action === "inbox" ? 1 : -1
+        const l = Object.assign({}, leaving), sd = Object.assign({}, leftSide)
+        for (const k of ks) { l[k] = true; sd[k] = side }
+        const keep = Object.keys(sd)
+        if (keep.length > 200) for (const k of keep.slice(0, keep.length - 200)) delete sd[k]
+        // several rows: one after another, top to bottom (Animation length / Reduce motion apply)
+        const order = ks.slice().sort((a, b) => keys.indexOf(a) - keys.indexOf(b))
+        const dl = Object.assign({}, leaveDelay)
+        order.forEach((k, i) => dl[k] = i * staggerStep)
+        leaveDelay = dl
+        leaveTimer.interval = Math.max(1, Anim.normal + (order.length - 1) * staggerStep)
+        leftSide = sd
+        leaving = l
+        leaveFns = leaveFns.concat([fn])
+        root.removing(ks)
+        leaveTimer.restart()
+    }
+    // the row at i heads its day group and the next row that stays is in that group: the header stays
+    function keepsHead(i) {
+        const a = rows[i]
+        if (!a) return false
+        for (let j = i + 1; j < rows.length; j++) if (!leaving[rows[j].key]) return rows[j].group === a.group
+        return false
+    }
+    function finishLeaving() {
+        leaveTimer.stop()
+        const fns = leaveFns
+        leaveFns = []
+        for (const f of fns) f()
+        leaving = ({})
+        leaveDelay = ({})
+        if (swipeRow && !swipeSpring.running) { swipeRow = null; swipeX = 0 }
+    }
+    // ── Row events: one-shot motions for what changed since the last rows ──
+    // The rows are a new array on every change (delegates get reused), so nothing
+    // can animate "in place"; instead the change is worked out here, per key, in the
+    // same view and filter: arrive "back" (it left through takeAway: undo, a failed
+    // move) or "new"; dot "out" (read) / "in" (unread); star (just starred).
+    property var rowEvents: ({})
+    property var lastSeen: null              // { view, filter, map: key -> { u, s } }
+    onRowsChanged: {
+        const f = list.filterKey()
+        const now = {}
+        for (const r of rows) now[r.key] = { u: (r.unread ?? 0) > 0, s: !!r.flagged }
+        const prev = lastSeen
+        lastSeen = { view: view, filter: f, map: now }
+        if (!prev || prev.view !== view || prev.filter !== f || Object.keys(prev.map).length === 0) return
+        const ev = {}
+        let arrivals = 0
+        for (const k in now) {
+            const p = prev.map[k], n = now[k]
+            if (!p) { ev[k] = { arrive: leftSide[k] !== undefined ? "back" : "new", dot: n.u ? "in" : "" }; arrivals++; continue }
+            const dot = p.u && !n.u ? "out" : !p.u && n.u ? "in" : ""
+            const star = !p.s && n.s
+            if (dot || star) ev[k] = { dot: dot, star: star }
+        }
+        if (arrivals > 10) return                 // a whole load at once: no motion
+        if (Object.keys(ev).length === 0) return
+        rowEvents = ev
+        eventsClear.restart()
+    }
+    // ── Touchpad swipe on a row: left = delete, right = archive ──
+    // Two fingers sideways over a row: its card follows them and the action shows
+    // behind it. Only past swipeArm (45 % of the row, at least 140 px) is it armed
+    // (the icon pops); lifting the fingers there runs it through removeRows (leave
+    // motion, next mail, Undo toast). Lifting before that, going back under it, or
+    // scrolling up / down: the card springs back. Only touchpad deltas (pixelDelta)
+    // count, a sideways swipe has to start clearly sideways, and the kinetic tail
+    // after a swipe is swallowed.
+    property Item swipeRow: null
+    property real swipeX: 0
+    readonly property real swipeArm: Math.max(140, list.width * 0.45)
+    readonly property bool swipeArmed: swipeRow !== null && Math.abs(swipeX) >= swipeArm
+    // dx, dy: pixels this step; pos: the pointer in the ListView; phase: Qt.ScrollBegin / … / ScrollEnd
+    // → false when the step isn't a swipe (it goes on to vertical scrolling)
+    function swipeBy(dx, dy, pos, phase) {
+        if (swipeSpring.running || swipeCooldown.running) return swipeRow !== null || Math.abs(dx) > Math.abs(dy)
+        if (!swipeRow) {
+            if (dx === 0 || Math.abs(dx) < Math.abs(dy) * 1.5 || phase === Qt.ScrollMomentum) return false
+            const it = list.itemAt(pos.x, pos.y + list.contentY)
+            if (!it || !it.r || it.r.draft || it.leaving || !it.r.msgs) return false
+            swipeRow = it
+            swipeX = 0
+        } else if (Math.abs(dy) > Math.abs(dx) * 2 && Math.abs(dy) > 4) { swipeEnd(false); return false }
+        if (phase === Qt.ScrollMomentum) { swipeEnd(true); return true }
+        swipeX = Math.max(-list.width, Math.min(list.width, swipeX + dx))
+        if (phase === Qt.ScrollEnd) swipeEnd(true)
+        else swipeIdle.restart()
+        return true
+    }
+    // the fingers are off (or a pause): act when armed, else spring back
+    function swipeEnd(lifted) {
+        swipeIdle.stop()
+        if (!swipeRow) return
+        swipeCooldown.restart()
+        if (lifted && swipeArmed) {
+            const r = swipeRow.r
+            removeRows([r.key], r.msgs, swipeX < 0 ? "delete" : "archive", "")
+            if (!leaving[r.key]) swipeSpring.restart()       // nothing to move (no archive folder): back
+            return
+        }
+        swipeSpring.restart()
+    }
+    Timer { id: swipeIdle; interval: 180; onTriggered: root.swipeEnd(true) }
+    Timer { id: swipeCooldown; interval: 450 }
+    SequentialAnimation {
+        id: swipeSpring
+        NumberAnimation { target: root; property: "swipeX"; to: 0; duration: Anim.medium; easing.type: Anim.pop }
+        ScriptAction { script: root.swipeRow = null }
+    }
+    Timer { id: eventsClear; interval: Math.max(1, Anim.slow * 2); onTriggered: root.rowEvents = ({}) }
+    Timer { id: leaveTimer; interval: Math.max(1, Anim.normal); onTriggered: root.finishLeaving() }
+    // archive / junk / delete / move (arg: the folder) these rows' messages, with the leave motion.
+    // A move that can't happen (no archive / junk folder, already there) gets no motion:
+    // MailStore says why and the rows stay.
+    function removeRows(ks, msgs, action, arg, after) {
+        const run = () => {
+            if (action === "delete") MailStore.remove(msgs)
+            else MailStore.moveTo(msgs, action === "move" ? arg : action)
+            if (after) after()
+        }
+        const moves = action === "delete" || msgs.some(m => {
+            const dest = action === "move" ? arg : (MailStore.folderOf(m.account, action) || (action === "inbox" ? "INBOX" : ""))
+            return dest !== "" && dest !== m.folder
+        })
+        if (moves) takeAway(ks, run, action)
+        else run()
+    }
+    // the window closes or the folder changes: whatever is still leaving goes now
+    Component.onDestruction: { if (leaveFns.length > 0) { try { finishLeaving() } catch (e) {} } }
 
     property alias query: search.text
     property bool fUnread: false
@@ -31,9 +175,10 @@ ColumnLayout {
 
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
     function clearFilter() { search.text = ""; fUnread = false; fFlagged = false; fAttachments = false; serverNote = "" }
-    onViewChanged: { clearFilter(); clearPicks(); list.positionViewAtBeginning(); Qt.callLater(enter) }
+    onViewChanged: { if (leaveFns.length > 0) finishLeaving(); clearFilter(); clearPicks(); list.positionViewAtBeginning(); Qt.callLater(enter) }
     // another folder: its first rows come in one after another (like a settings page)
     function enter() {
+        listIn.restart()
         for (const c of list.contentItem.children)
             if (c.rowIn && c.index < 10) c.rowIn.restart()
     }
@@ -113,21 +258,21 @@ ColumnLayout {
     function batch(action, arg) {
         const l = pickedMsgs
         if (action === "delete" && pickedDrafts.length > 0) {
-            const ks = pickedRows.map(r => r.key)
-            MailStore.dropDrafts(pickedDrafts)
-            if (l.length > 0) MailStore.remove(l)
+            const ks = pickedRows.map(r => r.key), ds = pickedDrafts
             clearPicks()
-            pickedGone(ks)
+            takeAway(ks, () => {
+                MailStore.dropDrafts(ds)
+                if (l.length > 0) MailStore.remove(l)
+                pickedGone(ks)
+            }, "delete")
             return
         }
         if (l.length === 0) return
         if (action === "read") { MailStore.markRead(l, l.some(m => !m.seen)); return }
         if (action === "star") { MailStore.star(l, !l.some(m => m.flagged)); return }
         const ks = pickedRows.map(r => r.key)
-        if (action === "delete") MailStore.remove(l)
-        else MailStore.moveTo(l, action === "move" ? arg : action)
         clearPicks()
-        pickedGone(ks)
+        removeRows(ks, l, action, arg, () => pickedGone(ks))
     }
 
     function open(r) {
@@ -213,7 +358,7 @@ ColumnLayout {
             visible: root.searching || root.serverNote !== ""
             Layout.maximumWidth: 160
             text: root.searching ? "Searching the server…" : root.serverNote
-            color: Colors.fade(0.45)
+            color: Colors.textMuted
             font.pixelSize: Tokens.font.micro
             font.family: Properties.fontFamily
             elide: Text.ElideRight
@@ -239,8 +384,20 @@ ColumnLayout {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: SlimScrollBar {}
             SmoothWheel { flick: list; step: 140 }
+            // sideways two-finger swipes on a row (root.swipeBy); everything else goes on to SmoothWheel
+            WheelHandler {
+                orientation: Qt.Horizontal
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    if (event.pixelDelta.x === 0 && event.pixelDelta.y === 0) { event.accepted = false; return }
+                    event.accepted = root.swipeBy(event.pixelDelta.x, event.pixelDelta.y, point.position, event.phase)
+                }
+            }
             reuseItems: true
-            cacheBuffer: 1600          // rows are built ahead, so scrolling doesn't stall on new ones
+            cacheBuffer: 1600
+            // another folder: the list slides in from the sidebar's side (root.enter)
+            transform: Translate { id: listShift }
+            NumberAnimation { id: listIn; target: listShift; property: "x"; from: -36; to: 0; duration: Anim.slow; easing.type: Anim.emphasized }          // rows are built ahead, so scrolling doesn't stall on new ones
 
             // a new rows array (a message deleted / moved / arrived) resets a ListView to the
             // top: the row at the top (key + how far it's scrolled in) is kept and scrolled back
@@ -331,6 +488,43 @@ ColumnLayout {
                 width: ListView.view.width - 8
                 x: 2
                 transformOrigin: Item.Top
+                // leaving (root.takeAway): the card fades and slides aside while the height
+                // closes; its day header stays when the next row keeps that day
+                readonly property bool leaving: !!root.leaving[r.key]
+                readonly property real keepTop: r.head && root.keepsHead(index) ? 28 : 0
+                property real gone: 0
+                height: keepTop + (implicitHeight - keepTop) * (1 - gone)
+                clip: gone > 0
+                onLeavingChanged: {
+                    if (leaving) { rowIn.stop(); arriveAnim.stop(); arriveY = 0; opacity = 1; scale = 1; leaveAnim.restart() }
+                    else { leaveAnim.stop(); gone = 0 }
+                }
+                ListView.onReused: { leaveAnim.stop(); arriveAnim.stop(); dotIn.stop(); dotOut.stop(); starPop.stop(); dot.pop = 1; starIcon.scale = 1; gone = leaving ? 1 : 0; playEvent() }
+                Component.onCompleted: playEvent()
+                // root.rowEvents for this row: it comes (back) in
+                readonly property var ev: root.rowEvents[r.key] ?? null
+                onEvChanged: playEvent()
+                property real arriveY: 0
+                function playEvent() {
+                    if (!ev || leaving) return
+                    if (ev.arrive) {
+                        arriveY = ev.arrive === "new" ? -14 : 0
+                        gone = 1
+                        arriveAnim.restart()
+                    }
+                    if (ev.dot === "in") { dotOut.stop(); dot.pop = 0; dotIn.restart() }
+                    else if (ev.dot === "out") { dotIn.stop(); dotOut.restart() }
+                    if (ev.star) starPop.restart()
+                }
+                NumberAnimation { id: starPop; target: starIcon; property: "scale"; from: 0.3; to: 1; duration: Anim.medium; easing.type: Anim.pop }
+                NumberAnimation { id: dotIn; target: dot; property: "pop"; from: 0; to: 1; duration: Anim.medium; easing.type: Anim.pop }
+                NumberAnimation { id: dotOut; target: dot; property: "pop"; from: 1; to: 0; duration: Anim.normal; easing.type: Anim.exit }
+                NumberAnimation { id: arriveAnim; target: row; property: "gone"; from: 1; to: 0; duration: Anim.medium; easing.type: Anim.standard }
+                SequentialAnimation {
+                    id: leaveAnim
+                    PauseAnimation { duration: root.leaveDelay[row.r.key] ?? 0 }
+                    NumberAnimation { target: row; property: "gone"; to: 1; duration: Anim.normal; easing.type: Anim.standard }
+                }
                 property alias rowIn: rowIn
                 property alias card: card
                 SequentialAnimation {
@@ -346,13 +540,14 @@ ColumnLayout {
                 // day header
                 Text {
                     visible: row.r.head
+                    opacity: row.keepTop > 0 ? 1 : 1 - row.gone
                     width: parent.width
                     height: visible ? 28 : 0
                     leftPadding: Tokens.space.s10
                     verticalAlignment: Text.AlignBottom
                     bottomPadding: 5
                     text: row.r.group
-                    color: Colors.fade(0.4)
+                    color: Colors.textMuted
                     font.pixelSize: Tokens.font.micro
                     font.bold: true
                     font.letterSpacing: 1.1
@@ -364,6 +559,66 @@ ColumnLayout {
                     id: card
                     width: parent.width
                     height: 74
+                    opacity: 1 - row.gone
+                    readonly property int side: root.leftSide[row.r.key] ?? -1
+                    // being swiped (root.swipeX): the card follows the fingers
+                    readonly property bool swiped: root.swipeRow === row
+                    readonly property real swipe: swiped ? root.swipeX : 0
+                    // leaving / back: sideways; new mail: from above
+                    transform: Translate { x: card.swipe + (row.arriveY !== 0 ? 0 : 32 * card.side * row.gone); y: row.arriveY * row.gone }
+                    // what the swipe does, fixed behind the moving card: delete on the right (swipe left), archive on the left
+                    Rectangle {
+                        x: -card.swipe
+                        width: card.width; height: card.height
+                        radius: card.radius
+                        z: -2
+                        visible: card.swiped && Math.abs(card.swipe) > 1
+                        readonly property bool del: card.swipe < 0
+                        readonly property real reach: Math.min(1, Math.abs(card.swipe) / root.swipeArm)
+                        color: Colors.alpha(del ? Colors.red : Colors.accent, 0.08 + 0.22 * reach)
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.del ? parent.right : undefined
+                            anchors.left: parent.del ? undefined : parent.left
+                            anchors.margins: Tokens.space.s16
+                            spacing: Tokens.space.s8
+                            layoutDirection: parent.del ? Qt.RightToLeft : Qt.LeftToRight
+                            opacity: 0.4 + 0.6 * parent.reach
+                            Text {
+                                text: parent.parent.del ? I.trash : I.archive
+                                color: parent.parent.del ? Colors.red : Colors.accent
+                                font.pixelSize: Tokens.font.subtitle
+                                font.family: Properties.fontFamily
+                                scale: root.swipeArmed ? 1.25 : 1
+                                Behavior on scale { NumberAnimation { duration: Anim.normal; easing.type: Anim.pop } }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: parent.parent.del ? "Delete" : "Archive"
+                                // only once the revealed strip has room for it
+                                visible: Math.abs(card.swipe) > implicitWidth + 64
+                                color: Colors.ink
+                                font.pixelSize: Tokens.font.small
+                                font.bold: root.swipeArmed
+                                font.family: Properties.fontFamily
+                            }
+                        }
+                    }
+                    // under the card's own tint while it moves, so the action behind doesn't show through
+                    Rectangle {
+                        anchors.fill: parent; radius: parent.radius; z: -1; visible: card.swiped
+                        // opaque: the list's own colour is see-through (blur), the action must not show through
+                        color: Qt.tint(Qt.rgba(Colors.background.r, Colors.background.g, Colors.background.b, 1), Colors.card)
+                    }
+                    // leaving: a faint tint of what happens to it (archive: accent, delete: red)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        z: -1
+                        visible: row.gone > 0 && row.arriveY === 0
+                        color: card.side > 0 ? Colors.accent : Colors.red
+                        opacity: 0.2 * Math.min(1, row.gone * 4)
+                    }
                     radius: Tokens.radius.lg
                     color: row.picked ? Colors.alpha(Colors.accent, 0.24)
                          : row.sel ? Colors.alpha(Colors.accent, 0.16)
@@ -374,9 +629,12 @@ ColumnLayout {
                     // trackHover points hoverGlow at the card under the pointer
                     readonly property bool actions: hoverGlow.card === card && !row.r.draft
 
-                    // unread dot
+                    // unread dot: pops in (new mail, marked unread), shrinks away when read
                     Rectangle {
-                        visible: (row.r.unread ?? 0) > 0
+                        id: dot
+                        property real pop: 1
+                        visible: (row.r.unread ?? 0) > 0 || dotOut.running
+                        scale: pop
                         x: 5; y: 18
                         width: 7; height: 7; radius: Tokens.radius.sm
                         color: Colors.accent
@@ -425,7 +683,11 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                 }
                                 Rectangle {
+                                    id: countBadge
                                     visible: (row.r.msgs?.length ?? 1) > 1 && !card.actions
+                                    // back after a hover: fades in while the buttons fade out (no overlap of solid text)
+                                    onVisibleChanged: if (visible) countIn.restart()
+                                    NumberAnimation { id: countIn; target: countBadge; property: "opacity"; from: 0; to: 1; duration: Anim.normal; easing.type: Anim.standard }
                                     implicitWidth: cnt.implicitWidth + 10
                                     implicitHeight: 16
                                     radius: Tokens.radius.md
@@ -436,15 +698,26 @@ ColumnLayout {
                                 // account color in the unified views
                                 Rectangle {
                                     visible: !row.r.draft && root.view.startsWith("unified:") && MailStore.accounts.length > 1 && !card.actions
-                                    implicitWidth: 6; implicitHeight: 6; radius: 3
+                                    implicitWidth: 6; implicitHeight: 6; radius: height / 2
                                     color: MailStore.accountMap[row.m?.account]?.color ?? "transparent"
                                 }
                                 Text {
+                                    id: dateText
                                     visible: !card.actions
+                                    onVisibleChanged: if (visible) dateIn.restart()
+                                    NumberAnimation { id: dateIn; target: dateText; property: "opacity"; from: 0; to: 1; duration: Anim.normal; easing.type: Anim.standard }
                                     text: MailUtil.shortDate(row.r.latest, root.now)
-                                    color: (row.r.unread ?? 0) > 0 ? Colors.accent : Colors.fade(0.45)
+                                    color: (row.r.unread ?? 0) > 0 ? Colors.accent : Colors.textMuted
                                     font.pixelSize: Tokens.font.micro
                                     font.family: Properties.fontFamily
+                                }
+                                // hovered: room for the action buttons (they sit over this line), so
+                                // the names end before them instead of running underneath
+                                Item {
+                                    Layout.preferredWidth: card.actions ? Math.max(0, hoverActions.width + Tokens.space.s6 - Tokens.space.s10) : 0
+                                    visible: Layout.preferredWidth > 0.5
+                                    implicitHeight: 1
+                                    Behavior on Layout.preferredWidth { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
                                 }
                             }
                             RowLayout {
@@ -474,6 +747,7 @@ ColumnLayout {
                                     font.family: Properties.fontFamily
                                 }
                                 Text {
+                                    id: starIcon
                                     visible: !!row.r.flagged
                                     text: I.star
                                     color: Colors.yellow
@@ -484,7 +758,7 @@ ColumnLayout {
                             Text {
                                 Layout.fillWidth: true
                                 text: row.r.draft ? (row.r.draft.text || "").replace(/\s+/g, " ").slice(0, 160) : (row.m.preview || " ")
-                                color: Colors.fade(0.45)
+                                color: Colors.textMuted
                                 font.pixelSize: Tokens.font.caption
                                 font.family: Properties.fontFamily
                                 elide: Text.ElideRight
@@ -508,6 +782,7 @@ ColumnLayout {
 
                     // hover actions
                     Row {
+                        id: hoverActions
                         opacity: card.actions ? 1 : 0
                         visible: opacity > 0
                         Behavior on opacity { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
@@ -532,13 +807,13 @@ ColumnLayout {
                             implicitWidth: 24; implicitHeight: 24; iconSize: 12
                             icon: I.archive
                             tooltip: "Archive  (A)"
-                            onClicked: MailStore.moveTo(row.r.msgs, "archive")
+                            onClicked: root.removeRows([row.r.key], row.r.msgs, "archive", "")
                         }
                         IconButton {
                             implicitWidth: 24; implicitHeight: 24; iconSize: 12
                             icon: I.trash
                             tooltip: "Delete  (Del)"
-                            onClicked: MailStore.remove(row.r.msgs)
+                            onClicked: root.removeRows([row.r.key], row.r.msgs, "delete", "")
                         }
                     }
                 }
@@ -560,7 +835,7 @@ ColumnLayout {
             z: 5
             width: Math.min(parent.width - 16, pickRow.implicitWidth + 16)
             height: 40
-            radius: 20
+            radius: height / 2
             color: Colors.surfacePopover
             border.width: Properties.panelBorderWidth
             border.color: Colors.accent
@@ -620,7 +895,7 @@ ColumnLayout {
                                     required property var modelData
                                     width: Math.max(200, pfRow.implicitWidth + 20)
                                     height: 28
-                                    radius: 7
+                                    radius: Tokens.radius.md
                                     color: pfMouse.containsMouse ? Colors.fade(0.08) : "transparent"
                                     Row {
                                         id: pfRow

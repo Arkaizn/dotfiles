@@ -11,9 +11,10 @@ import "../../components/outline.js" as Outline
 // Delegate of NotifPopup's Repeater over Notifs.popupModel.
 //
 // Enter: slides in from the right (or left, `side`) while its slot grows open.
-// Exit:  slides out to the right (from wherever it is, so a drag just
+// Exit:  slides out toward its screen edge (from wherever it is, so a drag just
 //        continues), then the slot collapses so the cards below move up.
-// Drag right past the threshold or click anywhere → dismiss.
+// Drag toward the edge (right, left for left-side positions) past the threshold
+// or click anywhere → dismiss.
 Item {
     id: root
 
@@ -193,7 +194,7 @@ Item {
 
         HoverHandler { id: cardHover }
 
-        // Drag right to dismiss, click to activate. Sits below the buttons (z: -1).
+        // Drag toward the edge to dismiss, click to activate. Sits below the buttons (z: -1).
         MouseArea {
             id: dragArea
             z: -1
@@ -312,8 +313,8 @@ Item {
                         font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.caption; capitalization: Tokens.font.labelCaps; letterSpacing: Tokens.font.labelTracking * Tokens.font.caption }
                         elide: Text.ElideRight
                         Layout.fillWidth: true
-                        // leave room for the close button
-                        Layout.rightMargin: 26
+                        // leave room for the mute and close buttons
+                        Layout.rightMargin: 56
                     }
 
                     Text {
@@ -360,6 +361,24 @@ Item {
                     }
                 }
             }
+        }
+
+        // mute this app (Settings → Notifications → Per-app rules): shows while the
+        // pointer is on the card; the popup goes, the notification stays in the center
+        NotifActionButton {
+            id: muteButton
+            anchors { top: parent.top; right: parent.right; topMargin: Tokens.space.s8; rightMargin: Tokens.space.s8 + 26 + Tokens.space.s4 }
+            width: 26; height: 26
+            label: "󰂛"
+            fontSize: 12
+            ink: root.ink
+            bare: root.frameLook.ink !== undefined
+            tooltip: "Mute " + root.appName + ": no more popups (still in the notification center)"
+            readonly property bool shown: (cardHover.hovered || hovered || activeFocus) && root.appName !== "" && root.appName !== "Unknown"
+            opacity: shown ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
+            onClicked: Notifs.mutePopup(root.uid, root.appName)
         }
 
         NotifActionButton {

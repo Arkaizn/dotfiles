@@ -147,7 +147,7 @@ Scope {
             function dragMove(scenePos) {
                 dragAt = bg.mapFromItem(null, scenePos.x, scenePos.y)
                 const q = bg.mapToItem(sections, dragAt.x, dragAt.y)
-                const it = sections.childAt(q.x, q.y)
+                const it = sections.groupAt(q.x, q.y)
                 dragOver = it && it.gid !== undefined && it.visible ? it.gid : ""
                 if (dragOver !== "" && dragOver === dragFrom && it.dropTarget) { dragBefore = it.dropTarget(scenePos); dragShown = it.shownNames() }
             }
@@ -208,7 +208,7 @@ Scope {
                     { sep: true },
                     { icon: "󰒃", label: "Security updates only  ·  " + what("security", sum("security", "security"), 0), run: () => updateDialog.start("security", servers) }
                 ]
-                if (!one) e.push({ icon: "󰀦", label: "Servers with critical updates  ·  " + what("critical", sum("critical", "packages"), sum("critical", "containers")),
+                if (!one) e.push({ icon: "󰜉", label: "Servers with security updates or a reboot  ·  " + what("critical", sum("critical", "packages"), sum("critical", "containers")),
                                    run: () => updateDialog.start("critical", servers) })
                 e.push({ icon: "󰚰", label: "Everything  ·  " + what("all", sum("all", "packages"), sum("all", "containers")), run: () => updateDialog.start("all", servers) })
                 menu.show(item, x, y, one ? scope[0].name : "Update", e)
@@ -247,13 +247,13 @@ Scope {
             function passes(s, f) {
                 const i = ServerStore.info[s.name] ?? {}
                 switch (f) {
-                case "updates": return (i.packages ?? 0) + (i.containers ?? 0) > 0
+                case "updates": return (i.packages ?? 0) + (i.containers ?? 0) + (i.aioNew ?? 0) > 0
                 case "critical": return i.critical === true
                 case "offline": return i.reachable === false
-                case "reboot": return i.reboot === true
+                case "reboot": return i.reboot === true && i.reachable !== false
                 case "failing": return (i.checksFailed ?? 0) > 0 || (i.containersBad ?? 0) > 0
                 case "restart": return (i.restartPending ?? 0) > 0
-                case "fine": return i.scanOk === true && i.reachable !== false && !i.critical && (i.packages ?? 0) + (i.containers ?? 0) + (i.restartPending ?? 0) + (i.checksFailed ?? 0) + (i.containersBad ?? 0) === 0
+                case "fine": return i.scanOk === true && i.reachable !== false && !i.critical && (i.packages ?? 0) + (i.containers ?? 0) + (i.aioNew ?? 0) + (i.restartPending ?? 0) + (i.checksFailed ?? 0) + (i.containersBad ?? 0) === 0
                 }
                 return true
             }
@@ -270,7 +270,7 @@ Scope {
             readonly property var needs: [
                 { id: "offline", icon: "󰅛", one: "offline", many: "offline", tone: Colors.textSecondary },
                 { id: "failing", icon: "󰀦", one: "failing check", many: "with failing checks", tone: Colors.red },
-                { id: "critical", icon: "󰒃", one: "needs attention", many: "need attention", tone: Colors.red, tip: "Security updates, or a reboot that is needed" },
+                { id: "reboot", icon: "󰜉", one: "needs a reboot", many: "need a reboot", tone: Colors.warning, tip: "Updated, waiting for a reboot (nothing is broken)" },
                 { id: "updates", icon: "󰚰", one: "has updates", many: "have updates", tone: Colors.orange },
                 { id: "restart", icon: "󰜉", one: "waits for a restart", many: "wait for a restart", tone: Colors.orange, tip: "New images are downloaded, the containers still run the old ones" }
             ].map(x => Object.assign({ n: win.count(x.id) }, x)).filter(x => x.n > 0)
@@ -582,16 +582,94 @@ Scope {
                                 ScrollBar.vertical: SlimScrollBar {}
                                 SmoothWheel { flick: flick; step: 140 }
 
-                                ColumnLayout {
+                                // the groups as columns side by side over the full width (in the
+                                // groups' order: Docker, then Proxmox to its right, …), each one's
+                                // servers listed downwards; what doesn't fit next to each other
+                                // wraps into the next row. Placed by hand, so a fold, a filter, a
+                                // drag or the details pane opening moves every column smoothly.
+                                Item {
                                     id: sections
                                     width: flick.width - 14
-                                    spacing: Tokens.space.s14
+                                    implicitHeight: contentH
+                                    readonly property real gap: Tokens.space.s14
+                                    readonly property real minColumn: 300
+                                    property real contentH: 0
+                                    property int cols: 0
+                                    property var rows: []          // [{ y, h, items }], for groupAt()
+                                    // moves animate only for a change of place (columns, a group
+                                    // appearing / going), not while a fold changes a height
+                                    property bool glide: false
+                                    property bool settled: false
+                                    Timer { id: glideOff; interval: Anim.slow + 60; onTriggered: sections.glide = false }
+                                    function shownGroups() {
+                                        const out = []
+                                        for (let i = 0; i < children.length; i++) {
+                                            const c = children[i]
+                                            if (c.gid !== undefined && c.visible) out.push(c)
+                                        }
+                                        return out
+                                    }
+                                    function queue(moved) {
+                                        if (moved && settled) { glide = true; glideOff.restart() }
+                                        Qt.callLater(relayout)
+                                    }
+                                    // a section shown only as a drop target while dragging (an empty
+                                    // Ungrouped / Archived) goes in a full-width strip below the
+                                    // columns, so they don't move under the pointer
+                                    function dropOnly(it) { return it.gid.startsWith("__") && it.visibleServers.length === 0 }
+                                    function relayout() {
+                                        const all = shownGroups()
+                                        const g = all.filter(it => !dropOnly(it))
+                                        const c = Math.max(1, Math.min(g.length, Math.floor((width + gap) / (minColumn + gap))))
+                                        if (settled && c !== cols) { glide = true; glideOff.restart() }
+                                        cols = c
+                                        const w = Math.floor((width - (c - 1) * gap) / c)
+                                        const rs = []
+                                        let y = 0
+                                        for (let r = 0; r * c < g.length; r++) {
+                                            const items = g.slice(r * c, r * c + c)
+                                            let h = 0
+                                            for (let k = 0; k < items.length; k++) {
+                                                items[k].x = k * (w + gap)
+                                                items[k].y = y
+                                                items[k].width = w
+                                                h = Math.max(h, items[k].implicitHeight)
+                                            }
+                                            rs.push({ y: y, h: h, items: items })
+                                            y += h + gap
+                                        }
+                                        for (const it of all.filter(it => dropOnly(it))) {
+                                            it.x = 0
+                                            it.y = y
+                                            it.width = width
+                                            rs.push({ y: y, h: it.implicitHeight, items: [it] })
+                                            y += it.implicitHeight + gap
+                                        }
+                                        rows = rs
+                                        contentH = Math.max(0, y - gap)
+                                        if (!settled) Qt.callLater(() => sections.settled = true)
+                                    }
+                                    // the group under a point (its column, down to the bottom of its row)
+                                    function groupAt(x, y) {
+                                        for (const r of rows) {
+                                            if (y < r.y - gap / 2 || y >= r.y + r.h + gap / 2) continue
+                                            for (const it of r.items) if (x >= it.x - gap / 2 && x < it.x + it.width + gap / 2) return it
+                                        }
+                                        return null
+                                    }
+                                    onWidthChanged: relayout()
+                                    Component.onCompleted: Qt.callLater(relayout)
 
                                     Repeater {
                                         model: ServerStore.groups
+                                        onItemAdded: sections.queue(true)
+                                        onItemRemoved: sections.queue(true)
                                         GroupSection {
                                             required property var modelData
-                                            Layout.fillWidth: true
+                                            glide: sections.glide
+                                            maxColumns: 1
+                                            onImplicitHeightChanged: sections.queue(false)
+                                            onVisibleChanged: sections.queue(true)
                                             gid: modelData.id
                                             title: modelData.name
                                             icon: modelData.icon
@@ -614,7 +692,10 @@ Scope {
                                         }
                                     }
                                     GroupSection {
-                                        Layout.fillWidth: true
+                                        glide: sections.glide
+                                        maxColumns: 1
+                                        onImplicitHeightChanged: sections.queue(false)
+                                        onVisibleChanged: sections.queue(visibleServers.length > 0)
                                         gid: "__ungrouped"
                                         dragName: win.dragName
                                         hot: win.dragName !== "" && win.dragOver === gid && win.dragFrom !== gid
@@ -636,7 +717,10 @@ Scope {
                                         onUpdateRequested: (names, item) => win.updateMenu(item, item.width / 2, item.height, names)
                                     }
                                     GroupSection {
-                                        Layout.fillWidth: true
+                                        glide: sections.glide
+                                        maxColumns: 1
+                                        onImplicitHeightChanged: sections.queue(false)
+                                        onVisibleChanged: sections.queue(visibleServers.length > 0)
                                         gid: "__archived"
                                         dragName: win.dragName
                                         hot: win.dragName !== "" && win.dragOver === gid && win.dragFrom !== gid

@@ -4,7 +4,7 @@ import qs.services
 
 // Notification buttons (close, actions, expand, clear): a compact label button
 // in the shared button look. Keyboard, focus ring and tooltip from Pressable.
-//   NotifActionButton { label: "Reply"; onClicked: … }
+//   NotifActionButton { label: "Mark as read"; onClicked: … }
 Pressable {
     id: root
 

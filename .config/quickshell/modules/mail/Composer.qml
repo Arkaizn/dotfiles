@@ -428,7 +428,7 @@ Modal {
             Text {
                 Layout.fillWidth: true
                 text: root.error || root.note || (root.acc ? "From " + MailUtil.formatAddress({ name: root.acc.displayName, email: root.acc.email }) : "No account to send from")
-                color: root.error ? Colors.red : Colors.fade(0.45)
+                color: root.error ? Colors.red : Colors.textMuted
                 font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
                 elide: Text.ElideRight

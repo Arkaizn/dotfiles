@@ -102,7 +102,7 @@ Modal {
                         readonly property bool on: root.account === modelData.id
                         width: chipRow.implicitWidth + 20
                         height: 30
-                        radius: 15
+                        radius: height / 2
                         color: on ? Colors.alpha(Colors.accent, 0.16) : chipMouse.containsMouse ? Colors.fade(0.07) : Colors.fade(0.04)
                         border.width: Tokens.border.thin
                         border.color: on ? Colors.alpha(Colors.accent, 0.6) : Colors.fade(0.1)
@@ -146,7 +146,7 @@ Modal {
             Text {
                 Layout.fillWidth: true
                 text: root.error || (root.busy ? "Creating it on the server…" : "")
-                color: root.error ? Colors.red : Colors.fade(0.45)
+                color: root.error ? Colors.red : Colors.textMuted
                 font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
                 wrapMode: Text.Wrap

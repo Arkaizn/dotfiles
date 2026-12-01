@@ -50,7 +50,7 @@ ColumnLayout {
         }
         SettingRow {
             label: "Notifications"
-            desc: "when a scan finds something critical that wasn't there before (security updates, a reboot needed) — with Show / Update critical — and when an update finishes"
+            desc: "when a scan finds security updates or a reboot needed that weren't there before — with Show / Update security — and when an update finishes"
             ToggleSwitch { checked: ServerRuns.notifyOn; onToggled: v => ServerStore.setPref("notify", v) }
         }
         SettingRow {
@@ -59,7 +59,7 @@ ColumnLayout {
             ToggleSwitch { checked: ServerRuns.bootNotify; onToggled: v => ServerStore.setPref("bootNotify", v) }
         }
         SettingRow {
-            label: "Notify again about everything critical now"
+            label: "Notify again about every security update and reboot now"
             desc: "forgets what it already told you"
             ActionButton { icon: "󰂚"; text: "Remind me"; onClicked: { ServerStore.setPref("seenCritical", {}); ServerRuns.checkCritical() } }
         }

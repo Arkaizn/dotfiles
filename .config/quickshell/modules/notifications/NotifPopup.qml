@@ -17,7 +17,7 @@ import qs.services.lib
 PanelWindow {
     id: root
 
-    visible: Notifs.popupModel.count > 0
+    visible: Notifs.popupModel.count > 0 || Notifs.muteNote !== null
     // Settings → Notifications → Position
     readonly property string position: Notifs.position
     readonly property bool atBottom: position.startsWith("bottom")
@@ -88,5 +88,8 @@ PanelWindow {
                 side: root.atLeft ? -1 : 1
             }
         }
+
+        // "<app> muted · Undo" after muting from a popup
+        NotifMuteToast { side: root.atLeft ? -1 : 1 }
     }
 }

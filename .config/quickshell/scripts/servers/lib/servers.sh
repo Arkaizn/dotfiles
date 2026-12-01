@@ -22,10 +22,15 @@ declare -A SSH_DEST EXCL_CT
 # The ssh destination of a server: [user@]host, default the name itself
 dest_of() { echo "${SSH_DEST[$1]:-$1}"; }
 
-# Is container <name> excluded on <server>? (global EXCLUDE_CONTAINERS or the server's own list)
+# Is container <name> (of compose stack <project>) excluded on <server>? (global
+# EXCLUDE_CONTAINERS or the server's own list; an entry names a container or a whole stack)
 excluded_ct() {
-  in_list "$2" "${EXCLUDE_CONTAINERS[@]}" && return 0
-  [ -n "${EXCL_CT[$1]}" ] && grep -qxF "$2" <<< "${EXCL_CT[$1]}"
+  local x
+  for x in "$2" ${3:+"$3"}; do
+    in_list "$x" "${EXCLUDE_CONTAINERS[@]}" && return 0
+    [ -n "${EXCL_CT[$1]}" ] && grep -qxF "$x" <<< "${EXCL_CT[$1]}" && return 0
+  done
+  return 1
 }
 
 # ct_mode <server> — what an update does with its containers: update (recreate them on
@@ -35,6 +40,7 @@ declare -A CT_MODE
 KNOWN=()                    # every server in servers.json that isn't archived (SERVERS: the ones scanned and updated)
 PVE_KIND=()                 # servers said to be a Proxmox VE host / Backup Server (servers.json "kind": pve | pbs)
 PLAIN_OK=()                 # servers whose `docker run` containers may be updated (servers.json "plainContainers")
+AIO_OK=()                   # servers whose Nextcloud AIO is updated through its own script (servers.json "aioUpdates")
 ct_mode() {
   if [ -n "${CT_MODE[$1]}" ]; then echo "${CT_MODE[$1]}"
   elif in_list "$1" "${NO_REBOOT_SERVERS[@]}"; then echo pull
@@ -80,10 +86,11 @@ load_servers_json() {
     ($a[] | "CT_MODE[\(.name | @sh)]=\((.containers // (if .noReboot == true then "pull" else "update" end)) | @sh)"),
     "PVE_KIND=(" + ($a | map(select(.kind == "pve" or .kind == "pbs") | .name | @sh) | join(" ")) + ")",
     "PLAIN_OK=(" + ($a | map(select(.plainContainers == true) | .name | @sh) | join(" ")) + ")",
+    "AIO_OK=(" + ($a | map(select(.aioUpdates == true) | .name | @sh) | join(" ")) + ")",
     "WAVES=(" + ([.waves[]? | map(select(. as $n | $names | index($n))) | select(length > 0) | join(" ") | @sh] | join(" ")) + ")"
   ' "$SERVERS_FILE") || { echo "servers.json is not valid: $SERVERS_FILE" >&2; exit 1; }
   SERVERS=() NO_REBOOT_SERVERS=() NO_SNAPSHOT_SERVERS=() WAVES=() EXCLUDE_CONTAINERS=()
-  PORTS=() GUESTS=() CHECKS=() SSH_DEST=() EXCL_CT=() CT_MODE=() PLAIN_OK=() PVE_KIND=() PVE_API=() KNOWN=()
+  PORTS=() GUESTS=() CHECKS=() SSH_DEST=() EXCL_CT=() CT_MODE=() PLAIN_OK=() AIO_OK=() PVE_KIND=() PVE_API=() KNOWN=()
   eval "$code"
 }
 

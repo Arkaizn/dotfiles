@@ -171,7 +171,7 @@ Modal {
                                 : row.modelData.imap.host + (root.mode === "import"
                                     ? (row.modelData.hasPassword ? "  ·  with password" : "  ·  no password") + (row.exists ? "  ·  already here: updated" : "")
                                     : "")
-                            color: row.bad ? Colors.red : Colors.fade(0.45)
+                            color: row.bad ? Colors.red : Colors.textMuted
                             font.pixelSize: Tokens.font.micro
                             font.family: Properties.fontFamily
                             elide: Text.ElideRight
@@ -231,7 +231,7 @@ Modal {
             Layout.fillWidth: true
             visible: root.mode === "export" && root.withPasswords
             text: "󰌾  Keep the file and the passphrase apart (e.g. the file in your cloud, the passphrase in your head or a password manager)."
-            color: Colors.fade(0.4)
+            color: Colors.textMuted
             font.pixelSize: Tokens.font.micro
             font.family: Properties.fontFamily
             wrapMode: Text.Wrap

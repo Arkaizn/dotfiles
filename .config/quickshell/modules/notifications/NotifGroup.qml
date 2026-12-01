@@ -16,6 +16,8 @@ Item {
     readonly property int itemCount: model.items.count
     readonly property bool expanded: model.expanded
     readonly property bool closing: model.closing
+    // a rule keeps this app's popups away (Notifs.muteApp / the settings page)
+    readonly property bool muted: Notifs.isMuted(model.appName)
     readonly property int gap: 8
 
     // 0 → collapsed slot, 1 → fully open
@@ -114,7 +116,7 @@ Item {
                         Text {
                             font.family: Properties.fontFamily
                             text: (root.itemCount > 1 ? root.itemCount + " notifications · " : "")
-                                  + Notifs.relativeTime(root.model.time)
+                                  + Notifs.relativeTime(root.model.time) + (root.muted ? " · muted" : "")
                             color: Colors.fade(0.44)
                             font.pixelSize: Tokens.font.caption
                         }
@@ -129,6 +131,19 @@ Item {
                         label: (root.expanded ? "" : "") + "  " + root.itemCount
                         fontSize: 11
                         onClicked: Notifs.toggleGroup(root.model.appName)
+                    }
+
+                    // Mute / unmute the app (Settings → Notifications → Per-app rules)
+                    NotifActionButton {
+                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: 32
+                        visible: root.model.appName !== "Unknown"
+                        active: root.muted
+                        label: root.muted ? "󰂛" : "󰂚"
+                        fontSize: 12
+                        tooltip: root.muted ? "Unmute " + root.model.appName + ": popups again"
+                                            : "Mute " + root.model.appName + ": no more popups (still listed here)"
+                        onClicked: root.muted ? Notifs.unmuteApp(root.model.appName) : Notifs.muteApp(root.model.appName)
                     }
 
                     // Clear this app's notifications

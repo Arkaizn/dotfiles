@@ -150,16 +150,23 @@ Scope {
 
             function act(fn) { if (win.row && win.row.msgs) fn(win.row.msgs.map(m => MailStore.byId[m.id] ?? m)) }
             function latest() { return win.row?.msgs ? (MailStore.byId[win.row.msgs[win.row.msgs.length - 1].id] ?? win.row.msgs[win.row.msgs.length - 1]) : null }
-            // after archive / delete: on to the next one, like Thunderbird
-            function removeAndNext(fn) {
-                if (!win.row) return
-                const i = list.keys.indexOf(win.row.key)
-                act(fn)
-                Qt.callLater(() => {
-                    const rows = list.rows
-                    win.row = rows.length ? rows[Math.min(i, rows.length - 1)] : null
-                    if (win.row) list.selected = win.row.key
-                })
+            // archive / junk / delete / move the open mail: its row leaves, the next one
+            // opens at once (MessageList.takeAway → onRemoving → followRemoval)
+            // opened with the mouse: the composer grows out of where the pointer is (the
+            // button); keys and IPC leave it unset, so it opens from the middle
+            function fromPointer() { composer.origin = pointer.hovered ? Qt.point(pointer.point.position.x, pointer.point.position.y) : null }
+            function take(what, arg) {
+                if (!win.row || !win.row.msgs) return
+                list.removeRows([win.row.key], win.row.msgs.map(m => MailStore.byId[m.id] ?? m), what, arg)
+            }
+            // rows are leaving: when the open one is among them, on to the next one (below,
+            // else above), like Thunderbird; none left → the reader closes
+            function followRemoval(ks) {
+                if (!win.row || !ks.includes(win.row.key)) return
+                const k = MailUtil.nextKey(list.keys, Object.keys(list.leaving), win.row.key)
+                const r = k ? list.rows.find(x => x.key === k) : null
+                if (r && !r.draft) { win.row = r; list.selected = r.key }
+                else reader.dismiss()
             }
 
             // Ctrl +/−/0, Ctrl + wheel: the whole window bigger or smaller (AppZoom)
@@ -172,6 +179,8 @@ Scope {
                 Rectangle {
                     id: bg
                     anchors.fill: parent
+                    // where the pointer is (win.fromPointer)
+                    HoverHandler { id: pointer }
                     radius: Compositor.appRadius / zoomArea.zoom
                     // settings: mail → solid background (no transparency behind the mail)
                     color: Colors.alpha(Colors.background, MailStore.solid ? 1 : 0.86)
@@ -207,12 +216,12 @@ Scope {
                             case Qt.Key_F5: MailStore.check(true); break
                             case Qt.Key_R: if (win.latest()) composer.reply(win.latest(), shift); break
                             case Qt.Key_F: if (win.latest()) composer.forward(win.latest()); break
-                            case Qt.Key_A: win.removeAndNext(l => MailStore.moveTo(l, "archive")); break
-                            case Qt.Key_J: win.removeAndNext(l => MailStore.moveTo(l, "junk")); break
-                            case Qt.Key_Delete: win.removeAndNext(l => MailStore.remove(l)); break
+                            case Qt.Key_A: win.take("archive", ""); break
+                            case Qt.Key_J: win.take("junk", ""); break
+                            case Qt.Key_Delete: win.take("delete", ""); break
                             case Qt.Key_M: win.act(l => MailStore.markRead(l, l.some(m => !m.seen))); break
                             case Qt.Key_S: win.act(l => MailStore.star(l.some(m => m.flagged) ? l : [l[l.length - 1]], !l.some(m => m.flagged))); break
-                            case Qt.Key_Escape: if (!win.row) return; win.row = null; list.selected = ""; break
+                            case Qt.Key_Escape: if (!win.row) return; reader.dismiss(); break
                             default: return
                             }
                             event.accepted = true
@@ -250,7 +259,7 @@ Scope {
                                     icon: I.draft
                                     text: "New message"
                                     primary: true
-                                    onClicked: composer.compose("")
+                                    onClicked: { win.fromPointer(); composer.compose("") }
                                 }
 
                                 Sidebar {
@@ -297,7 +306,7 @@ Scope {
                                 anchors.centerIn: parent
                                 width: 3
                                 height: 48
-                                radius: 1.5
+                                radius: width / 2
                                 color: Colors.fade(sideSplit.pressed ? 0.7 : sideSplit.containsMouse ? 0.45 : 0)
                                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                             }
@@ -335,8 +344,9 @@ Scope {
                             title: win.viewTitle
                             selected: win.row?.key ?? ""
                             onOpened: r => { win.row = r; keys.forceActiveFocus() }
-                            onDraftOpened: d => composer.openDraft(d)
+                            onDraftOpened: d => { win.fromPointer(); composer.openDraft(d) }
                             onPickedGone: ks => { if (win.row && ks.includes(win.row.key)) { win.row = null; list.selected = "" } }
+                            onRemoving: ks => win.followRemoval(ks)
                         }
 
                         // the line between list and message: drag it to resize, double-click resets
@@ -349,7 +359,7 @@ Scope {
                                 anchors.centerIn: parent
                                 width: 3
                                 height: 48
-                                radius: 1.5
+                                radius: width / 2
                                 color: Colors.fade(split.pressed ? 0.7 : split.containsMouse ? 0.45 : 0)
                                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                             }
@@ -375,14 +385,16 @@ Scope {
 
                         // ── Reading ──
                         Reader {
+                            id: reader
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             row: win.row
                             order: list.keys
-                            onReply: (m, all) => composer.reply(m, all)
-                            onForward: m => composer.forward(m)
+                            onReply: (m, all) => { win.fromPointer(); composer.reply(m, all) }
+                            onForward: m => { win.fromPointer(); composer.forward(m) }
                             onViewAttachment: (m, atts, i) => viewer.show(m, atts, i)
-                            onClosed: { win.row = null; keys.forceActiveFocus() }
+                            onClosed: { win.row = null; list.selected = ""; keys.forceActiveFocus() }
+                            onAct: (what, arg) => win.take(what, arg)
                         }
                     }
 
@@ -394,7 +406,7 @@ Scope {
                         visible: MailStore.lastError !== ""
                         width: Math.min(parent.width - 80, errText.implicitWidth + 60)
                         height: 40
-                        radius: 20
+                        radius: height / 2
                         color: Colors.surfacePopover
                         border.width: Tokens.border.thin
                         border.color: Colors.red
@@ -438,7 +450,7 @@ Scope {
                         width: undoRow.implicitWidth + 30
                         Behavior on width { enabled: undoToast.visible; NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                         height: 42
-                        radius: 21
+                        radius: height / 2
                         color: Colors.surfacePopover
                         border.width: Properties.panelBorderWidth
                         border.color: Properties.panelBorder

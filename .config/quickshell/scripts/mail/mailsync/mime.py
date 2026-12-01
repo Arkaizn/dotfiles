@@ -149,13 +149,18 @@ def html_to_text(s):
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def preview_text(raw, part):
+def flat_text(raw, part):
+    """the first bytes of a text part -> one line of plain text"""
     text = decode_partial(raw, part["encoding"], part["params"].get("charset"))
     if part["type"] == "text/html":
         text = html_to_text(text)
     # quoted replies and signatures don't make a good preview
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith(">")]
-    return re.sub(r"\s+", " ", " ".join(lines)).strip()[:220]
+    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+
+
+def preview_text(raw, part):
+    return flat_text(raw, part)[:220]
 
 
 def message_parts(msg):

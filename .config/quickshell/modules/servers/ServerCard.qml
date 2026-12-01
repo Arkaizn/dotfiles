@@ -39,8 +39,8 @@ Pressable {
     readonly property string runText: !run ? "" : (run.status ?? "") !== "" ? run.status
         : run.phase || (runMode === "check" ? "health checks…" : parallel ? "scanning…" : "waiting")
 
-    // offline / not checked: grey · critical (security, reboot) or failing checks: red ·
-    // normal updates: orange · nothing to do: green (ServerStore.statusColor, same everywhere)
+    // offline / not checked: grey · failing checks, unhealthy containers: red · reboot
+    // needed: amber · updates waiting: orange · nothing to do: green (ServerStore.statusColor)
     readonly property color statusColor: ServerStore.statusColor(server.name)
     // Select mode (the window's Select button): a click ticks it instead of opening the details
     readonly property bool selecting: ServerStore.selecting && !archived
@@ -224,9 +224,9 @@ Pressable {
     component Badges: Flow {
         spacing: Tokens.space.s4
         Badge { visible: root.info.reachable === false; icon: "󰅛"; text: "offline"; tone: Colors.fade(0.6); tip: root.statusText }
-        Badge { visible: root.info.security > 0; icon: "󰒃"; text: root.info.security + " security"; tone: Colors.red
-                tip: "Security updates (critical)" }
-        Badge { visible: root.info.reboot === true; icon: "󰜉"; text: "reboot"; tone: Colors.red
+        Badge { visible: root.info.security > 0; icon: "󰒃"; text: root.info.security + " security"; tone: Colors.orange
+                tip: "Security updates: most don't need a reboot; if one does, the card says so after the update" }
+        Badge { visible: root.info.reboot === true && root.info.reachable !== false; icon: "󰜉"; text: "reboot needed"; tone: Colors.warning
                 tip: root.server.noReboot || root.info.proxmox ? "Needs a reboot (never rebooted automatically: do it by hand)" : "Needs a reboot" }
         Badge { visible: root.info.normal > 0; icon: "󰚰"; text: String(root.info.normal); tone: Colors.orange
                 tip: root.info.normal + (root.info.normal === 1 ? " package update" : " package updates") }
@@ -237,11 +237,14 @@ Pressable {
         Badge { visible: (root.info.plainNew ?? 0) > 0; icon: "󰡨"; text: root.info.plainNew + " plain"; tone: root.server.plainContainers ? Colors.orange : Colors.fade(0.6)
                 tip: root.info.plainNew + (root.info.plainNew === 1 ? " container" : " containers") + " started with docker run " + (root.info.plainNew === 1 ? "has" : "have") + " a newer image"
                      + (root.server.plainContainers ? "" : " (not updated: turn it on in Edit)") }
+        Badge { visible: (root.info.aioWaiting ?? 0) > 0; icon: "󰡨"; text: "Nextcloud AIO"; tone: (root.info.aioNew ?? 0) > 0 ? Colors.orange : Colors.fade(0.6)
+                tip: root.info.aioWaiting + (root.info.aioWaiting === 1 ? " Nextcloud AIO container has" : " Nextcloud AIO containers have") + " a newer image"
+                     + ((root.info.aioNew ?? 0) > 0 ? ": updated through AIO's own script" : " (left alone: turn it on in Edit → Nextcloud AIO)") }
         Badge { visible: root.info.checksFailed > 0; icon: "󰀦"; text: root.info.checksFailed + " failing"; tone: Colors.red
                 tip: (root.info.checks ?? []).filter(c => !c.ok).map(c => c.name + ": " + c.detail).join("\n") }
         Badge { visible: root.info.containersBad > 0; icon: "󰡨"; text: root.info.containersBad + " unhealthy"; tone: Colors.red }
         Badge { visible: root.info.stale === true; icon: "󰔟"; text: "rescan"; tone: Colors.fade(0.6); tip: "Updated since the last scan: scan again for the current state" }
-        Badge { visible: root.info.scanOk === true && root.info.reachable !== false && root.info.packages + root.info.containers + (root.info.restartPending ?? 0) === 0 && !root.info.reboot
+        Badge { visible: root.info.scanOk === true && root.info.reachable !== false && root.info.packages + root.info.containers + (root.info.aioNew ?? 0) + (root.info.restartPending ?? 0) === 0 && !root.info.reboot
                 icon: "󰄬"; text: "up to date"; tone: Colors.green }
         Badge { visible: root.info.scanned === true && root.info.scanOk !== true && root.info.reachable !== false
                 icon: "󰅙"; text: "scan failed"; tone: Colors.fade(0.6); tip: root.info.scanError || "the scan couldn't get in" }
@@ -406,41 +409,61 @@ Pressable {
     }
 
     // ── list row ──
-    RowLayout {
+    // narrower than ~640 px (a column of the overview): two lines, name and actions on the
+    // first, its badges under it
+    readonly property bool narrowRow: width < 640
+    ColumnLayout {
         id: row
         visible: root.compact
         anchors.fill: parent
         anchors.leftMargin: Tokens.space.s14 + 2
         anchors.rightMargin: Tokens.space.s8
-        spacing: Tokens.space.s10
-        Dot { visible: !root.selecting }
-        SelectMark { visible: root.selecting; selected: root.selected }
-        ServerLogo { name: root.server.name; size: 20; badge: false }
-        Text {
-            Layout.preferredWidth: 170
-            text: root.server.name
-            color: Colors.ink
-            font.pixelSize: Tokens.font.body
-            font.bold: true
-            font.family: Properties.fontFamily
-            elide: Text.ElideRight
+        anchors.topMargin: Tokens.space.s10
+        anchors.bottomMargin: Tokens.space.s10
+        spacing: Tokens.space.s4
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.space.s10
+            Dot { visible: !root.selecting }
+            SelectMark { visible: root.selecting; selected: root.selected }
+            ServerLogo { name: root.server.name; size: 20; badge: false }
+            Text {
+                Layout.preferredWidth: root.narrowRow ? -1 : 170
+                Layout.fillWidth: root.narrowRow
+                text: root.server.name
+                color: Colors.ink
+                font.pixelSize: Tokens.font.body
+                font.bold: true
+                font.family: Properties.fontFamily
+                elide: Text.ElideRight
+            }
+            Text {
+                visible: !root.narrowRow
+                Layout.preferredWidth: 170
+                text: root.working || root.queued ? (root.queued ? "waiting…" : root.runText) : root.address
+                color: root.working ? Colors.accent : Colors.textMuted
+                font.pixelSize: Tokens.font.caption
+                font.family: Properties.fontFamily
+                elide: Text.ElideRight
+            }
+            Badges { visible: !root.narrowRow; Layout.fillWidth: true }
+            Text {
+                visible: (root.info.checks ?? []).length > 0
+                text: ((root.info.checks ?? []).length - (root.info.checksFailed ?? 0)) + "/" + (root.info.checks ?? []).length + (root.narrowRow ? "" : " checks")
+                color: root.info.checksFailed > 0 ? Colors.red : Colors.textMuted
+                font.pixelSize: Tokens.font.caption
+                font.family: Properties.fontFamily
+            }
+            Actions {}
         }
         Text {
-            Layout.preferredWidth: 170
-            text: root.working || root.queued ? (root.queued ? "waiting…" : root.runText) : root.address
-            color: root.working ? Colors.accent : Colors.textMuted
+            visible: root.narrowRow && (root.working || root.queued)
+            Layout.leftMargin: 20 + 2 * Tokens.space.s10 + 8
+            text: root.queued ? "waiting…" : root.runText
+            color: Colors.accent
             font.pixelSize: Tokens.font.caption
             font.family: Properties.fontFamily
-            elide: Text.ElideRight
         }
-        Badges { Layout.fillWidth: true }
-        Text {
-            visible: (root.info.checks ?? []).length > 0
-            text: ((root.info.checks ?? []).length - (root.info.checksFailed ?? 0)) + "/" + (root.info.checks ?? []).length + " checks"
-            color: root.info.checksFailed > 0 ? Colors.red : Colors.textMuted
-            font.pixelSize: Tokens.font.caption
-            font.family: Properties.fontFamily
-        }
-        Actions {}
+        Badges { visible: root.narrowRow; Layout.fillWidth: true; Layout.leftMargin: 20 + 2 * Tokens.space.s10 + 8 }
     }
 }

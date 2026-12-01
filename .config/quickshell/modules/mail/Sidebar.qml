@@ -177,7 +177,7 @@ Flickable {
                             Text {
                                 Layout.fillWidth: true
                                 text: acc.on ? acc.modelData.email : "Off — not checked"
-                                color: Colors.fade(0.38)
+                                color: Colors.textMuted
                                 font.pixelSize: Tokens.font.micro
                                 font.family: Properties.fontFamily
                                 elide: Text.ElideRight
@@ -368,7 +368,7 @@ Flickable {
                 Rectangle {
                     visible: e.dot !== ""
                     anchors { right: parent.right; bottom: parent.bottom; rightMargin: -2; bottomMargin: 0 }
-                    width: 6; height: 6; radius: 3
+                    width: 6; height: 6; radius: height / 2
                     color: e.dot || "transparent"
                     border.width: Tokens.border.thin
                     border.color: Colors.background

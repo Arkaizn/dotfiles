@@ -14,7 +14,28 @@ Item {
     id: root
 
     property bool shown: false
-    onShownChanged: if (surfaceOpen.custom) surfaceOpen.play(shown)
+    onShownChanged: {
+        if (surfaceOpen.custom) surfaceOpen.play(shown)
+        else if (origin) {
+            growAnim.stop()
+            growAnim.from = shown ? 0.15 : grow
+            growAnim.to = shown ? 1 : 0.15
+            growAnim.duration = shown ? Anim.medium : Anim.normal
+            growAnim.easing.type = shown ? Anim.emphasized : Anim.exit
+            growAnim.restart()
+        }
+    }
+    // optional: the point in this Modal the card grows out of on open and shrinks back
+    // into on close (the button that opened it). Used for one open / close, then cleared;
+    // null = the usual small scale in the middle. A theme's own dialog entrance wins.
+    property var origin: null
+    property real grow: 1
+    NumberAnimation {
+        id: growAnim
+        target: root
+        property: "grow"
+        onFinished: if (!root.shown) { root.origin = null; root.grow = 1 }
+    }
     property int cardWidth: 460
     // unsaved input: clicks outside / Esc shake the card instead of closing it
     property bool keepOpen: false
@@ -65,7 +86,7 @@ Item {
         scale: card.scale
         surface: "dialog"
         boxRadius: card.radius
-        settled: root.shown && root.opacity === 1 && !surfaceOpen.playing
+        settled: root.shown && root.opacity === 1 && !surfaceOpen.playing && root.grow === 1
     }
 
     Rectangle {
@@ -92,7 +113,15 @@ Item {
         Keys.onReturnPressed: e => e.accepted = root.enterAccepts && root.accept()
         Keys.onEnterPressed: e => e.accepted = root.enterAccepts && root.accept()
 
-        transform: Translate { id: shakeX }
+        transform: [
+            Translate { id: shakeX },
+            Scale {
+                origin.x: root.origin ? root.origin.x - card.x : card.width / 2
+                origin.y: root.origin ? root.origin.y - card.y : card.height / 2
+                xScale: root.grow
+                yScale: root.grow
+            }
+        ]
         SequentialAnimation {
             id: shakeAnim
             NumberAnimation { target: shakeX; property: "x"; to: -12; duration: 50 }

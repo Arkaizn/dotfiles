@@ -23,7 +23,8 @@ import qs.services
 // them: they're laid over its result until the server has them. Archive / delete /
 // move can be undone (Ctrl+Z), the last 20 of them, also once the server has them.
 //
-//   qs ipc call mail open | toggle | close | check | compose <to> | mailto <url> | unread
+//   qs ipc call mail open | toggle | close | check | compose <to> | mailto <url> | showMessage <id> |
+//                    openFile <path> | settings | unread   (the IpcHandler is in modules/mail/MailWindow.qml)
 Singleton {
     id: root
 
@@ -441,8 +442,9 @@ Singleton {
                 for (const n of f.new) {
                     const id = r.account + "|" + f.path + "|" + n.uid
                     const m = Object.assign({}, n, { id: id, account: r.account, folder: f.path })
+                    delete m.scan            // longer text for login codes: the notification only, never cached
                     msgs.push(m)
-                    if (n.uid > maxOld && !n.seen && f.path === inboxOf(r.account)) fresh.push(m)
+                    if (n.uid > maxOld && !n.seen && f.path === inboxOf(r.account)) fresh.push(Object.assign({}, m, { scan: n.scan ?? "" }))
                 }
                 fs[k] = { uidvalidity: f.uidvalidity, uids: f.uids, total: f.total, unread: f.unread, synced: Date.now() }
             }
@@ -492,26 +494,39 @@ Singleton {
         const list = fresh.filter(m => root.accountMap[m.account]?.notify !== false)
         if (list.length === 0) return
         playSound()
-        if (list.length > 3) {
+        // a login / verification code always gets its own notification, with the code in it
+        const rest = []
+        for (const m of list) {
+            const code = MailUtil.findCode(m.subject, m.scan || m.preview)
+            if (code) notify(MailUtil.displayName(m.from) || "New message",
+                             "<b>Code: " + code.shown + "</b><br>\n" + MailUtil.notifyText(m.subject || "(no subject)"), m.id, code.code)
+            else rest.push(m)
+        }
+        if (rest.length > 3) {
             const names = []
-            for (const m of list) { const n = MailUtil.displayName(m.from); if (!names.includes(n)) names.push(n) }
-            notify(list.length + " new messages", names.slice(0, 4).join(", ") + (names.length > 4 ? ", …" : ""), "")
+            for (const m of rest) { const n = MailUtil.displayName(m.from); if (!names.includes(n)) names.push(n) }
+            notify(rest.length + " new messages", MailUtil.notifyText(names.slice(0, 4).join(", ") + (names.length > 4 ? ", …" : "")), "")
             return
         }
-        for (const m of list)
-            notify(MailUtil.displayName(m.from) || "New message", (m.subject || "(no subject)") + (m.preview ? "\n" + m.preview.slice(0, 120) : ""), m.id)
+        for (const m of rest)
+            notify(MailUtil.displayName(m.from) || "New message", MailUtil.notifyText(m.subject || "(no subject)") + (m.preview ? "<br>\n" + MailUtil.notifyText(m.preview.slice(0, 120)) : ""), m.id)
     }
 
-    // like Thunderbird 140: "Mark as read" / "Delete" right on the notification
-    function notify(title, body, id) {
+    // like Thunderbird 140: "Mark as read" / "Delete" right on the notification;
+    // otp: a login code found in the mail → "Copy code" first (copies, nothing else), and
+    // 40 s instead of 10 s on screen, to copy or type it
+    function notify(title, body, id, otp) {
         // --wait: the click (default action) opens the message (or the inbox)
-        const actions = ["--action=default=Open"].concat(id ? ["--action=read=Mark as read", "--action=delete=Delete"] : [])
-        Jobs.run(["notify-send", "--app-name=Mail", "--icon=" + Quickshell.shellDir + "/modules/mail/mail.svg", "--expire-time=10000"].concat(actions, [title, body, "--wait"]),
+        // the code as a hint too: the lock screen masks it, Copy code is refused while locked (Notifs)
+        const actions = (otp ? ["--action=copy=Copy code", "--hint=string:x-quickshell-secret:" + otp] : []).concat(["--action=default=Open"],
+                                id ? ["--action=read=Mark as read", "--action=delete=Delete"] : [])
+        Jobs.run(["notify-send", "--app-name=Mail", "--icon=" + Quickshell.shellDir + "/modules/mail/mail.svg", "--expire-time=" + (otp ? 40000 : 10000)].concat(actions, [title, body, "--wait"]),
                  (code, out) => {
                      const a = out.trim()
                      if (code !== 0 || !a) return
                      const m = id ? root.byId[id] : null
-                     if (a === "read" && m) markRead([m], true)
+                     if (a === "copy" && otp) Jobs.runInput(["wl-copy"], otp, () => {})   // stdin: never on argv
+                     else if (a === "read" && m) markRead([m], true)
                      else if (a === "delete" && m) remove([m], true)
                      else if (a === "default" && id) Panels.call("mail", "showMessage", id)
                      else if (a === "default") Panels.call("mail", "open")

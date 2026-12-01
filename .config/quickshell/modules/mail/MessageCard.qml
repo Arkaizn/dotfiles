@@ -286,11 +286,13 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: Tokens.space.s1
                     RowLayout {
+                        id: headRow
                         Layout.fillWidth: true
                         spacing: Tokens.space.s6
-                        // narrow: the address gives way first, then name and date get "…"
+                        // the name gets the room: the address gives way first (down to nothing),
+                        // the short date always shows whole; only then does the name get "…"
                         Text {
-                            Layout.minimumWidth: Math.min(implicitWidth, 60)
+                            Layout.minimumWidth: Math.min(implicitWidth, Math.max(60, headRow.width - dateText.implicitWidth - headRow.spacing * 2))
                             Layout.maximumWidth: implicitWidth
                             Layout.fillWidth: true
                             text: MailUtil.displayName(root.msg.from)
@@ -302,19 +304,28 @@ Rectangle {
                         }
                         Text {
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1000
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: implicitWidth
                             text: root.msg.from?.email ?? ""
-                            color: Colors.fade(0.45)
+                            color: Colors.textMuted
                             font.pixelSize: Tokens.font.caption
                             font.family: Properties.fontFamily
                             elide: Text.ElideRight
                         }
                         Text {
-                            Layout.minimumWidth: Math.min(implicitWidth, 70)
+                            id: dateText
+                            Layout.minimumWidth: implicitWidth
                             Layout.maximumWidth: implicitWidth
-                            Layout.fillWidth: true
-                            text: MailUtil.longDate(root.msg.date)
-                            color: Colors.fade(0.45)
+                            Layout.alignment: Qt.AlignRight
+                            text: MailUtil.cardDate(root.msg.date, Date.now())
+                            // the full date on hover
+                            HoverHandler { id: dateHover }
+                            Loader {
+                                anchors.fill: parent
+                                active: dateHover.hovered
+                                sourceComponent: HoverTip { text: MailUtil.longDate(root.msg.date); shown: true }
+                            }
+                            color: Colors.textMuted
                             font.pixelSize: Tokens.font.micro
                             font.family: Properties.fontFamily
                             elide: Text.ElideRight
@@ -345,7 +356,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.expanded && (root.body?.remoteBlocked ?? 0) > 0 && !root.remote && !root.asText
             implicitHeight: bar.implicitHeight + 12
-            radius: 9
+            radius: Tokens.radius.md
             color: Colors.alpha(Colors.accent, 0.1)
             RowLayout {
                 id: bar
@@ -409,7 +420,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.expanded && root.showSource && root.body !== null
             implicitHeight: srcCol.implicitHeight + 22
-            radius: 9
+            radius: Tokens.radius.md
             color: Colors.fade(0.035)
             border.width: Tokens.border.thin
             border.color: Colors.line(0.06)
@@ -428,7 +439,7 @@ Rectangle {
                             Layout.preferredWidth: 84
                             Layout.alignment: Qt.AlignTop
                             text: field.modelData.k
-                            color: Colors.fade(0.45)
+                            color: Colors.textMuted
                             font.pixelSize: Tokens.font.caption
                             font.family: Properties.fontFamily
                         }
@@ -458,7 +469,7 @@ Rectangle {
                             readonly property color tint: r === "pass" ? Colors.green : /fail|permerror/.test(r) ? Colors.red : Colors.fade(0.5)
                             implicitWidth: chipText.implicitWidth + 18
                             implicitHeight: 22
-                            radius: 11
+                            radius: height / 2
                             color: Qt.rgba(tint.r, tint.g, tint.b, 0.14)
                             border.width: Tokens.border.thin
                             border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.5)
@@ -477,7 +488,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: "SPF: the sending server may send for the domain · DKIM: the message is signed by it and unchanged · DMARC: the domain's own rule for both. A fail on a known sender: be careful."
-                    color: Colors.fade(0.4)
+                    color: Colors.textMuted
                     font.pixelSize: Tokens.font.micro
                     font.family: Properties.fontFamily
                     wrapMode: Text.Wrap
@@ -528,13 +539,13 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.expanded && root.invites.length > 0
             implicitHeight: invRow.implicitHeight + 14
-            radius: 9
+            radius: Tokens.radius.md
             color: Colors.alpha(Colors.accent, 0.1)
             RowLayout {
                 id: invRow
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s6 }
                 spacing: Tokens.space.s8
-                Text { text: "󰃭"; color: Colors.accent; font.pixelSize: 15; font.family: Properties.fontFamily }
+                Text { text: "󰃭"; color: Colors.accent; font.pixelSize: Tokens.font.label; font.family: Properties.fontFamily }
                 Text {
                     id: invNote
                     Layout.fillWidth: true
@@ -661,7 +672,7 @@ Rectangle {
                     property string note: ""
                     implicitWidth: attRow.implicitWidth + 16
                     implicitHeight: 34
-                    radius: 9
+                    radius: Tokens.radius.md
                     color: attMouse.containsMouse ? Colors.fade(0.08) : Colors.fade(0.04)
                     border.width: Tokens.border.thin
                     border.color: Colors.line(0.06)

@@ -33,8 +33,8 @@ import qs.services.lib
 // Automatic (this device's own preferences, ServerStore.prefs):
 //   autoScan (default true): a scan + check 1 min after the shell starts (unless
 //   the last one is under 30 min old) and every scanHours (default 6).
-//   notify (default true): a notification when a scan finds something critical that
-//   wasn't there before (security updates, reboot needed), with Show / Update critical;
+//   notify (default true): a notification when a scan finds something new to act on
+//   (security updates, reboot needed), with Show / Update security;
 //   and when an update finishes.
 Singleton {
     id: root
@@ -468,7 +468,10 @@ Singleton {
                      "bash", (servers ?? []).join(",")].concat(args), null)
     }
 
-    // critical = security updates and "reboot needed"; only what wasn't there at the last scan
+    // security updates and "reboot needed": a critical notification (the owner's choice,
+    // 2026-12-01; the app itself shows them orange / amber, not red); only what wasn't there
+    // at the last scan. Routine ones (boot summary, finished updates) stay normal.
+    // (The pref keeps its old name, seenCritical.)
     function checkCritical() {
         const seen = ServerStore.prefs.seenCritical ?? {}
         const now = {}, fresh = []
@@ -484,9 +487,12 @@ Singleton {
         if (!notifyOn || fresh.length === 0) return
         const body = fresh.slice(0, 6).map(f => f.name + ": " + [f.sec ? f.sec + " security" : "", f.reboot ? "reboot needed" : ""].filter(x => x).join(", ")).join("\n")
                      + (fresh.length > 6 ? "\n…" : "")
-        // "Update critical" never starts anything: the window opens with the confirmation
-        notifyDetached(["-a", "Servers", "-u", "critical", "-i", "security-high", "-A", "update=Update critical", "-A", "show=Show",
-                        fresh.length === 1 ? "Critical update on " + fresh[0].name : "Critical updates on " + fresh.length + " servers", body],
+        // "Update security" never starts anything: the window opens with the confirmation
+        const anySec = fresh.some(f => f.sec > 0)
+        const title = anySec ? (fresh.length === 1 ? "Security updates on " + fresh[0].name : "Security updates or reboots on " + fresh.length + " servers")
+                             : (fresh.length === 1 ? fresh[0].name + " needs a reboot" : fresh.length + " servers need a reboot")
+        notifyDetached(["-a", "Servers", "-u", "critical", "-i", anySec ? "security-high" : "system-reboot"]
+                       .concat(anySec ? ["-A", "update=Update security"] : []).concat(["-A", "show=Show", title, body]),
                        fresh.filter(f => f.sec > 0).map(f => f.name))
     }
 
@@ -514,7 +520,7 @@ Singleton {
         const body = rows.slice(0, 7).concat(rows.length > 7 ? ["… and " + (rows.length - 7) + " more"] : [])
                          .concat(offline ? [offline + (offline === 1 ? " server is" : " servers are") + " offline"] : []).join("  ·  ")   // (popups show a line break as a space)
         notifyDetached(["-a", "Servers", "-i", sec ? "security-high" : rows.length ? "system-software-update" : "emblem-ok-symbolic"]
-                       .concat(sec ? ["-A", "update=Update critical"] : []).concat(["-A", "show=Show", title, body || "Nothing to do"]), names)
+                       .concat(sec ? ["-A", "update=Update security"] : []).concat(["-A", "show=Show", title, body || "Nothing to do"]), names)
     }
 
     function notifyUpdate(r) {
@@ -608,7 +614,7 @@ Singleton {
         function answer(id: string, label: string): void { root.answer(id, label) }
         function abortServer(name: string): void { root.abortServer(name) }
         function queue(): string { return root.queue.map(q => root.describe(q) + (q.auto ? " (auto)" : "")).join("\n") }
-        // notify again about everything critical right now (forgets what was already seen)
+        // notify again about every security update / reboot right now (forgets what was already seen)
         // the "server updates at boot" summary, now (also when nothing is waiting)
         function bootSummary(): void { root.notifyBoot(true) }
         function remind(): void { ServerStore.setPref("seenCritical", {}); root.checkCritical() }

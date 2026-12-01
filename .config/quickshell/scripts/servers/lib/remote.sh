@@ -146,6 +146,8 @@ remote_digest() {
 #     state "remote": the registry has a newer image (new_id / new_version aren't known yet)
 #   CTSKIP|name|kind|reason     kind: plain (started with docker run) | aio (Nextcloud AIO
 #                               looks after its own containers) | missing (compose dir gone)
+#   AIOUPD|name|ref|old_id|old_version   a Nextcloud AIO container with a newer image at the
+#                               registry (only AIO's own script updates it: aio-update)
 # By default nothing is downloaded: every image's tag is compared with the registry's
 # digest. "pull" is the old way (docker compose pull for every project), also used for an
 # image the registry check can't answer for.
@@ -186,17 +188,28 @@ cmd_scan() {
   fi
   while IFS='|' read -r name status health imgid ref project service workdir files; do
     [ "$status" = running ] || continue
+    # Nextcloud AIO first, by name: its mastercontainer may well come from a compose file
+    # (the AIO readme suggests that), but neither it nor the containers it creates may be
+    # recreated by Compose or Watchtower. Only AIO's own script updates them (aio-update).
+    if [[ "$name" == nextcloud-aio-* ]]; then
+      echo "CTSKIP|$name|aio|managed by Nextcloud AIO (only its own update script touches it)"
+      if [ "$how" != pull ] && [ -n "$ref" ]; then
+        loc=$($SUDO docker image inspect -f '{{join .RepoDigests " "}}' "$ref" 2>/dev/null)
+        dig=$(cat "$dir/$(printf '%s' "$ref" | md5sum | cut -c1-16).dig" 2>/dev/null)
+        if [ -n "$loc" ] && [ -n "$dig" ] && [ "$dig" != absent ] && [[ " $loc " != *"@$dig "* ]]; then
+          echo "AIOUPD|$name|$ref|$imgid|$(img_version "$imgid")"
+        fi
+      fi
+      continue
+    fi
     if [ -z "$project" ] || [ -z "$workdir" ] || [ -z "$files" ]; then
-      if [[ "$name" == nextcloud-aio-* ]]; then echo "CTSKIP|$name|aio|managed by Nextcloud AIO (it updates its own containers)"
-      else
-        echo "CTSKIP|$name|plain|started with docker run, not from a compose file"
-        # is there a newer image for it? (updated through Watchtower when the server allows it)
-        if [ "$how" != pull ] && [ -n "$ref" ]; then
-          loc=$($SUDO docker image inspect -f '{{join .RepoDigests " "}}' "$ref" 2>/dev/null)
-          dig=$(cat "$dir/$(printf '%s' "$ref" | md5sum | cut -c1-16).dig" 2>/dev/null)
-          if [ -n "$loc" ] && [ -n "$dig" ] && [ "$dig" != absent ] && [[ " $loc " != *"@$dig "* ]]; then
-            echo "PLAINUPD|$name|$ref|$imgid|$(img_version "$imgid")"
-          fi
+      echo "CTSKIP|$name|plain|started with docker run, not from a compose file"
+      # is there a newer image for it? (updated through Watchtower when the server allows it)
+      if [ "$how" != pull ] && [ -n "$ref" ]; then
+        loc=$($SUDO docker image inspect -f '{{join .RepoDigests " "}}' "$ref" 2>/dev/null)
+        dig=$(cat "$dir/$(printf '%s' "$ref" | md5sum | cut -c1-16).dig" 2>/dev/null)
+        if [ -n "$loc" ] && [ -n "$dig" ] && [ "$dig" != absent ] && [[ " $loc " != *"@$dig "* ]]; then
+          echo "PLAINUPD|$name|$ref|$imgid|$(img_version "$imgid")"
         fi
       fi
       continue
@@ -281,6 +294,101 @@ cmd_plain_update() {
     after=$($SUDO docker inspect -f '{{.Image}}' "$name" 2>/dev/null) || { echo "PLAINFAIL|$name"; continue; }
     if [ "$after" = "$before" ]; then echo "PLAINSAME|$name"; else echo "PLAINOK|$name|$after|$(img_version "$after")"; fi
   done
+}
+
+# aio_state — name|status|health|image id of every Nextcloud AIO container
+aio_state() {
+  ct_inspect_all | awk -F'|' '$1 ~ /^nextcloud-aio-/ { print $1 "|" $2 "|" $3 "|" $4 }'
+}
+
+# aio_master_back <seconds> — wait until the mastercontainer runs (and isn't "starting")
+# and AIO's own Watchtower (it recreates the mastercontainer when that updates itself) is gone
+aio_master_back() {
+  local until=$((SECONDS + $1)) line
+  while [ $SECONDS -lt $until ]; do
+    line=$(aio_state)
+    if ! grep -q '^nextcloud-aio-watchtower|running|' <<< "$line" \
+       && grep -Eq '^nextcloud-aio-mastercontainer\|running\|(healthy|none)\|' <<< "$line"; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+# aio-update — update Nextcloud AIO the way its readme says ("How to stop/start/update
+# containers … from a script externally"): its own script inside the mastercontainer,
+#   docker exec --env AUTOMATIC_UPDATES=1 nextcloud-aio-mastercontainer /daily-backup.sh
+# which stops its containers, updates them and starts them again. When the mastercontainer
+# updates itself the script ends early: wait for AIO's Watchtower and the mastercontainer,
+# then run it again. The script returns no error codes, so the result is read from the
+# containers: AIOOK|name|new_id|new_version (on a new image), AIOSAME (nothing changed),
+# AIODOWN|name (ran before, doesn't now), AIOFAIL|reason. Nothing is tagged for a rollback:
+# AIO's containers only ever come from AIO.
+# Found on a real AIO (2026-12-01): the script first waits, without a limit, for apache to
+# answer while apache is listed by `docker ps` (also when it is "restarting"), so an apache
+# that can't start (e.g. an old image under a newer mastercontainer) hangs it forever: such
+# an apache is stopped first, and every round has a time limit (AIO_SCRIPT_LIMIT seconds).
+# Also: even START_CONTAINERS=1 alone (no AUTOMATIC_UPDATES) can update the mastercontainer
+# itself through AIO's Watchtower when a newer image is there.
+cmd_aio_update() {
+  local m=nextcloud-aio-mastercontainer round before after name status health id changed=0 until
+  declare -A was ran
+  while IFS='|' read -r name status health id; do
+    [ -n "$name" ] || continue
+    was[$name]=$id
+    [ "$status" = running ] && ran[$name]=1
+  done <<< "$(aio_state)"
+  if [ -z "${ran[$m]}" ]; then
+    echo "AIOFAIL|the mastercontainer isn't running"
+    return 0
+  fi
+  local limit=${AIO_SCRIPT_LIMIT:-3600}
+  for round in 1 2 3; do
+    before=$($SUDO docker inspect -f '{{.Image}}' "$m" 2>/dev/null)
+    if aio_state | grep -q '^nextcloud-aio-apache|restarting|'; then
+      echo ">> Nextcloud AIO: apache keeps restarting; stopping it first (the script would wait for it forever)"
+      $SUDO docker stop nextcloud-aio-apache >/dev/null
+    fi
+    echo ">> Nextcloud AIO: running its update script (AUTOMATIC_UPDATES=1, round $round)"
+    local rc=0
+    timeout "$limit" $SUDO docker exec --env AUTOMATIC_UPDATES=1 --env DAILY_BACKUP=0 "$m" /daily-backup.sh || rc=$?
+    if [ "$rc" -eq 124 ]; then
+      # the script runs on inside the mastercontainer after the client is gone: end it too
+      $SUDO docker exec "$m" pkill -f /daily-backup.sh 2>/dev/null
+      echo "AIOFAIL|AIO's update script didn't finish within $((limit / 60)) minutes (stopped; look at AIO's interface)"
+      return 0
+    fi
+    if ! aio_master_back 900; then
+      echo "AIOFAIL|the mastercontainer didn't come back within 15 minutes"
+      return 0
+    fi
+    after=$($SUDO docker inspect -f '{{.Image}}' "$m" 2>/dev/null)
+    [ "$after" != "$before" ] || break
+    echo ">> Nextcloud AIO: the mastercontainer updated itself, running the script again"
+  done
+  # what was running comes back (Nextcloud itself can take a few minutes after an update)
+  until=$((SECONDS + 600))
+  while :; do
+    local missing=()
+    while IFS='|' read -r name status health id; do
+      [ -n "${ran[$name]}" ] && { [ "$status" != running ] || [ "$health" = starting ]; } && missing+=("$name")
+    done <<< "$(aio_state)"
+    [ ${#missing[@]} -eq 0 ] || [ $SECONDS -ge $until ] && break
+    sleep 10
+  done
+  while IFS='|' read -r name status health id; do
+    [ -n "$name" ] || continue
+    if [ -n "${ran[$name]}" ] && [ "$status" != running ]; then echo "AIODOWN|$name"; continue; fi
+    if [ -n "${was[$name]}" ] && [ "${was[$name]}" != "$id" ]; then
+      echo "AIOOK|$name|$id|$(img_version "$id")"
+      changed=1
+    fi
+  done <<< "$(aio_state)"
+  for name in "${!ran[@]}"; do
+    aio_state | grep -q "^$name|" || echo "AIODOWN|$name"
+  done
+  [ "$changed" = 1 ] || echo "AIOSAME"
 }
 
 # ct-down <tag> <payload>... — take these containers away right before a reboot, so they
@@ -457,6 +565,7 @@ main() {
     ct-pull)       cmd_ct_pull "$@" ;;
     ct-down)       cmd_ct_down "$@" ;;
     plain-update)  cmd_plain_update "$@" ;;
+    aio-update)    cmd_aio_update ;;
     ct-rollback)   cmd_ct_rollback "$@" ;;
     reboot-needed) if reboot_needed; then echo "REBOOT|1"; else echo "REBOOT|0"; fi ;;
     reboot)

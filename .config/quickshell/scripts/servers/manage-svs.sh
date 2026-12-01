@@ -255,7 +255,7 @@ select_reboot_mode() {
 
 # --- Scanning ---
 
-declare -A REACHABLE OS_PENDING SEC_PENDING CT_PENDING REBOOT_PENDING IS_PROXMOX PM_OF SEL_OS SEL_CT CT_PLAIN PLAIN_PENDING SEL_PLAIN
+declare -A REACHABLE OS_PENDING SEC_PENDING CT_PENDING REBOOT_PENDING IS_PROXMOX PM_OF SEL_OS SEL_CT CT_PLAIN PLAIN_PENDING SEL_PLAIN AIO_PENDING SEL_AIO
 
 # Scan servers in parallel (pending packages, new container images, reboot needed).
 # Raw results land in $RUN_DIR/scan.<server>
@@ -315,6 +315,7 @@ parse_scan() {
       CTUPD\|*)       r_add CT_PENDING "$s" "${line#CTUPD|}" ;;
       CTSKIP\|*\|missing\|*) r_add R_NOTES "$s" "container $(awk -F'|' '{ print $2 ": " $4 }' <<< "$line")" ;;
       PLAINUPD\|*)   r_add PLAIN_PENDING "$s" "${line#PLAINUPD|}" ;;
+      AIOUPD\|*)     r_add AIO_PENDING "$s" "${line#AIOUPD|}" ;;
       CTSKIP\|*\|plain\|*)   r_add CT_PLAIN "$s" "$(cut -d'|' -f2 <<< "$line")" ;;
       WARN\|*)        r_add R_NOTES "$s" "${line#WARN|}" ;;
     esac
@@ -382,8 +383,8 @@ select_updates() {
       ct_map[$label]="$s"$'\t'"$p"
       if [ -n "$CT_PICK" ] && [[ ",$CT_PICK," != *",$s:$(ct_name "$p"),"* ]]; then
         :                                   # --containers: only the listed ones
-      elif excluded_ct "$s" "$(ct_name "$p")"; then
-        use_gum || r_add R_NOTES "$s" "not updated (EXCLUDE_CONTAINERS): $(ct_desc "$p")"
+      elif excluded_ct "$s" "$(ct_name "$p")" "$(cut -d'|' -f2 <<< "$p")"; then
+        use_gum || r_add R_NOTES "$s" "not updated (excluded): $(ct_desc "$p")"
       else
         ct_selected+=(--selected "$label")
       fi
@@ -396,6 +397,20 @@ select_updates() {
         [ -n "$CT_PICK" ] && [[ ",$CT_PICK," != *",$s:$p,"* ]] && continue
         r_add SEL_PLAIN "$s" "$p"
       done <<< "${PLAIN_PENDING[$s]}"
+    fi
+    # Nextcloud AIO: only through its own update script, only where the server allows it,
+    # never "pull only" (the script restarts everything), and not when excluded (by the
+    # mastercontainer's name or its stack "nextcloud-aio")
+    if [ -n "${AIO_PENDING[$s]}" ] && [ "$ONLY" != security ] && [ "$ONLY" != os ]; then
+      if ! in_list "$s" "${AIO_OK[@]}"; then
+        r_add R_NOTES "$s" "Nextcloud AIO has updates: not updated here (Edit → Nextcloud AIO), it updates itself if its daily backup does"
+      elif [ "$(ct_mode "$s")" != update ]; then
+        r_add R_NOTES "$s" "Nextcloud AIO has updates: not updated (containers are \"$(ct_mode "$s")\" on this server)"
+      elif excluded_ct "$s" nextcloud-aio-mastercontainer nextcloud-aio; then
+        r_add R_NOTES "$s" "Nextcloud AIO has updates: not updated (excluded)"
+      elif [ -z "$CT_PICK" ] || [[ ",$CT_PICK," == *",$s:nextcloud-aio-mastercontainer,"* ]]; then
+        SEL_AIO[$s]=1
+      fi
     fi
     if [ "$ONLY" = containers ]; then
       :
@@ -529,11 +544,16 @@ $(sed 's/^/  • /' <<< "$problems")
 
 Roll back when these worked before and the update broke them:$([ -n "${SEL_CT[$s]}" ] && printf '\n  • containers: the updated ones go back to their previous images (packages stay updated)')$([ "${R_SNAP[$s]}" = "$SNAP_NAME" ] && printf '\n  • snapshot: the whole server goes back to before the update, packages too (it restarts)')
 Keep it as is when the cause is something else (a slow start, DNS / VPN down, another server it needs) or you want to fix it by hand: nothing is undone, the server counts as failed."
+  # Nextcloud AIO keeps its files outside the VM (e.g. an NFS share): a snapshot brings
+  # its database back but not those files, so it is never chosen for it automatically
+  [ "${SEL_AIO[$s]}" = 1 ] && [ "${R_SNAP[$s]}" = "$SNAP_NAME" ] && ASK_DETAIL+="
+
+Nextcloud AIO was updated in this run: a snapshot rollback brings back the VM, its database too, but not data kept outside it (an NFS share), so Nextcloud may no longer match its files. Look at AIO's own interface first; the tool never picks the snapshot for it by itself."
   if ! choice=$(prompt_choice "Verification failed on $s ($(count_lines "$problems") problem(s)). What now?" "${options[@]}"); then
     case "$AUTO_ROLLBACK" in
       containers) in_list "$opt_ct" "${options[@]}" && choice=$opt_ct ;;
       snapshot)
-        if in_list "$opt_snap" "${options[@]}"; then choice=$opt_snap
+        if in_list "$opt_snap" "${options[@]}" && [ "${SEL_AIO[$s]}" != 1 ]; then choice=$opt_snap
         elif in_list "$opt_ct" "${options[@]}"; then choice=$opt_ct
         fi
         ;;
@@ -625,9 +645,28 @@ update_plain() {
   r_add R_NOTES "$s" "plain containers can't be rolled back by the tool; the old images are kept as svs-rollback/<name>:$ROLLBACK_TAG"
 }
 
+# update_aio <server> — Nextcloud AIO through its own update script (lib/remote.sh aio-update)
+update_aio() {
+  local s="$1" out kind name id ver
+  [ "${SEL_AIO[$s]}" = 1 ] || return 0
+  phase "updating Nextcloud AIO"
+  say 212 "Updating Nextcloud AIO through its own script (this can take several minutes)..."
+  out=$(remote "$s" aio-update 2>&1)
+  grep -Ev '^AIO[A-Z]+(\||$)' <<< "$out" | tee -a "$LOG_FILE"
+  while IFS='|' read -r kind name id ver; do
+    case "$kind" in
+      AIOOK)   r_add R_CT "$s" "$name (Nextcloud AIO${ver:+, now $ver})" ;;
+      AIOSAME) r_add R_NOTES "$s" "Nextcloud AIO: its update script found nothing newer" ;;
+      AIODOWN) r_add R_ISSUES "$s" "Nextcloud AIO: $name isn't running after its update — see the log and the AIO interface"; R_STATUS[$s]=failed ;;
+      AIOFAIL) r_add R_ISSUES "$s" "Nextcloud AIO update failed: $name"; R_STATUS[$s]=failed ;;
+    esac
+  done <<< "$(grep '^AIO[A-Z]*' <<< "$out")"
+}
+
 # update_containers <server> — recreate the selected containers on their new images
 update_containers() {
   local s="$1" out p payloads failed_projects
+  update_aio "$s"
   update_plain "$s"
   [ -n "${SEL_CT[$s]}" ] || return 0
   phase "updating $(count_lines "${SEL_CT[$s]}") container(s)"
@@ -650,7 +689,7 @@ update_server() {
   local s="$1" out rc p problems prefail payloads failed_projects
   local has_updates=0
   # (only downloading images changes nothing that runs: no snapshot for that alone)
-  if [ "${SEL_OS[$s]}" = 1 ] || [ -n "${SEL_PLAIN[$s]}" ] || { [ -n "${SEL_CT[$s]}" ] && { [ "$RESTART_PULLED" = 1 ] || [ "$(ct_mode "$s")" != pull ]; }; }; then has_updates=1; fi
+  if [ "${SEL_OS[$s]}" = 1 ] || [ -n "${SEL_PLAIN[$s]}${SEL_AIO[$s]}" ] || { [ -n "${SEL_CT[$s]}" ] && { [ "$RESTART_PULLED" = 1 ] || [ "$(ct_mode "$s")" != pull ]; }; }; then has_updates=1; fi
 
   box "Updating $s"
   R_STATUS[$s]=ok
@@ -723,7 +762,7 @@ Without it there is no way back to before the update if something breaks (its co
   local ctmode late=0
   ctmode=$(ct_mode "$s")
   [ "$RESTART_PULLED" = 1 ] && ctmode=update
-  if [ -n "${SEL_CT[$s]}${SEL_PLAIN[$s]}" ]; then
+  if [ -n "${SEL_CT[$s]}${SEL_PLAIN[$s]}${SEL_AIO[$s]}" ]; then
     [ -n "${SEL_CT[$s]}" ] && pull_images "$s"
     if [ "$ctmode" = pull ] && [ -n "${SEL_CT[$s]}" ]; then
       mapfile -t payloads < <(printf '%s' "${SEL_CT[$s]}")
@@ -852,7 +891,8 @@ run_update() {
     elif [ "${REACHABLE[$s]}" = 0 ]; then
       R_STATUS[$s]=unreachable
     elif [ -n "${OS_PENDING[$s]}${CT_PENDING[$s]}" ] || [ "${REBOOT_PENDING[$s]}" = 1 ] \
-         || { [ -n "${PLAIN_PENDING[$s]}" ] && in_list "$s" "${PLAIN_OK[@]}"; }; then
+         || { [ -n "${PLAIN_PENDING[$s]}" ] && in_list "$s" "${PLAIN_OK[@]}"; } \
+         || { [ -n "${AIO_PENDING[$s]}" ] && in_list "$s" "${AIO_OK[@]}"; }; then
       pending+=("$s")
     else
       R_STATUS[$s]=up-to-date
@@ -882,7 +922,7 @@ run_update() {
 
   # Servers with selected updates, or with only a pending reboot that may be done now
   for s in "${pending[@]}"; do
-    if [ -n "${SEL_CT[$s]}${SEL_OS[$s]}${SEL_PLAIN[$s]}" ] || { [ "${REBOOT_PENDING[$s]}" = 1 ] && reboot_allowed "$s"; }; then
+    if [ -n "${SEL_CT[$s]}${SEL_OS[$s]}${SEL_PLAIN[$s]}${SEL_AIO[$s]}" ] || { [ "${REBOOT_PENDING[$s]}" = 1 ] && reboot_allowed "$s"; }; then
       todo+=("$s")
     else
       R_STATUS[$s]=skipped

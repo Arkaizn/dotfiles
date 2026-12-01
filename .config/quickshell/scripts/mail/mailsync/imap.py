@@ -11,9 +11,9 @@ import time
 from qsbackend import lazy
 _futures = lazy('concurrent.futures')   # (not "futures": functions use that name)
 imaplib = lazy('imaplib')
-from .common import LIMIT, MailError, PREVIEW, TIMEOUT, friendly, password_of, server_of, tls_context
+from .common import LIMIT, MailError, PREVIEW, SCAN, SCAN_MAX, SCAN_TEXT, TIMEOUT, friendly, password_of, server_of, tls_context
 from .imapproto import mutf7_decode, parse_fetch, parse_list, quote_box, uid_set
-from .mime import addresses, decode_header, is_attachment, preview_part, preview_text, walk_structure
+from .mime import addresses, decode_header, flat_text, is_attachment, preview_part, preview_text, walk_structure
 from .files import cache_dir, cache_file, cache_path, prune_cache, store_raw
 
 
@@ -166,8 +166,12 @@ def summary(d, header_bytes):
     }
 
 
-def fetch_summaries(im, uids):
-    """headers + flags + a preview for these uids (any order) -> [summary]"""
+def fetch_summaries(im, uids, scan=()):
+    """headers + flags + a preview for these uids (any order) -> [summary]
+
+    scan: uids (new and unread) that also get "scan", a longer plain text of the
+    same part (SCAN bytes), so the shell can find a login code further down an
+    HTML mail; the shell uses it for the notification and doesn't cache it."""
     out = []
     uids = sorted(uids)
     for i in range(0, len(uids), 100):
@@ -195,6 +199,22 @@ def fetch_summaries(im, uids):
             for s in batch:
                 if s["uid"] in raw:
                     s["preview"] = preview_text(raw[s["uid"]], s["_part"])
+                    if s["uid"] in scan and len(raw[s["uid"]]) < PREVIEW:
+                        s["scan"] = flat_text(raw[s["uid"]], s["_part"])[:SCAN_TEXT]   # the whole part already
+    # the longer read: only what is still missing
+    longer = {}
+    for s in out:
+        if s["uid"] in scan and s["_part"] and "scan" not in s:
+            longer.setdefault(s["_part"]["section"], []).append(s)
+    for section, group in longer.items():
+        data = im.uid("FETCH", uid_set([s["uid"] for s in group]), f"(UID BODY.PEEK[{section}]<0.{SCAN}>)")
+        raw = {}
+        for d in parse_fetch(data):
+            v = next((v for k, v in d.items() if k.startswith("BODY[")), b"")
+            raw[int(d.get("UID") or 0)] = v if isinstance(v, bytes) else str(v or "").encode()
+        for s in group:
+            if s["uid"] in raw:
+                s["scan"] = flat_text(raw[s["uid"]], s["_part"])[:SCAN_TEXT]
     for s in out:
         s.pop("_part", None)
     return out
@@ -215,7 +235,11 @@ def sync_folder(im, path, known, limit, sizes=None):
                 if sizes is not None:
                     sizes[int(d["UID"])] = int(d.get("RFC822.SIZE") or 0)
     new = [u for u in window if u not in known_uids]
-    msgs = fetch_summaries(im, new) if new else []
+    # mail that arrived since the last check and is unread (what the shell announces):
+    # the newest few get a longer read for login codes. Not on a first sync.
+    top = max(known_uids) if known_uids else None
+    scan = set(sorted(u for u in new if top is not None and u > top and "\\Seen" not in window[u])[-SCAN_MAX:])
+    msgs = fetch_summaries(im, new, scan) if new else []
     flags = {str(u): {"seen": "\\Seen" in f, "flagged": "\\Flagged" in f, "answered": "\\Answered" in f,
                       "forwarded": "$Forwarded" in f} for u, f in window.items() if u in known_uids}
     unread = sum(1 for f in window.values() if "\\Seen" not in f)
