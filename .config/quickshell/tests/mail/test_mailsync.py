@@ -119,6 +119,7 @@ class Unit(unittest.TestCase):
 
     def test_decode_header_and_addresses(self):
         self.assertEqual(M.decode_header("=?utf-8?q?Gr=C3=BCsse?= aus =?utf-8?q?Z=C3=BCrich?="), "Grüsse aus Zürich")
+        self.assertEqual(M.decode_header("Mushoku Tensei III: Isekai Ittara\r\n Honki Dasu Part 2"), "Mushoku Tensei III: Isekai Ittara Honki Dasu Part 2")
         a = M.addresses('"Fischer, Lea" <lea@example.org>, tom@example.org')
         self.assertEqual(a, [{"name": "Fischer, Lea", "email": "lea@example.org"}, {"name": "", "email": "tom@example.org"}])
 
@@ -569,6 +570,38 @@ class NewsletterLayout(unittest.TestCase):
         r = M.sanitize('<div style="Margin: 0 auto;max-width:500px;color:red">x</div>')
         self.assertNotIn("auto", r["html"])
         self.assertIn("color:red", r["html"])
+        # tables sized only by CSS get it as an attribute (Qt ignores the CSS one); cells don't
+        r = M.sanitize('<table style="border-collapse:collapse;width:560px;margin:0 auto"><tr>'
+                       '<td style="width:100% !important;color:red">a</td><td style="max-width:90px">b</td>'
+                       '<td width="40" style="width:300px">c</td></tr></table>')
+        self.assertIn('width="560"', r["html"])
+        self.assertNotIn('width="100%"', r["html"])        # a cell's percentage: not taken
+        self.assertIn('<table style="width:100%" width="100%">', M.sanitize('<table style="width:100%"><tr><td>x</td></tr></table>')["html"])
+        self.assertNotIn('width="90"', r["html"])
+        self.assertIn('width="40"', r["html"])
+        self.assertNotIn('width="300"', r["html"])
+        self.assertNotIn('width="120"', M.sanitize('<table><tr><td style="width:120px">x</td></tr></table>')["html"])
+        self.assertEqual(r["width"], 560)
+        # small text in a mail without a layout (Outlook 10 pt, 8 pt signature) grows, in order …
+        r = M.sanitize('<p><span style="font-size:10.0pt;font-family:Arial">Guten Tag</span></p>'
+                       '<p><span style="font-size:8.0pt">Sachbearbeiter</span><span style="font-size:13pt">gross</span></p>')
+        self.assertIn("font-size:11.2pt", r["html"])
+        self.assertIn("font-size:10.4pt", r["html"])
+        self.assertIn("font-size:13pt", r["html"])                   # big enough: as it is
+        # Outlook lines: no paragraph gap under each (their <style> said margin:0)
+        r = M.sanitize('<p class="MsoNormal">a</p><p class=MsoNormal style="color:red">b</p><p class="MsoNormal" style="margin-top:6pt">c</p><p>d</p>')
+        self.assertIn('<p style="margin:0">a</p>', r["html"])
+        self.assertIn('<p style="margin:0;color:red">b</p>', r["html"])
+        self.assertIn('<p style="margin-top:6pt">c</p>', r["html"])
+        self.assertIn('<p>d</p>', r["html"])
+        # <font size> as CSS (Qt let it win over the size inside); then grown like the rest
+        r = M.sanitize('<p><font size="2" face="Arial"><span style="font-size:10.0pt">x</span></font><font size="+1">y</font></p>')
+        self.assertIn('<font face="Arial" style="font-size:14.8px">', r["html"])
+        self.assertIn('<font style="font-size:18px">', r["html"])
+        self.assertNotIn("size=", r["html"])
+        # … a fixed layout doesn't
+        r = M.sanitize('<table width="600"><tr><td style="font-size:12px">Hallo</td></tr></table>')
+        self.assertIn("font-size:12px", r["html"])
         # a wide picture in a flowing message isn't a fixed layout
         self.assertEqual(M.sanitize('<p>Hi</p><img width="900" style="width:900px" src="data:image/png;base64,iVBORw0KGgo=">')["width"], 0)
 

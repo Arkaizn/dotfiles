@@ -133,10 +133,16 @@ Rectangle {
     // a date link: bold in the accent color, not underlined (unlike a real link);
     // on the light paper (dark mode off) a blue that reads on white
     function dateStyle(onPaper) { return "color:" + (onPaper && !dark ? Colors.paperLightLink : Colors.accent) + "; text-decoration:none; font-weight:bold" }
-    // after each date: a small calendar icon (the shell's Nerd Font; the message's own font has none)
-    readonly property string dateMark: '<span style="font-family:\'' + Properties.fontFamily + '\'; font-size:small">\u00a0󰃭</span>'
+    // after each date: a small calendar icon (the shell's Nerd Font; the message's own font has none),
+    // a space on both sides so it doesn't stick to the next word
+    readonly property string dateMark: '<span style="font-family:\'' + Properties.fontFamily + '\'; font-size:small">\u00a0󰃭\u00a0</span>'
     function dateLabel(d) {
         const s = new Date(d.start)
+        // several days (all-day, end = the day after the last): "Wed 19 – Fri 21 May"
+        if (d.allDay && d.end - d.start > 86400000 * 1.5) {
+            const l = new Date(d.end - 43200000)
+            return Qt.formatDate(s, s.getMonth() === l.getMonth() ? "ddd d" : "ddd d MMM") + " – " + Qt.formatDate(l, "ddd d MMM")
+        }
         return Qt.formatDate(s, "ddd d MMM") + (d.allDay ? "" : "  " + Qt.formatTime(s, "HH:mm") + (d.end ? "–" + Qt.formatTime(new Date(d.end), "HH:mm") : ""))
     }
 
@@ -623,7 +629,9 @@ Rectangle {
                 color: root.darkPaper ? Colors.paperDarkText : root.dark ? Colors.fade(0.88) : Colors.paperLightText
                 selectionColor: root.darkPaper ? Colors.paperDarkSelection : root.dark ? Colors.fade(0.28) : Colors.paperLightSelection
                 selectedTextColor: root.darkPaper ? Colors.neutral(1) : root.dark ? Colors.ink : Colors.paperLightText
-                font.pixelSize: Tokens.font.body
+                // reading size: a mail without a fixed layout reads a step bigger than the UI (like
+                // on a phone); a designed layout keeps the size it was made for
+                font.pixelSize: paper.layout ? Tokens.font.body : Tokens.font.label
                 onLinkActivated: link => root.openLink(link)
                 LinkHover { view: htmlView; onLinkChanged: root.hoverLinkAt(link) }
                 TapHandler { acceptedButtons: Qt.RightButton; onTapped: (p, b) => root.linkMenuAt(htmlView, p.position.x, p.position.y) }
@@ -642,7 +650,7 @@ Rectangle {
             text: visible ? MailUtil.linkDates(root.textHtml(root.body.text), Date.now(), root.dateStyle(false), root.dateMark) : ""
             color: Colors.fade(0.88)
             selectionColor: Colors.fade(0.28)
-            font.pixelSize: Tokens.font.body
+            font.pixelSize: Tokens.font.label     // reading size, like the HTML view
             font.family: Properties.fontFamily
             onLinkActivated: link => root.openLink(link)
             LinkHover { view: textView; onLinkChanged: root.hoverLinkAt(link) }

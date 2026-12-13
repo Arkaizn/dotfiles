@@ -352,7 +352,9 @@ const MONTHS = { jan: 0, januar: 0, january: 0, feb: 1, februar: 1, february: 1,
 // [{ start, end, allDay, at, len }] (ms; at / len: where in the text, the time included;
 // all: every one, the same date again too, no limit). 12.11.2026, 12.11., 2026-11-12,
 // 12. November (2026), November 12(, 2026), 12 November 2026 — then "14:00", "um 14 Uhr",
-// "2 pm", "14:00–15:30". Quoted lines (> …) are skipped.
+// "2 pm", "14:00–15:30". Quoted lines (> …) are skipped. Ranges of days are one entry
+// (allDay, end = the day after the last, like the calendar): "19.–21.05.2027",
+// "19. bis 21. Mai", "19.05. – 21.05.2027", "May 19–21, 2027", "12.11.2026 bis 14.11.2026".
 function findDates(text, now, max, all) {
     const t = String(text || "").split("\n").map(l => /^\s*>/.test(l) ? " ".repeat(l.length) : l).join("\n")
     const today = new Date(now); today.setHours(0, 0, 0, 0)
@@ -364,7 +366,8 @@ function findDates(text, now, max, all) {
         { re: new RegExp("\\b" + mon + "\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b", "g"), f: m => [m[3] ? +m[3] : 0, MONTHS[m[1].toLowerCase()], +m[2]] }
     ]
     const found = []
-    for (const p of pats) {
+    for (let pi = 0; pi < pats.length; pi++) {
+        const p = pats[pi]
         p.re.lastIndex = 0
         let m
         while ((m = p.re.exec(t))) {
@@ -380,7 +383,9 @@ function findDates(text, now, max, all) {
             const tm = /^[^\S\n]*(?:,|um|ab|at|from|von|,?\s*\w{0,3}\.?)?[^\S\n]*(\d{1,2})(?:[:.](\d{2}))?[^\S\n]*(uhr|h\b|am|pm)?(?:[^\S\n]*(?:-|–|bis|to)[^\S\n]*(\d{1,2})(?:[:.](\d{2}))?[^\S\n]*(uhr|h\b|am|pm)?)?/i.exec(after)
             const hourOf = (h, ap) => { h = +h; if (/pm/i.test(ap || "") && h < 12) h += 12; if (/am/i.test(ap || "") && h === 12) h = 0; return h }
             let start = date.getTime(), end = 0, allDay = true, len = m[0].length
-            if (tm && (tm[2] !== undefined || tm[3]) && +tm[1] < 24 && +(tm[2] || 0) < 60) {
+            // "14.11." / "14.11.2026" right after is the next date, not 14:11 ("12.11. bis 14.11.2026")
+            const asDate = tm && /\d\.\d{2}$/.test(tm[0].replace(/\s+$/, "")) && after.charAt(tm[0].replace(/\s+$/, "").length) === "."
+            if (tm && !asDate && (tm[2] !== undefined || tm[3]) && +tm[1] < 24 && +(tm[2] || 0) < 60) {
                 len += tm[0].replace(/\s+$/, "").length
                 const s = new Date(date); s.setHours(hourOf(tm[1], tm[3] || tm[6]), +(tm[2] || 0), 0, 0)
                 start = s.getTime(); allDay = false
@@ -389,15 +394,69 @@ function findDates(text, now, max, all) {
                     if (e > s) end = e.getTime()
                 }
             }
-            found.push({ start: start, end: end, allDay: allDay, at: m.index, len: len })
+            found.push({ start: start, end: end, allDay: allDay, at: m.index, len: len,
+                         day: date, yearGiven: !!y, pat: pi })
         }
     }
     found.sort((a, b) => a.at - b.at)
+    joinRanges(t, found)
+    for (const f of found) { delete f.day; delete f.yearGiven; delete f.pat }
     if (all) return found
     const out = []
     for (const f of found)
         if (!out.some(o => o.start === f.start)) out.push(f)
     return out.slice(0, max || 3)
+}
+
+// findDates' days → ranges, in place (see there). found: sorted by position, with
+// day (Date), yearGiven, pat (0 ISO, 1 dd.mm., 2 "dd Month", 3 "Month dd")
+const RANGE_SEP = "(?:-|–|—|bis(?:[^\\S\\n]+(?:zum|und[^\\S\\n]+mit))?|to|until|through|till)"
+function joinRanges(t, found) {
+    const DAY = 86400000
+    const nextDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+    const span = (s, e) => s < e && e - s <= 366 * DAY
+    const setRange = (f, s, last) => { f.start = s.getTime(); f.end = nextDay(last); f.allDay = true }
+    // two dates with only a range word between them: "19.05. – 21.05.2027"
+    for (let i = 0; i + 1 < found.length; i++) {
+        const a = found[i], b = found[i + 1]
+        if (!a.allDay || !b.allDay || a.end || b.end) continue
+        if (!new RegExp("^[^\\S\\n]*" + RANGE_SEP + "[^\\S\\n]*$", "i").test(t.slice(a.at + a.len, b.at))) continue
+        let s = a.day
+        if (!a.yearGiven) {
+            s = new Date(b.day.getFullYear(), s.getMonth(), s.getDate())
+            if (s > b.day) s = new Date(b.day.getFullYear() - 1, s.getMonth(), s.getDate())
+        }
+        if (!span(s.getTime(), b.day.getTime())) continue
+        setRange(a, s, b.day)
+        a.len = b.at + b.len - a.at
+        found.splice(i + 1, 1)
+    }
+    for (const f of found) {
+        if (!f.allDay || f.end) continue
+        // a bare day before it: "19.–21.05.2027", "19. bis 21. Mai"
+        if (f.pat === 1 || f.pat === 2) {
+            const before = t.slice(Math.max(0, f.at - 20), f.at)
+            const m = new RegExp("(?:^|[^\\d.:,/])(\\d{1,2})\\.?[^\\S\\n]*" + RANGE_SEP + "[^\\S\\n]*$", "i").exec(before)
+            if (m && +m[1] >= 1 && +m[1] < f.day.getDate()) {
+                const s = new Date(f.day.getFullYear(), f.day.getMonth(), +m[1])
+                const back = before.length - m.index - (m[0].length - m[0].replace(/^[^\d]/, "").length)
+                setRange(f, s, f.day)
+                f.at -= back; f.len += back
+                continue
+            }
+        }
+        // a bare day after it: "May 19–21, 2027"
+        if (f.pat === 3) {
+            const m = new RegExp("^[^\\S\\n]*" + RANGE_SEP + "[^\\S\\n]*(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?[^\\S\\n]+(\\d{4})\\b)?", "i").exec(t.slice(f.at + f.len))
+            if (m && +m[1] > f.day.getDate() && +m[1] <= 31) {
+                const y = m[2] ? +m[2] : f.day.getFullYear()
+                const s = new Date(y, f.day.getMonth(), f.day.getDate()), e = new Date(y, f.day.getMonth(), +m[1])
+                if (e.getMonth() !== s.getMonth()) continue
+                setRange(f, s, e)
+                f.len += m[0].length
+            }
+        }
+    }
 }
 
 // the dates in a message's HTML as links (qsdate:start-end-allDay), so a click on one makes a

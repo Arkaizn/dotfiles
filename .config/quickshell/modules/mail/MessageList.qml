@@ -382,7 +382,7 @@ ColumnLayout {
             model: root.rows
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: SlimScrollBar {}
+            ScrollBar.vertical: SlimScrollBar { stayScrolled: true }   // stays while not at the top
             SmoothWheel { flick: list; step: 140 }
             // sideways two-finger swipes on a row (root.swipeBy); everything else goes on to SmoothWheel
             WheelHandler {
@@ -451,6 +451,45 @@ ColumnLayout {
             // hover: one plain tint under the rows that slides to the hovered one (a small
             // squash on the way), like the pages of the mail settings. The rows point it
             // at their card; leaving the list fades it out where it is.
+            // the open mail: one accent tint under the rows that slides from the old row to
+            // the new one (a small squash on the way) and follows its row while the list
+            // moves (rows leaving, new mail); nothing open → it fades out where it is
+            Rectangle {
+                id: selGlow
+                parent: list.contentItem
+                property Item card: null
+                property real holdY: 0
+                readonly property real cardY: card ? card.parent.y + card.y : holdY
+                onCardYChanged: if (card) holdY = cardY
+                property real fromY: 0
+                property real t: 1
+                function show(c) {
+                    if (card === c) return
+                    const jump = !card || opacity < 0.05 || Anim.scale <= 0
+                    fromY = jump ? c.parent.y + c.y : y
+                    card = c
+                    if (jump) { slide.stop(); t = 1 } else slide.restart()
+                }
+                // the old row lets go before or after the new one takes it (binding order):
+                // let go only once the change is through, so the new row sees the old
+                // position and slides from it
+                function drop(c) { if (card === c) Qt.callLater(release) }
+                function release() { if (card && !card.parent.sel) dropNow(card) }
+                function dropNow(c) { if (card === c) { slide.stop(); t = 1; card = null } }
+                NumberAnimation { id: slide; target: selGlow; property: "t"; from: 0; to: 1; duration: Anim.slow; easing.type: Anim.emphasized }
+                y: fromY + (cardY - fromY) * t
+                z: -1
+                x: 2
+                width: list.width - 8
+                height: 74
+                radius: Tokens.radius.lg
+                color: Colors.alpha(Colors.accent, 0.16)
+                opacity: card ? 1 - card.parent.gone : 0
+                scale: slide.running ? 0.98 : 1
+                Behavior on opacity { NumberAnimation { duration: Anim.normal } }
+                Behavior on scale { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+            }
+
             Rectangle {
                 id: hoverGlow
                 // in the scrolling content (a ListView keeps its own children in place,
@@ -499,8 +538,11 @@ ColumnLayout {
                     if (leaving) { rowIn.stop(); arriveAnim.stop(); arriveY = 0; opacity = 1; scale = 1; leaveAnim.restart() }
                     else { leaveAnim.stop(); gone = 0 }
                 }
-                ListView.onReused: { leaveAnim.stop(); arriveAnim.stop(); dotIn.stop(); dotOut.stop(); starPop.stop(); dot.pop = 1; starIcon.scale = 1; gone = leaving ? 1 : 0; playEvent() }
-                Component.onCompleted: playEvent()
+                onSelChanged: syncSel()
+                function syncSel() { if (sel) selGlow.show(card); else selGlow.drop(card) }
+                ListView.onPooled: selGlow.dropNow(card)
+                ListView.onReused: { syncSel(); leaveAnim.stop(); arriveAnim.stop(); dotIn.stop(); dotOut.stop(); starPop.stop(); dot.pop = 1; starIcon.scale = 1; gone = leaving ? 1 : 0; playEvent() }
+                Component.onCompleted: { syncSel(); playEvent() }
                 // root.rowEvents for this row: it comes (back) in
                 readonly property var ev: root.rowEvents[r.key] ?? null
                 onEvChanged: playEvent()
@@ -620,9 +662,8 @@ ColumnLayout {
                         opacity: 0.2 * Math.min(1, row.gone * 4)
                     }
                     radius: Tokens.radius.lg
-                    color: row.picked ? Colors.alpha(Colors.accent, 0.24)
-                         : row.sel ? Colors.alpha(Colors.accent, 0.16)
-                         : "transparent"
+                    // the open mail's tint is selGlow (it slides between rows)
+                    color: row.picked ? Colors.alpha(Colors.accent, 0.24) : "transparent"
                     Behavior on color { ColorAnimation { duration: Anim.instant } }
 
                     // hover of the whole row, the action buttons included: the list's
@@ -732,7 +773,8 @@ ColumnLayout {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: (row.r.draft ? row.r.draft.subject : row.r.subject) || "(no subject)"
+                                    // one line: older cached subjects can still hold a folded header's line break
+                                    text: String((row.r.draft ? row.r.draft.subject : row.r.subject) || "(no subject)").replace(/\s*[\r\n]+\s*/g, " ")
                                     color: Colors.fade((row.r.unread ?? 0) > 0 ? 0.9 : 0.72)
                                     font.pixelSize: Tokens.font.small
                                     font.bold: (row.r.unread ?? 0) > 0
@@ -757,7 +799,9 @@ ColumnLayout {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: row.r.draft ? (row.r.draft.text || "").replace(/\s+/g, " ").slice(0, 160) : (row.m.preview || " ")
+                                text: row.r.draft ? (row.r.draft.text || "").replace(/\s+/g, " ").slice(0, 160) : (row.m.preview || "")
+                                // no preview: the line goes, sender and subject sit in the middle of the row
+                                visible: text.trim() !== ""
                                 color: Colors.textMuted
                                 font.pixelSize: Tokens.font.caption
                                 font.family: Properties.fontFamily

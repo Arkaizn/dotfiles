@@ -765,6 +765,25 @@ test("MailUtil.findDates", () => {
     assert.equal(MU.findDates("Version 1.2.3, 12.50 CHF, gestern 01.10.2026", now).length, 0)
     assert.equal(MU.findDates("> am 12.11.2026 um 9:00\nneu", now).length, 0)              // quoted
     assert.equal(MU.findDates("12.11.2026 und nochmal 12.11.2026", now).length, 1)
+    // ranges of days: one all-day entry, end = the day after the last (like the calendar)
+    const range = (txt, s, e, shown) => {
+        const r = MU.findDates(txt, now)
+        assert.equal(r.length, 1, txt)
+        assert.deepEqual([r[0].start, r[0].end, r[0].allDay], [s, e, true], txt)
+        if (shown) assert.equal(txt.substr(r[0].at, r[0].len), shown, txt)
+    }
+    range("vom 19.-21.05.2027 in Bern", at(2027, 4, 19), at(2027, 4, 22), "19.-21.05.2027")
+    range("vom 19.–21.05.2027", at(2027, 4, 19), at(2027, 4, 22))
+    range("19. bis 21. Mai 2027", at(2027, 4, 19), at(2027, 4, 22), "19. bis 21. Mai 2027")
+    range("19.05. – 21.05.2027", at(2027, 4, 19), at(2027, 4, 22), "19.05. – 21.05.2027")
+    range("12.11.2026 bis 14.11.2026", at(2026, 10, 12), at(2026, 10, 15))
+    range("May 19–21, 2027", at(2027, 4, 19), at(2027, 4, 22), "May 19–21, 2027")
+    range("30.12.2026 - 02.01.2027", at(2026, 11, 30), at(2027, 0, 3))
+    // not ranges: a single date stays one day; "bis" before a date alone is a deadline
+    f = MU.findDates("gültig bis 21.05.2027", now)
+    assert.deepEqual([f[0].start, f[0].end], [at(2027, 4, 21), 0])
+    f = MU.findDates("Auftrag 4815-21.05.2027", now)
+    assert.equal(f[0].end, 0)                                      // part of a longer number: no range
 })
 
 test("MailUtil.linkDates: dates in the HTML become qsdate: links", () => {
@@ -778,6 +797,9 @@ test("MailUtil.linkDates: dates in the HTML become qsdate: links", () => {
     const d = MU.parseDateLink("qsdate:" + t + "-0-0")
     assert.deepEqual([d.start, d.end, d.allDay], [t, 0, false])
     assert.equal(MU.parseDateLink("https://x.org"), null)
+    // a range is one link over all of it
+    const r = MU.linkDates("<p>vom 19.-21.05.2027 in Bern</p>", now, "")
+    assert.ok(r.includes('<a href="qsdate:' + new Date(2027, 4, 19).getTime() + "-" + new Date(2027, 4, 22).getTime() + '-1">19.-21.05.2027</a>'), r)
 })
 
 const TC = load("ThemeCheck.js")

@@ -241,7 +241,7 @@ Rectangle {
             id: subjectText
             transform: Translate { id: subjectShift }
             Layout.fillWidth: true
-            text: root.row?.subject || root.latest?.subject || "(no subject)"
+            text: String(root.row?.subject || root.latest?.subject || "(no subject)").replace(/\s*[\r\n]+\s*/g, " ")
             color: Colors.ink
             font.pixelSize: Tokens.font.title
             font.bold: true

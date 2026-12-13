@@ -68,6 +68,12 @@ window-rule {
 }
 
 window-rule {
+    match app-id=r#"^fortniteclient-win64-shipping\.exe$"#
+    open-on-output "DP-2"
+    open-fullscreen true
+}
+
+window-rule {
     match app-id="ONLYOFFICE"
     match app-id="RemoteDesktopManager"
     clip-to-geometry true

@@ -119,7 +119,6 @@ Scope {
                     MailStore.openFile(p.file, res => {
                         if (!res.ok) { MailStore.lastError = res.error; return }
                         win.row = res.row
-                        list.selected = ""
                     })
                 } else if (p.message) {
                     const m = MailStore.byId[p.message]
@@ -165,7 +164,7 @@ Scope {
                 if (!win.row || !ks.includes(win.row.key)) return
                 const k = MailUtil.nextKey(list.keys, Object.keys(list.leaving), win.row.key)
                 const r = k ? list.rows.find(x => x.key === k) : null
-                if (r && !r.draft) { win.row = r; list.selected = r.key }
+                if (r && !r.draft) win.row = r
                 else reader.dismiss()
             }
 
@@ -342,10 +341,12 @@ Scope {
                             Layout.fillHeight: true
                             view: root.view
                             title: win.viewTitle
+                            // only this binding sets it: assigning list.selected anywhere breaks it and
+                            // the highlight stops following the open mail
                             selected: win.row?.key ?? ""
                             onOpened: r => { win.row = r; keys.forceActiveFocus() }
                             onDraftOpened: d => { win.fromPointer(); composer.openDraft(d) }
-                            onPickedGone: ks => { if (win.row && ks.includes(win.row.key)) { win.row = null; list.selected = "" } }
+                            onPickedGone: ks => { if (win.row && ks.includes(win.row.key)) win.row = null }
                             onRemoving: ks => win.followRemoval(ks)
                         }
 
@@ -393,7 +394,7 @@ Scope {
                             onReply: (m, all) => { win.fromPointer(); composer.reply(m, all) }
                             onForward: m => { win.fromPointer(); composer.forward(m) }
                             onViewAttachment: (m, atts, i) => viewer.show(m, atts, i)
-                            onClosed: { win.row = null; list.selected = ""; keys.forceActiveFocus() }
+                            onClosed: { win.row = null; keys.forceActiveFocus() }
                             onAct: (what, arg) => win.take(what, arg)
                         }
                     }

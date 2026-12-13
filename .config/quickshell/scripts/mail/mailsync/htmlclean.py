@@ -164,6 +164,19 @@ class _Sanitizer(HTMLParser):
         self.bg.append([tag, own])
         return kept
 
+    @staticmethod
+    def css_width(kept):
+        """A table sized only by CSS (`style="width:560px"`, `width:100%`) gets it as an
+        attribute: Qt's rich text ignores a table's CSS width and shrinks it to its narrowest,
+        so the text wrapped a word or a letter per line. Not for cells: Qt gives a 100 % cell
+        the whole row, and fixed cell widths add up past the table, both crush the
+        neighbouring cells to a letter per line (2026-12-04, checked on 77 cached mails)"""
+        st = next((a for a in kept if a.startswith("style=")), "")
+        w = None
+        for m in re.finditer(r"(?:^|;|&quot;|\")\s*width\s*:\s*(\d+(?:\.\d+)?)\s*(px|%)", html.unescape(st), re.I):
+            w = m.group(1) + ("%" if m.group(2) == "%" else "")
+        return [f'width="{w}"'] if w else []
+
     def hidden(self, style):
         st = style or ""
         if self.HIDDEN.search(st):
@@ -244,8 +257,31 @@ class _Sanitizer(HTMLParser):
             kept.append(f'{k}="{html.escape(v, quote=True)}"')
         if tag == "img" and not any(a.startswith("src=") for a in kept):
             return
+        if tag == "table" and not any(a.startswith("width=") for a in kept):
+            kept += self.css_width(kept)
         if tag in ("table", "tr", "td", "th") and not closed:
             kept = self.inherit_bg(tag, kept)
+        # <font size="2">: Qt lets it win over the sizes set inside (Outlook wraps every
+        # line in one around its own 10 pt span), a browser doesn't. As CSS it behaves.
+        if tag == "font":
+            sz = next((i for i, a in enumerate(kept) if a.startswith("size=")), None)
+            if sz is not None:
+                px = font_size_px(html.unescape(kept.pop(sz)[6:-1]))
+                if px:
+                    st = next((i for i, a in enumerate(kept) if a.startswith("style=")), None)
+                    if st is None:
+                        kept.append(f'style="font-size:{px}px"')
+                    else:
+                        kept[st] = kept[st][:7] + f"font-size:{px}px;" + kept[st][7:]
+        # Outlook / Word: every line is a <p class="MsoNormal">, spaced by its dropped <style>
+        # (margin:0); without it Qt puts a paragraph's gap under every line
+        if tag in ("p", "div", "li") and re.search(r"\bMso(Normal|ListParagraph|PlainText)\b",
+                                                   dict((k.lower(), v) for k, v in attrs if k).get("class") or "", re.I):
+            st = next((i for i, a in enumerate(kept) if a.startswith("style=")), None)
+            if st is None:
+                kept.append('style="margin:0"')
+            elif not re.search(r"(^|;|\")\s*margin(-top|-bottom)?\s*:", html.unescape(kept[st]), re.I):
+                kept[st] = kept[st][:7] + "margin:0;" + kept[st][7:]
         self.out.append(f"<{tag}{' ' if kept else ''}{' '.join(kept)}{' /' if closed else ''}>")
 
     def handle_startendtag(self, tag, attrs):
@@ -405,6 +441,43 @@ def localize_images(out_html, cache):
     return IMG_TAG.sub(swap, out_html)
 
 
+FONT_PX = {1: 10, 2: 13, 3: 16, 4: 18, 5: 24, 6: 32, 7: 48}     # <font size> as browsers draw it
+
+
+def font_size_px(v):
+    """<font size="2"> / "+1" / "-1" → px, or None"""
+    m = re.fullmatch(r"\s*([+-]?)(\d)\s*", v or "")
+    if not m:
+        return None
+    n = int(m.group(2))
+    n = 3 + n if m.group(1) == "+" else 3 - n if m.group(1) == "-" else n
+    return FONT_PX[max(1, min(7, n))]
+
+
+READ_PX = 16        # 12 pt (Outlook's normal size): below it, a mail's text sizes move up toward it
+PULL = 0.6          # how far of the way (1: all of it, everything small becomes 12 pt)
+
+
+def zoom_sizes(out, width):
+    """A mail written in a mail program (no fixed layout) shows its small text a bit bigger,
+    so it reads like on a phone: Outlook's 10 pt Arial and 8 pt signatures were tiny next to
+    the window. Sizes below 12 pt move most of the way up to it and keep their order
+    (10 pt → 11.2, 8 pt → 10.4); a designed layout (newsletters, fixed width) stays as it is."""
+    if width >= 360:            # like the reader: a layout from 360 px on (MessageCard paper.layout)
+        return out
+
+    def grow(m):
+        v = float(m.group(2))
+        pt = m.group(3).strip().lower() == "pt"
+        px = v * 4 / 3 if pt else v
+        if px >= READ_PX or px < 4:
+            return m.group(0)
+        px = READ_PX - (READ_PX - px) * (1 - PULL)
+        v = px * 3 / 4 if pt else px
+        return m.group(1) + f"{v:.1f}".rstrip("0").rstrip(".") + m.group(3)
+    return re.sub(r"(font-size\s*:\s*)([\d.]+)(\s*(?:px|pt)\b)", grow, out, flags=re.I)
+
+
 def sanitize_html(s, allow_remote=False, cids=None, adapt=False):
     """-> (html, number of remote things blocked). adapt: the sender's colors turned dark (dark mode)"""
     out = sanitize(s, allow_remote, cids, adapt)
@@ -420,4 +493,5 @@ def sanitize(s, allow_remote=False, cids=None, adapt=False):
         p.close()
     except Exception:
         return {"html": html.escape(html_to_text(s)).replace("\n", "<br>"), "blocked": 0, "width": 0}
-    return {"html": "".join(p.out), "blocked": p.blocked, "width": p.width}
+    out = "".join(p.out)
+    return {"html": zoom_sizes(out, p.width), "blocked": p.blocked, "width": p.width}

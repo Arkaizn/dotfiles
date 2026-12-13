@@ -74,12 +74,15 @@ def preview_part(parts):
 
 
 def decode_header(v):
+    """-> one line: a long header folded over lines ("…Ittara\r\n Honki…") is unfolded,
+    else the subject showed on two lines in the list"""
     if v is None:
         return ""
     try:
-        return str(email.header.make_header(email.header.decode_header(str(v)))).strip()
+        s = str(email.header.make_header(email.header.decode_header(str(v))))
     except Exception:
-        return str(v).strip()
+        s = str(v)
+    return re.sub(r"\s*[\r\n]+\s*", " ", s).strip()
 
 
 def addresses(v):
