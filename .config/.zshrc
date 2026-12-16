@@ -21,4 +21,12 @@ export EDITOR='vim'
 alias ff='clear && fastfetch' 
 
 wal -R -n > /dev/null 2>&1
-ff
+# Outside a graphical session (herdr panes restored at login, tty, ssh)
+# fastfetch looks for displays through libdrm and opens /dev/dri/card1. Before
+# niri is up that makes it DRM master, and niri then starts without a screen
+# ("Device or resource busy") until a VT switch. sysfs-only never opens it.
+if [[ -n $WAYLAND_DISPLAY || -n $DISPLAY ]]; then
+    ff
+else
+    clear && fastfetch --ds-force-drm sysfs-only
+fi
