@@ -1,0 +1,1 @@
+Error: Connection activation failed: 802.1X supplicant failed: server certificate rejected (domain-suffix-match).

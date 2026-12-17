@@ -19,7 +19,9 @@ Pressable {
     property string icon: ""
     property string label: ""
     property bool current: false
-    property bool muted: false            // a bookmark whose folder is gone, a place that can't open yet
+    property bool muted: false            // a bookmark whose folder is gone, a place that can't open yet,
+                                          // a share that isn't answering
+    property bool pending: false          // a share being checked: its icon a little fainter (no spinner)
     property real used: -1                // 0…1: how full the drive is (a bar under the name), -1 none
     property Item glow: null
     signal context(real x, real y)        // right-click, where in the row
@@ -117,11 +119,15 @@ Pressable {
             Layout.preferredHeight: Tokens.font.label + Tokens.space.s2
             sourceSize: Qt.size((Tokens.font.label + Tokens.space.s2) * 2, (Tokens.font.label + Tokens.space.s2) * 2)
             source: e.iconSource
+            opacity: e.muted ? 0.45 : e.pending ? 0.6 : 1
+            Behavior on opacity { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
         }
         Text {
             visible: e.iconSource === "" && e.dot.a === 0
             text: e.icon
-            color: e.current ? Colors.onFill(true, Colors.accent) : e.tint.a > 0 ? Colors.alpha(e.tint, e.muted ? 0.4 : 0.9) : Colors.fade(e.muted ? 0.3 : 0.55)
+            color: e.current ? Colors.onFill(true, Colors.accent) : e.tint.a > 0 ? Colors.alpha(e.tint, e.muted ? 0.4 : e.pending ? 0.6 : 0.9)
+                 : Colors.fade(e.muted ? 0.3 : e.pending ? 0.4 : 0.55)
+            Behavior on color { ColorAnimation { duration: Anim.normal; easing.type: Anim.standard } }
             font.pixelSize: Tokens.font.label
             font.family: Properties.fontFamily
         }
@@ -132,6 +138,7 @@ Pressable {
                 Layout.fillWidth: true
                 text: e.label
                 color: e.current ? Colors.onFill(true, Colors.ink) : Colors.fade(e.muted ? 0.4 : 0.78)
+                Behavior on color { ColorAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                 font.pixelSize: Tokens.font.small
                 font.bold: e.current
                 font.family: Properties.fontFamily

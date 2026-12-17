@@ -5,11 +5,14 @@ import qs.components
 import qs.services
 import qs.services.lib
 import "lib/FmFormat.js" as FmFormat
+import "lib/FmProgress.js" as FmProgress
 
 // The toolbar's operations button (shown while something runs, and a minute
 // after): a bar of the overall progress under it; click → each operation with
-// its progress, time left, pause / resume, stop.
+// its progress, speed, time left, pause / resume, stop.
 //   JobsButton { ops }
+// Bars only move forward (FmProgress: shown), rows live as long as their job
+// (a progress line changes values, never rebuilds a row): spec 001.
 IconButton {
     id: root
 
@@ -17,10 +20,11 @@ IconButton {
 
     required property var ops
     readonly property var running: ops.jobs.filter(j => j.state === "running")
+    // the toolbar's bar: the running jobs plus those that ended while they ran (as full),
+    // so one finishing doesn't pull the bar back; only a new job may
     readonly property real fraction: {
-        let b = 0, t = 0, d = 0, n = 0
-        for (const j of running) { b += j.bytes; t += j.totalBytes; d += j.done; n += j.total }
-        return t > 0 ? b / t : n > 0 ? d / n : 0
+        const from = Math.min(...running.map(j => j.started))
+        return FmProgress.aggregate(ops.jobs.filter(j => j.state === "running" || (j.doneAt ?? 0) >= from))
     }
 
     visible: ops.jobs.length > 0
@@ -37,7 +41,21 @@ IconButton {
             const n = root.ops.jobs.length
             if (n > root._seen && root.ops.jobs[n - 1]?.state === "running" && root.visible) pulse.restart()
             root._seen = n
+            root._sync()
         }
+    }
+    Component.onCompleted: _sync()
+
+    // the popup's rows: one per job id, newest first; only a new or a gone job changes it
+    ListModel { id: rows }
+    function _sync() {
+        const ids = root.ops.jobs.map(j => j.id)
+        for (let i = rows.count - 1; i >= 0; i--)
+            if (!ids.includes(rows.get(i).jobId)) rows.remove(i)
+        const have = []
+        for (let i = 0; i < rows.count; i++) have.push(rows.get(i).jobId)
+        for (const id of ids)
+            if (!have.includes(id)) rows.insert(0, { jobId: id })
     }
     SequentialAnimation {
         id: pulse
@@ -55,31 +73,18 @@ IconButton {
         radius: Tokens.radius.xs
         color: Colors.fade(0.12)
         Rectangle {
-            width: parent.width * root.fraction
+            // the fraction animates (not the width): a new layout width doesn't slide, and a
+            // Behavior skips the first value, so nothing grows up from zero
+            property real f: root.fraction
+            Behavior on f { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+            width: parent.width * f
             height: parent.height
             radius: parent.radius
             color: Colors.accent
-            Behavior on width { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
         }
     }
 
-    function eta(j) {
-        const secs = (Date.now() - j.started) / 1000
-        if (j.totalBytes <= 0 || j.bytes <= 0 || secs < 2) return ""
-        const left = (j.totalBytes - j.bytes) / (j.bytes / secs)
-        return left < 60 ? Math.ceil(left) + " s left" : Math.ceil(left / 60) + " min left"
-    }
-    function detail(j) {
-        if (j.state === "failed") return j.error
-        if (j.state === "cancelled") return "Stopped"
-        if (j.state === "done") return "Done"
-        const parts = []
-        if (j.totalBytes > 0) parts.push(Format.bytes(j.bytes) + " of " + Format.bytes(j.totalBytes))
-        else if (j.total > 0) parts.push(j.done + " of " + j.total)
-        if (j.paused) parts.push("paused")
-        else { const e = eta(j); if (e) parts.push(e) }
-        return parts.join("  ·  ")
-    }
+    function detail(j) { return FmProgress.detail(j, b => Format.bytes(b)) }
 
     Popup {
         id: pop
@@ -98,12 +103,8 @@ IconButton {
         }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.instant } }
 
-        // the times left move on
-        Timer { interval: 1000; repeat: true; running: pop.opened && root.running.length > 0; onTriggered: list.tick++ }
-
         contentItem: ColumnLayout {
             id: list
-            property int tick: 0
             spacing: Tokens.space.s10
             Text {
                 text: "OPERATIONS"
@@ -114,19 +115,22 @@ IconButton {
                 font.family: Properties.fontFamily
             }
             Repeater {
-                model: root.ops.jobs.slice().reverse()
+                model: rows
                 ColumnLayout {
                     id: job
-                    required property var modelData
+                    required property int jobId
+                    // the job's current values; {} for the moment it is gone and its row not yet
+                    readonly property var modelData: { root.ops.jobs; return root.ops.job(jobId) ?? ({}) }
                     Layout.fillWidth: true
                     spacing: Tokens.space.s4
                     readonly property bool live: modelData.state === "running"
+                    readonly property bool flushing: live && modelData.phase === "flush"
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.space.s6
                         Text {
                             Layout.fillWidth: true
-                            text: job.modelData.label
+                            text: job.modelData.label ?? ""
                             color: Colors.fade(0.88)
                             font.pixelSize: Tokens.font.small
                             font.family: Properties.fontFamily
@@ -134,13 +138,15 @@ IconButton {
                             textFormat: Text.PlainText
                         }
                         IconButton {
-                            visible: job.live
+                            visible: job.live && !job.flushing
                             implicitWidth: Tokens.size.controlSmall; implicitHeight: Tokens.size.controlSmall; iconSize: Tokens.icon.sm
                             icon: job.modelData.paused ? "󰐊" : "󰏤"
                             tooltip: job.modelData.paused ? "Go on" : "Pause"
                             onClicked: root.ops.pause(job.modelData.id, !job.modelData.paused)
                         }
                         IconButton {
+                            // finishing can't be stopped: the files are complete already
+                            visible: !job.flushing
                             implicitWidth: Tokens.size.controlSmall; implicitHeight: Tokens.size.controlSmall; iconSize: Tokens.icon.sm
                             icon: "󰅖"
                             tooltip: job.live ? "Stop" : "Remove from the list"
@@ -154,19 +160,19 @@ IconButton {
                         radius: height / 2
                         color: Colors.fade(0.1)
                         Rectangle {
-                            readonly property real f: job.modelData.totalBytes > 0 ? job.modelData.bytes / job.modelData.totalBytes
-                                                     : job.modelData.total > 0 ? job.modelData.done / job.modelData.total : 0
-                            width: parent.width * Math.min(1, f)
+                            // only forward (shown never drops); the fraction animates, see the toolbar bar
+                            property real f: Math.min(1, job.modelData.shown ?? 0)
+                            Behavior on f { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+                            width: parent.width * f
                             height: parent.height
                             radius: parent.radius
-                            color: job.modelData.paused ? Colors.warning : Colors.accent
-                            Behavior on width { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+                            color: job.modelData.paused || job.modelData.stalled ? Colors.warning : Colors.accent
                         }
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: { list.tick; return root.detail(job.modelData) + (job.live && job.modelData.current ? "  ·  " + FmFormat.shown(job.modelData.current) : "") }
-                        color: job.modelData.state === "failed" ? Colors.danger : Colors.fade(0.5)
+                        text: { return root.detail(job.modelData) + (job.live && !job.flushing && job.modelData.current ? "  ·  " + FmFormat.shown(job.modelData.current) : "") }
+                        color: job.modelData.state === "failed" ? Colors.danger : job.live && job.modelData.stalled ? Colors.warning : Colors.fade(0.5)
                         font.pixelSize: Tokens.font.caption
                         font.family: Properties.fontFamily
                         elide: Text.ElideRight

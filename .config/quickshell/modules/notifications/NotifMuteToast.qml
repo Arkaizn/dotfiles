@@ -6,13 +6,14 @@ import qs.services
 
 // "<app> muted · Undo" under the popups, after muting an app from a popup
 // (Notifs.mutePopup → Notifs.muteNote). Same pill as Mail's undo toast. Stays
-// a few seconds, then fades and its slot closes; Undo takes the rule away again.
+// a few seconds, then fades and its slot closes; Undo puts the rules back as they were.
 Item {
     id: root
 
     property int side: 1                       // 1: popups on the right, -1: on the left
     readonly property var note: Notifs.muteNote
     property string app: ""
+    property var held: null                    // the note itself, for an exact Undo (Notifs.undoMute)
     property bool shown: false
 
     width: parent ? parent.width : 0
@@ -23,6 +24,7 @@ Item {
     onNoteChanged: {
         if (!note) { shown = false; return }
         app = note.app
+        held = note
         shown = true
         stay.restart()
     }
@@ -60,7 +62,7 @@ Item {
             ActionButton {
                 text: "Undo"
                 tooltip: "Show " + root.app + "'s popups again"
-                onClicked: { Notifs.unmuteApp(root.app); root.leave() }
+                onClicked: { Notifs.undoMute(root.held); root.leave() }
             }
         }
     }

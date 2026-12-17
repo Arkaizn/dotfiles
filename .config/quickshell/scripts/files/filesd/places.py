@@ -3,7 +3,10 @@
 Bookmarks stay the flat list in ~/.config/gtk-3.0/bookmarks (GTK file dialogs
 read it too). Changes to it, to user-dirs.dirs and to the mounts send a
 "places" event; the UI asks again. Free space is looked up for local file
-systems only: statvfs on a dead network share would hang.
+systems only: statvfs on a dead network share would hang. For the same reason
+collect() (main loop) touches no path at all: whether a local bookmark's folder
+exists is looked up in the pool (add_space), a bookmark on a share gets the
+share's reachability instead (reach.py, the server fills it in).
 """
 import os
 import re
@@ -11,6 +14,7 @@ import urllib.parse
 
 from gi.repository import Gio, GLib
 
+from . import reach
 from .proto import Fail, send
 
 XDG = [
@@ -21,8 +25,7 @@ XDG = [
     ("Pictures", GLib.UserDirectory.DIRECTORY_PICTURES, "pictures"),
     ("Videos", GLib.UserDirectory.DIRECTORY_VIDEOS, "videos"),
 ]
-NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.gvfsd-fuse",
-              "fuse.rclone", "davfs", "fuse.davfs2", "9p", "afs", "ceph", "glusterfs"}
+NETWORK_FS = reach.NET_FS          # (one list: reach.py)
 
 
 def config_home():
@@ -35,18 +38,7 @@ def bookmarks_file():
 
 def fs_types():
     """mount point → file system type"""
-    out = {}
-    try:
-        with open("/proc/self/mounts", "rb") as f:
-            for line in f.read().splitlines():
-                parts = line.split()
-                if len(parts) >= 3:
-                    # the kernel writes spaces etc. as octal escapes (\040)
-                    raw = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8) & 0xFF]), parts[1])
-                    out[raw.decode("utf-8", "surrogateescape")] = parts[2].decode("ascii", "replace")
-    except OSError:
-        pass
-    return out
+    return reach.fs_types()
 
 
 def local_fs(path, types):
@@ -54,7 +46,7 @@ def local_fs(path, types):
     p = path
     while True:
         if p in types:
-            return types[p] not in NETWORK_FS
+            return not reach.is_net(p, types)
         if p == "/":
             return True
         p = os.path.dirname(p)
@@ -92,7 +84,7 @@ def read_bookmarks():
             path = urllib.parse.unquote(urllib.parse.urlsplit(uri).path, errors="surrogateescape")
             b["path"] = path
             b["name"] = b["label"] or os.path.basename(path.rstrip("/")) or "/"
-            b["missing"] = not os.path.isdir(path)
+            b["missing"] = False          # (add_space looks, for local ones)
         else:
             sp = urllib.parse.urlsplit(uri)
             last = os.path.basename(urllib.parse.unquote(sp.path).rstrip("/"))
@@ -192,12 +184,13 @@ def _icon(gicon):
 
 
 def collect(volumes):
-    """everything but free space (main thread: Gio's volume monitor lives here)"""
+    """everything but free space and what exists (main thread: Gio's volume monitor lives
+    here); touches no folder (add_space does, in the pool, for local ones)"""
     home = os.path.expanduser("~")
     xdg = []
     for name, d, kind in XDG:
         p = GLib.get_user_special_dir(d)
-        if p and os.path.normpath(p) != home and os.path.isdir(p):
+        if p and os.path.normpath(p) != home:
             xdg.append({"name": os.path.basename(p) or name, "path": p, "kind": kind})
     mounts = []
     for m in volumes.get_mounts():
@@ -213,8 +206,13 @@ def collect(volumes):
 
 
 def add_space(result):
-    """free space of / and each local mount (worker thread)"""
+    """free space of / and each local mount, and which local folders exist (worker thread;
+    a share is never touched here: its places carry `reach` instead)"""
     types = fs_types()
+    result["xdg"] = [x for x in result["xdg"] if reach.share_of(x["path"], types) or os.path.isdir(x["path"])]
+    for b in result["bookmarks"]:
+        if "path" in b and "reach" not in b and not b.get("automount"):
+            b["missing"] = not os.path.isdir(b["path"])
     for m in [result["root"]] + result["mounts"]:
         p = m.get("path")
         if p and local_fs(p, types):

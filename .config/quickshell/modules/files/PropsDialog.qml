@@ -13,7 +13,9 @@ import "lib/FmPath.js" as FmPath
 // drive's free space; permissions like Nautilus (who may read / write, run as a
 // program) — yours only; the owner through pkexec (the shell's password prompt).
 // Several selected: how many, their size together.
-//   PropsDialog { backend; onOpenLocation: path => … }   start(paths)
+//   PropsDialog { backend; onOpenLocation: path => … }   start(paths, known?)
+// known: what the view already has of a single item — shown when the item is on a share that
+// isn't answering (spec 005; free space stays empty then)
 Modal {
     id: root
 
@@ -26,20 +28,38 @@ Modal {
     property var du: null                // { size, disk, files, dirs } while / once counted
     property bool counting: false
     property string error: ""
+    property bool offline: false          // its share isn't answering: `known` is what's shown
+    property var known: null
     property int _duId: 0
     readonly property bool single: paths.length === 1
     readonly property bool isDir: single && p !== null && p.dir === true
 
-    function start(list) {
+    function start(list, item) {
         paths = list
-        p = null; du = null; error = ""
+        known = item ?? null
+        p = null; du = null; error = ""; offline = false
         owner.shown = false
         open()
         if (single) load()
         measure()
     }
     function load() {
-        backend.request("props", { path: paths[0] }, { done: res => root.p = res, error: msg => root.error = msg })
+        backend.request("props", { path: paths[0] }, {
+            done: res => root.p = res,
+            error: (msg, code) => {
+                if (code === "offline") {
+                    root.offline = true
+                    const k = root.known
+                    if (k && !k.offline)
+                        root.p = { dir: k.dir, size: k.size, mime: k.type, mtime: k.mtime, link: k.link, target: k.target,
+                                   broken: k.broken, owner: k.owner, group: k.group, lmode: k.mode, mine: false, known: true }
+                    // (counting a folder there would only stall)
+                    if (root._duId) { root.backend.cancel(root._duId); root._duId = 0 }
+                    root.counting = false
+                    root.error = "The server isn't answering: this is what was known before."
+                } else root.error = msg
+            }
+        })
     }
     // folders (and several items): their size, counted through
     function measure() {
@@ -110,7 +130,7 @@ Modal {
             IconButton { icon: "󰅖"; tooltip: "Close"; onClicked: root.close() }
         }
 
-        Banner { visible: root.error !== ""; Layout.fillWidth: true; tone: "error"; text: root.error }
+        Banner { visible: root.error !== ""; Layout.fillWidth: true; tone: root.offline ? "warn" : "error"; text: root.error }
 
         ColumnLayout {
             Layout.fillWidth: true

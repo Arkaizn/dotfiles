@@ -5,7 +5,9 @@ import QtQuick
 // The file manager's backend client: one long-running scripts/files/filesd.py
 // (JSON lines; the protocol is in its header), shared by every window.
 //
-//   request(op, args, { batch: (items, line) => …, progress: m => …, ask: m => …, done: res => …, error: (msg, code) => … })  → id
+//   request(op, args, { batch: (items, line) => …, progress: m => …, ask: m => …, done: res => …, error: (msg, code, line) => … })  → id
+//                              (code "offline": a share that isn't answering — the line has `share`, `why`.
+//                               The backend decides that, with its time limit; nothing here waits on a clock)
 //   cancel(id)                 stops a listing; its error callback gets code "cancelled"
 //   ready                      the backend answered; requests sent before wait in a queue
 //   problem                    "" or why it isn't running (shown as a Banner)
@@ -66,7 +68,7 @@ Scope {
         if (m.type === "ask") { if (cb.ask) cb.ask(m); return }
         delete _pending[m.id]
         if (m.type === "done") { if (cb.done) cb.done(m) }
-        else if (cb.error) cb.error(m.error ?? "failed", m.code ?? "io")
+        else if (cb.error) cb.error(m.error ?? "failed", m.code ?? "io", m)
         else console.warn("filesd:", m.error)
     }
 

@@ -23,6 +23,7 @@ Rectangle {
     required property bool link
     required property bool exec
     required property bool broken
+    required property bool offline       // on a share that isn't answering: name only, dimmed (spec 005)
     property string glyph: ""            // a special folder's own glyph (Downloads, Desktop …), "" = by type
     required property int mode
     required property string key
@@ -63,6 +64,7 @@ Rectangle {
     function onBody(x, y) { return true }
 
     function cell(id) {
+        if (row.offline && id !== "loc") return id === "size" ? "Offline" : id === "type" ? "Not reachable" : ""
         switch (id) {
         case "size": return row.dir ? (row.count >= 0 ? FmFormat.items(row.count) : "—") : Format.bytes(row.size)
         case "loc": return FmFormat.shown(row.loc === "" ? row.here : row.loc)
@@ -80,7 +82,7 @@ Rectangle {
         anchors.leftMargin: Tokens.space.s10
         anchors.rightMargin: Tokens.space.s10
         spacing: Tokens.space.s10
-        opacity: row.faded ? Tokens.alpha.dragged : row.hidden ? 0.6 : 1
+        opacity: row.faded ? Tokens.alpha.dragged : row.offline ? 0.45 : row.hidden ? 0.6 : 1
         Behavior on opacity { NumberAnimation { duration: Anim.normal } }
 
         Item {

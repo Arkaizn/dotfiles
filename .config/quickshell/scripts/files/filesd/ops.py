@@ -1,7 +1,11 @@
 """File operations: copy / move / link, trash and restore, delete, rename, new
 folder / file. Each long one runs in a thread of its own (a big copy never
 takes a listing's worker), reports progress (at most ~10 lines a second), can
-be paused and cancelled, and asks the UI when it can't decide:
+be paused and cancelled, and asks the UI when it can't decide. A copy that
+wrote file data ends by flushing the destination drives (the write cache can
+hold gigabytes for a slow USB stick): its last progress line before "done"
+carries "phase": "flush", and Done comes only once the data is on the drive.
+
 
     {"id": n, "type": "ask", "kind": "conflict", "src": item, "dst": item, "suggest": name}
     {"id": n, "type": "ask", "kind": "error", "path": p, "error": msg}
@@ -16,6 +20,7 @@ replaced file is swapped in only once its copy is complete.
 Names travel as str with surrogate escapes (non-UTF-8 bytes) and go to os.*
 as they are; nothing here runs a shell.
 """
+import ctypes
 import datetime
 import errno
 import os
@@ -105,7 +110,29 @@ class Job:
         self.remembered = {}
         self.done = self.total = self.bytes = self.total_bytes = 0
         self.current = ""
+        self.phase = "copy"        # "flush": the bytes are written, the drive is catching up
+        self.wrote = False         # file data went through the write cache (a flush is due)
         self._last = 0.0
+        # spec 005: a job on a share that stops answering
+        self.shares = ()           # the shares its paths are on (Server sets it)
+        self.last = time.monotonic()   # the last line it sent (or the last sign of life)
+        self.stalled = False       # said "stalled" (nothing for reach.LIMIT s)
+        self.closed = False        # answered already (a cancel of a stalled job): send nothing more
+        self.waiting = False       # a question is open: that isn't a stall
+        self._lock = threading.Lock()
+
+    def out(self, obj):
+        """one line of this job, unless it was answered already; True when it went out"""
+        with self._lock:
+            if self.closed:
+                return False
+            if obj.get("type") in ("done", "error"):
+                self.closed = True
+            self.last = time.monotonic()
+            if self.stalled and obj.get("type") == "progress" and not obj.get("stalled"):
+                self.stalled = False
+            send(obj)
+            return True
 
     # the UI's side
     def pause(self, on):
@@ -137,8 +164,12 @@ class Job:
         if not force and now - self._last < 0.1:
             return
         self._last = now
-        send({"id": self.rid, "type": "progress", "done": self.done, "total": self.total, "bytes": self.bytes,
-              "totalBytes": self.total_bytes, "current": self.current, "paused": not self.running.is_set()})
+        self.out(self.snapshot())
+
+    def snapshot(self, stalled=False):
+        return {"id": self.rid, "type": "progress", "done": self.done, "total": self.total, "bytes": self.bytes,
+                "totalBytes": self.total_bytes, "current": self.current, "paused": not self.running.is_set(),
+                "phase": self.phase, "stalled": stalled}
 
     def ask(self, kind, key=None, **info):
         k = (kind, key)
@@ -146,8 +177,11 @@ class Job:
             return dict(self.remembered[k])
         self.answer = None
         self.answered.clear()
-        send({"id": self.rid, "type": "ask", "kind": kind, **info})
+        self.out({"id": self.rid, "type": "ask", "kind": kind, **info})
+        self.waiting = True
         self.answered.wait()
+        self.waiting = False
+        self.last = time.monotonic()
         if self.cancelled.is_set():
             raise Fail("cancelled", "cancelled")
         a = self.answer if isinstance(self.answer, dict) else {"action": "cancel"}
@@ -233,6 +267,7 @@ def measure(job, pairs):
 def run_transfer(job, pairs, mode, explicit=False):
     """the job's work: pairs of exact paths. explicit (undo of a move): a taken
     target is an error, not a question. Returns {made: [{src, dst}], skipped}"""
+    job.phase = "copy"
     measure(job, pairs)
     made, skipped = [], [0]
     for src, dst in pairs:
@@ -245,8 +280,52 @@ def run_transfer(job, pairs, mode, explicit=False):
             raise
         if ok:
             made.append({"src": src, "dst": ok})
+    # skipped or failed files never sent their bytes: the bar still ends full
+    job.bytes = max(job.bytes, job.total_bytes)
+    job.done = max(job.done, job.total)
+    if job.wrote:
+        flush(job, {os.path.dirname(d) for _, d in pairs})
     job.progress(force=True)
     return {"made": made, "skipped": skipped[0]}
+
+
+def _syncfs():
+    """libc's syncfs (Python has none), or None"""
+    try:
+        f = ctypes.CDLL(None, use_errno=True).syncfs
+    except (OSError, AttributeError):
+        return None
+    f.argtypes = [ctypes.c_int]
+    f.restype = ctypes.c_int
+    return f
+
+
+def flush(job, folders):
+    """wait until what the job wrote is on the drive(s): syncfs once per file
+    system. Best effort: a share or a file system that can't is skipped, never a
+    failed copy; a real write error (the stick pulled, full, EIO) fails the job.
+    Can't be paused or stopped (the files are complete already)"""
+    job.phase = "flush"
+    job.progress(force=True)
+    sync = _syncfs()
+    if sync is None:
+        return
+    seen = set()
+    for d in folders:
+        try:
+            fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        except OSError:
+            continue
+        try:
+            dev = os.fstat(fd).st_dev
+            if dev not in seen:
+                seen.add(dev)
+                if sync(fd) != 0:
+                    err = ctypes.get_errno()
+                    if err not in SOFT:
+                        raise from_os(OSError(err, os.strerror(err)))
+        finally:
+            os.close(fd)
 
 
 def same_dev(src, folder):
@@ -283,6 +362,7 @@ def transfer(job, src, dst, mode, explicit, skipped):
         if act == "skip":
             skipped[0] += 1
             job.done += _count(src)
+            job.bytes += _size(src)
             return None
         if act == "rename":
             new = a.get("name") or free_name(os.path.dirname(dst), os.path.basename(dst))
@@ -313,6 +393,7 @@ def transfer(job, src, dst, mode, explicit, skipped):
             skipped[0] += 1
             return None
         job.done += 1
+        job.bytes += _size(src)
         job.progress()
         return dst
 
@@ -419,6 +500,7 @@ def _copy_file(job, src, dst, sst, replace):
                         break
                     copied[0] += n
                     job.bytes += n
+                    job.wrote = True
                     job.progress()
                 _soft(lambda: os.fchmod(fo, stat.S_IMODE(sst.st_mode)))
             finally:

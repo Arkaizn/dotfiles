@@ -199,7 +199,7 @@ def connect(uri, rid, asks, done, login=None):
     f.mount_enclosing_volume(Gio.MountMountFlags.NONE, op, cancel, cb)
 
 
-def network(done):
+def network(done, cancellable=None):
     """what's on the network (network:/// — GVfs' dns-sd / wsdd / smb browsing)"""
     root = Gio.File.new_for_uri("network:///")
     attrs = "standard::display-name,standard::target-uri,standard::symbolic-icon,standard::name"
@@ -225,8 +225,8 @@ def network(done):
                             "icon": icon.to_string() if icon else ""})
             en.close_async(GLib.PRIORITY_DEFAULT, None, None)
             done({"items": out})
-        en.next_files_async(500, GLib.PRIORITY_DEFAULT, None, page)
-    root.enumerate_children_async(attrs, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, None, got)
+        en.next_files_async(500, GLib.PRIORITY_DEFAULT, cancellable, page)
+    root.enumerate_children_async(attrs, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable, got)
 
 
 def mount_image(path):

@@ -6,8 +6,8 @@ import qs.services.lib
 import ".."
 
 // Wi-Fi tab of the Network page: the saved networks (auto-connect, priority,
-// forget; password and the rest in the profile editor) and joining a hidden
-// network (Network.joinHidden).
+// forget; password, login and the rest in the profile editor) and joining a
+// network, hidden or in range, also with a login (JoinNetworkForm).
 ColumnLayout {
     id: sec
     spacing: Tokens.space.s14
@@ -48,7 +48,9 @@ ColumnLayout {
                 required property int index
                 first: index === 0
                 label: modelData.name
+                readonly property var login: Network.wifiLogins[modelData.uuid]?.mgmt === "wpa-eap" ? Network.wifiLogins[modelData.uuid] : null
                 desc: [modelData.active ? "connected" : sec.lastUsed(modelData.timestamp),
+                       srow.login ? "login" + (srow.login.identity !== "" ? " · " + srow.login.identity : "") : "",
                        modelData.autoconnect ? "priority " + modelData.priority : ""].filter(x => x).join("  ·  ")
                 IconButton {
                     visible: srow.modelData.autoconnect
@@ -72,7 +74,7 @@ ColumnLayout {
                 }
                 IconButton {
                     icon: "󰏫"
-                    tooltip: "Password and more"
+                    tooltip: srow.login ? "Login and more" : "Password and more"
                     onClicked: sec.editProfile(srow.modelData.uuid)
                 }
                 IconButton {
@@ -91,78 +93,6 @@ ColumnLayout {
         }
     }
 
-    Section {
-        id: hidden
-        Layout.fillWidth: true
-        title: "Join a hidden network"
-        icon: "󰖪"
-
-        property string ssid: ""
-        property string security: "wpa-psk"
-        property string password: ""
-        property bool joining: false
-        readonly property string problem: ssid.trim() === "" ? "Enter the network name"
-            : security !== "open" && password.length < 8 ? "The password has at least 8 characters" : ""
-
-        SettingRow {
-            first: true
-            label: "Network name (SSID)"
-            SearchField {
-                implicitWidth: 240
-                implicitHeight: Properties.buttonHeight
-                icon: ""
-                text: hidden.ssid
-                onTextEdited: hidden.ssid = text
-            }
-        }
-        SettingRow {
-            label: "Security"
-            Dropdown {
-                implicitWidth: 240
-                options: [{ label: "WPA / WPA2 Personal", value: "wpa-psk" }, { label: "WPA3 Personal", value: "sae" }, { label: "None (open)", value: "open" }]
-                value: hidden.security
-                onEdited: v => hidden.security = v
-            }
-        }
-        SettingRow {
-            visible: hidden.security !== "open"
-            label: "Password"
-            SearchField {
-                id: pw
-                implicitWidth: 240
-                implicitHeight: Properties.buttonHeight
-                icon: "󰌾"
-                password: !showPw.active
-                text: hidden.password
-                onTextEdited: hidden.password = text
-            }
-            IconButton {
-                id: showPw
-                icon: active ? "󰈈" : "󰈉"
-                tooltip: "Show password"
-                onClicked: active = !active
-            }
-        }
-        SettingRow {
-            Text {
-                text: Network.busy && hidden.joining ? "Connecting…" : hidden.problem
-                color: Colors.fade(0.45)
-                font.pixelSize: Tokens.font.caption
-                font.family: Properties.fontFamily
-            }
-            ActionButton {
-                icon: "󰖩"
-                text: "Join"
-                primary: true
-                interactive: hidden.problem === "" && !Network.busy
-                onClicked: {
-                    hidden.joining = true
-                    Network.joinHidden(hidden.ssid.trim(), hidden.security, hidden.password, ok => {
-                        hidden.joining = false
-                        if (ok) { hidden.ssid = ""; hidden.password = "" }
-                    })
-                }
-            }
-        }
-    }
+    // joining: Personal / Open (Network.joinHidden) and Enterprise (spec 007)
+    JoinNetworkForm {}
 }

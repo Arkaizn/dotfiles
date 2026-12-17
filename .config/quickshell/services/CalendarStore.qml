@@ -555,16 +555,19 @@ Singleton {
         const iso = Format.day(day)
         // --wait: the click (default action) opens the calendar on that day.
         // UTF-8 forced: without a UTF-8 locale notify-send drops titles with umlauts etc.
-        Jobs.run(["notify-send", "--app-name=" + "Calendar" + (cal ? " · " + cal.name : ""), "--icon=x-office-calendar",
+        const app = "Calendar" + (cal ? " · " + cal.name : "")
+        Jobs.run(["notify-send", "--app-name=" + app, "--icon=x-office-calendar",
                   "--expire-time=20000", "--action=default=Open", e.title, parts.join("  ·  "), "--wait"],
                  (code, out) => { if (code === 0 && out.trim() === "default") Panels.call("calendar", "openDate", iso) },
                  { LC_ALL: "C.UTF-8" })
-        playSound()
+        playSound(undefined, app)
     }
 
-    function playSound(name) {
+    // app: the reminder's app name ("Calendar · <calendar>"); a reminder sound (no
+    // name) stays quiet under DND and when that app is muted (Notifs rules)
+    function playSound(name, app) {
         const file = root.sounds[name ?? root.reminderSound]
-        if (!file || (name === undefined && Notifs.dnd)) return
+        if (!file || (name === undefined && (Notifs.dnd || Notifs.isMuted(app ?? "Calendar")))) return
         Jobs.run(["pw-play", "/usr/share/sounds/freedesktop/stereo/" + file + ".oga"], () => {})
     }
 

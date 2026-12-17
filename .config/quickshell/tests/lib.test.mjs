@@ -852,6 +852,14 @@ test("FmSettings: page sections name real keys, allowed() by file system", () =>
     assert.equal(FmSettings.allowed("local", "cifs"), false)
     assert.equal(FmSettings.allowed("always", "cifs"), true)
     assert.equal(FmSettings.allowed("never", "ext4"), false)
+    // spec 005: an idle automount point counts as a network drive, and the list is the backend's
+    assert.equal(FmSettings.allowed("local", "autofs"), false)
+    assert.equal(FmSettings.allowed("always", "autofs"), true)
+    const reach = readFileSync(join(lib, "..", "..", "scripts", "files", "filesd", "reach.py"), "utf8")
+    const block = reach.match(/^NET_FS = frozenset\(\(([^]*?)\)\)/m)
+    assert.ok(block, "reach.NET_FS found")
+    const backend = [...block[1].matchAll(/"([^"]+)"/g)].map(m => m[1]).sort()
+    assert.deepEqual([...FmSettings.networkFs].sort(), backend, "FmSettings.networkFs = reach.NET_FS")
 })
 test("FmTransfer: export file checked, merged without losing anything", () => {
     const T = load("FmTransfer.js")
@@ -1027,6 +1035,85 @@ test("FmFormat.typeLabel", () => {
     assert.equal(FmFormat.typeLabel({ type: "" }), "File")
     assert.equal(FmFormat.items(1), "1 item")
     assert.equal(FmFormat.shown("new\nline\t.txt"), "new\u21B5line\uFFFD.txt")
+})
+
+// FmProgress (spec 001): the bar only moves forward, a smoothed speed, a calm time left
+const FmProgress = loadFm("FmProgress.js")
+const fmJob = () => ({ shown: 0, phase: "copy", speed: 0, left: -1, sampleAt: 0, sampleBytes: 0, since: 0 })
+const line = (bytes, more) => Object.assign({ done: 0, total: 3, bytes: bytes, totalBytes: 1000, current: "a", paused: false }, more ?? {})
+test("FmProgress: fraction falls back to counts and never divides by zero", () => {
+    assert.equal(FmProgress.fraction({ bytes: 250, totalBytes: 1000 }), 0.25)
+    assert.equal(FmProgress.fraction({ bytes: 0, totalBytes: 0, done: 1, total: 4 }), 0.25)
+    assert.equal(FmProgress.fraction({ bytes: 0, totalBytes: 0, done: 0, total: 0 }), 0)
+    assert.equal(FmProgress.fraction({ bytes: 2000, totalBytes: 1000 }), 1)
+})
+test("FmProgress: shown never goes back (a retried file holds the bar)", () => {
+    let j = fmJob(), t = 0
+    const seen = []
+    for (const b of [100, 300, 500, 200, 400, 600]) { j = Object.assign(j, FmProgress.step(j, line(b), t += 100)); seen.push(j.shown) }
+    assert.deepEqual(seen, [0.1, 0.3, 0.5, 0.5, 0.5, 0.6])
+    j = Object.assign(j, FmProgress.step(j, line(600, { phase: "flush" }), t += 100))
+    assert.equal(j.shown, 1)
+    assert.equal(FmProgress.detail(Object.assign({ state: "running" }, j), String), "Finishing writing to the drive…")
+})
+test("FmProgress: speed is a smoothed recent one, time left after 2 s, once a second", () => {
+    let j = fmJob(), t = 1000
+    j = Object.assign(j, FmProgress.step(j, line(0), t))                 // counting: nothing yet
+    assert.equal(j.sampleAt, 0)
+    const total = 100e9
+    const at = (b, dt) => { t += dt; j = Object.assign(j, FmProgress.step(j, line(b, { totalBytes: total }), t)) }
+    let b = 0
+    at(b += 1e8, 100)                                                    // first bytes: the base
+    assert.equal(j.speed, 0)
+    for (let i = 0; i < 10; i++) at(b += 1e8, 100)                      // 1 GB/s for a second
+    assert.ok(Math.abs(j.speed - 1e9) < 1e6, String(j.speed))
+    assert.equal(j.left, -1)                                             // not 2 s yet
+    for (let i = 0; i < 10; i++) at(b += 1e8, 100)
+    assert.ok(j.left > 0, "time left shows after 2 s")
+    const left = j.left
+    at(b += 1e8, 100)                                                    // between samples: unchanged
+    assert.equal(j.left, left)
+    for (let i = 0; i < 10; i++) at(b += 5e7, 100)                      // halves: the speed only moves part way
+    assert.ok(j.speed > 5e8 && j.speed < 1e9, String(j.speed))
+    const d = FmProgress.detail(Object.assign({ state: "running" }, j), x => Math.round(x / 1e6) + " MB")
+    assert.match(d, /^\d+ MB of 100000 MB  ·  \d+ MB\/s  ·  \d+ min left$/)
+})
+test("FmProgress: a pause clears the speed, it starts fresh after", () => {
+    let j = fmJob(), t = 0
+    for (let b = 100; b <= 900; b += 100) j = Object.assign(j, FmProgress.step(j, line(b * 1e6, { totalBytes: 1e10 }), t += 300))
+    assert.ok(j.speed > 0)
+    j = Object.assign(j, FmProgress.step(j, line(9e8, { totalBytes: 1e10, paused: true }), t += 100))
+    assert.equal(j.speed, 0); assert.equal(j.left, -1)
+    assert.match(FmProgress.detail(Object.assign({ state: "running" }, j), String), /paused$/)
+    t += 60000                                                           // a long pause isn't in the speed
+    j = Object.assign(j, FmProgress.step(j, line(9.1e8, { totalBytes: 1e10 }), t += 100))
+    j = Object.assign(j, FmProgress.step(j, line(10.1e8, { totalBytes: 1e10 }), t += 1000))
+    assert.ok(Math.abs(j.speed - 1e8) < 1e3, String(j.speed))
+})
+test("FmProgress: a stalled job (spec 005) says so, has no speed, and the next line ends it", () => {
+    const fmt = b => b + " B"
+    let j = { shown: 0 }, t = 0
+    const line = (b, extra) => Object.assign({ done: 0, total: 1, bytes: b, totalBytes: 1000, current: "x", paused: false, phase: "copy" }, extra ?? {})
+    j = Object.assign(j, FmProgress.step(j, line(100), t += 1000))
+    j = Object.assign(j, FmProgress.step(j, line(300), t += 1000))
+    j = Object.assign(j, FmProgress.step(j, line(300, { stalled: true }), t += 5000))
+    assert.equal(j.stalled, true)
+    assert.equal(j.speed, 0)
+    assert.equal(j.left, -1)
+    assert.equal(FmProgress.detail(j, fmt), "300 B of 1000 B  ·  stalled: the server isn't answering")
+    j = Object.assign(j, FmProgress.step(j, line(400), t += 1000))
+    assert.equal(j.stalled, false)
+    assert.ok(!FmProgress.detail(j, fmt).includes("stalled"))
+})
+test("FmProgress: aggregate weighs jobs by size, detail without bytes counts items", () => {
+    assert.equal(FmProgress.aggregate([{ shown: 0.5, totalBytes: 300 }, { shown: 1, totalBytes: 100 }]), 0.625)
+    assert.equal(FmProgress.aggregate([{ shown: 0.5, totalBytes: 0, total: 2 }]), 0.5)
+    assert.equal(FmProgress.aggregate([]), 0)
+    assert.equal(FmProgress.aggregate([{ state: "done", shown: 0.9, totalBytes: 100 }, { state: "running", shown: 0.5, totalBytes: 100 }]), 0.75)
+    assert.equal(FmProgress.detail({ state: "running", done: 2, total: 5, bytes: 0, totalBytes: 0, speed: 0, left: -1 }, String), "2 of 5")
+    assert.equal(FmProgress.detail({ state: "done" }, String), "Done")
+    assert.equal(FmProgress.timeLeft(30.2), "31 s left")
+    assert.equal(FmProgress.timeLeft(3700), "1 h 2 min left")
 })
 
 // ── the file manager's process may only use these shared singletons (FILES_NOTES: 2.1 point 4).
@@ -2059,6 +2146,869 @@ test("agents: a change seen after a gap isn't stamped; unknown → done is a fin
     const back = AG.loadTimes(JSON.parse(JSON.stringify(t)), 1e13)
     assert.equal(back.k.seen, 1000 + 3606e3)
 })
+const NR = load("NotifRules.js")
+const js = v => JSON.parse(JSON.stringify(v))   // arrays from the vm context → this realm
+test("notif rules: matcher", () => {
+    assert.equal(NR.ruleFor([{ app: "Discord", action: "silent" }], "discord"), "silent")
+    assert.equal(NR.ruleFor([{ app: "*cord*", action: "hide" }], "Discord PTB"), "hide")
+    assert.equal(NR.ruleFor([{ app: "a.b", action: "silent" }], "axb"), "normal")
+    assert.equal(NR.ruleFor([{ app: "x", action: "bogus" }], "x"), "normal")
+    assert.equal(NR.ruleFor(null, "x"), "normal")
+})
+test("notif rules: mute wins over an earlier normal wildcard", () => {
+    const r = js(NR.mute([{ app: "*", action: "normal" }], "Test A"))
+    assert.deepEqual(r, [{ app: "Test A", action: "silent" }, { app: "*", action: "normal" }])
+    assert.equal(NR.ruleFor(r, "Test A"), "silent")
+    assert.equal(NR.ruleFor(r, "Other"), "normal")
+    // a shadowed exact rule moves up instead of doubling
+    const r2 = js(NR.mute([{ app: "*", action: "normal" }, { app: "test a", action: "hide" }], "Test A"))
+    assert.deepEqual(r2, [{ app: "Test A", action: "hide" }, { app: "*", action: "normal" }])
+})
+test("notif rules: mute keeps hide, appends, ignores unknown", () => {
+    assert.deepEqual(js(NR.mute([{ app: "niri", action: "hide" }], "Niri")), [{ app: "niri", action: "hide" }])
+    assert.deepEqual(js(NR.mute([], "a")), [{ app: "a", action: "silent" }])
+    assert.deepEqual(js(NR.mute([{ app: "a", action: "normal" }], "A")), [{ app: "a", action: "silent" }])
+    assert.deepEqual(js(NR.mute([{ app: "*cord", action: "silent" }], "discord")), [{ app: "*cord", action: "silent" }])
+    assert.deepEqual(js(NR.mute([], "Unknown")), [])
+    assert.deepEqual(js(NR.mute([], "  ")), [])
+})
+test("notif rules: unmute exact, hide, wildcard, rule as written", () => {
+    assert.deepEqual(js(NR.unmute([{ app: "a", action: "silent" }, { app: "b", action: "silent" }], "A")), [{ app: "b", action: "silent" }])
+    assert.deepEqual(js(NR.unmute([{ app: "niri", action: "hide" }], "niri")), [])
+    const w = js(NR.unmute([{ app: "*discord*", action: "silent" }], "Discord"))
+    assert.deepEqual(w, [{ app: "Discord", action: "normal" }, { app: "*discord*", action: "silent" }])
+    assert.equal(NR.ruleFor(w, "Discord"), "normal")
+    assert.equal(NR.ruleFor(w, "discord ptb"), "silent")
+    assert.deepEqual(js(NR.unmute([{ app: "*discord*", action: "silent" }, { app: "x", action: "hide" }], "*discord*")), [{ app: "x", action: "hide" }])
+})
+test("notif rules: muted list", () => {
+    assert.deepEqual(js(NR.muted([{ app: "a", action: "silent" }, { app: "A", action: "hide" }, { app: "b", action: "normal" }, { app: "*x*", action: "hide" }, null])),
+                     [{ app: "a", action: "silent" }, { app: "*x*", action: "hide" }])
+})
+test("notif rules: undo", () => {
+    const before = [{ app: "*", action: "normal" }, { app: "k", action: "hide" }]
+    const after = js(NR.mute(before, "Test A"))
+    assert.deepEqual(js(NR.undo(after, before, after, "Test A")), before)
+    // changed elsewhere meanwhile: only the mute goes
+    const changed = after.concat([{ app: "z", action: "silent" }])
+    assert.deepEqual(js(NR.undo(changed, before, after, "Test A")), before.concat([{ app: "z", action: "silent" }]))
+    // a moved exact rule comes back where it was
+    const b2 = [{ app: "*", action: "normal" }, { app: "test a", action: "normal" }]
+    const a2 = js(NR.mute(b2, "Test A"))
+    assert.deepEqual(js(NR.undo(a2.concat([{ app: "q", action: "hide" }]), b2, a2, "Test A")), b2.concat([{ app: "q", action: "hide" }]))
+})
+test("notif rules: valid names", () => {
+    assert.equal(NR.validName("Discord"), "")
+    assert.notEqual(NR.validName(""), "")
+    assert.notEqual(NR.validName("x".repeat(201)), "")
+    assert.notEqual(NR.validName("a\nb"), "")
+})
+// ── Split DNS (services/lib/SplitDns.js, spec 006) ─────────────────────────
+const SD = load("SplitDns.js")
+const fx = n => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "resolved", n), "utf8")
+const wgProfile = extra => Object.assign({
+    "connection.id": "test-wg", "ipv4.method": "manual", "ipv6.method": "disabled",
+    "ipv4.dns": "", "ipv6.dns": "", "ipv4.dns-search": "", "ipv6.dns-search": "",
+    "ipv4.never-default": "yes", "ipv4.dns-priority": "0"
+}, extra ?? {})
+test("split dns: split plain and routed", () => {
+    const s = js(SD.splitSearch(["corp.example.net", "~example.com"]))
+    assert.deepEqual(s, { routed: ["example.com"], plain: ["corp.example.net"], all: false })
+    assert.equal(SD.splitSearch(["~."]).all, true)
+    assert.deepEqual(js(SD.splitSearch(["~example.com", "~Example.com."]).routed), ["example.com"])
+})
+test("split dns: merge keeps plain entries and their order", () => {
+    assert.deepEqual(js(SD.mergeSearch(["corp.example.net", "~example.com"], ["example.com", "2.0.192.in-addr.arpa"], false)),
+                     ["corp.example.net", "~example.com", "~2.0.192.in-addr.arpa"])
+    assert.deepEqual(js(SD.mergeSearch(["~example.com", "corp.example.net"], [], false)), ["corp.example.net"])
+    assert.deepEqual(js(SD.mergeSearch(["corp.example.net"], ["~example.com"], false)), js(SD.mergeSearch(["corp.example.net"], ["example.com"], false)))
+    // unchanged input → identical output (no phantom edit)
+    assert.deepEqual(js(SD.mergeSearch(["~Example.com", "a.example.net"], ["example.com"], false)), ["~Example.com", "a.example.net"])
+})
+test("split dns: ~. is All lookups", () => {
+    assert.deepEqual(js(SD.mergeSearch(["corp.example.net"], [], true)), ["corp.example.net", "~."])
+    assert.equal(SD.modeOf(wgProfile({ "ipv4.dns-search": "~.,~example.com" })), "all")
+    assert.deepEqual(js(SD.mergeSearch(["~.", "~example.com"], ["example.com"], false)), ["~example.com"])
+})
+test("split dns: mode from the four stored shapes", () => {
+    assert.equal(SD.modeOf(wgProfile({ "ipv4.dns-search": "~." })), "all")
+    assert.equal(SD.modeOf(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "corp.example.net,~example.com" })), "domains")
+    assert.equal(SD.modeOf(wgProfile({ "ipv4.dns": "192.0.2.1" })), "off")
+    assert.equal(SD.modeOf(wgProfile({ "ipv4.dns-search": "corp.example.net" })), "off")
+    assert.equal(SD.modeOf(wgProfile({ "ipv6.method": "auto", "ipv6.dns-search": "~example.com" })), "domains")
+})
+test("split dns: what each mode writes", () => {
+    const p = wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "corp.example.net,~example.com" })
+    assert.deepEqual(js(SD.writeChanges(p, { mode: "off" })), { "ipv4.dns-search": "corp.example.net" })
+    assert.deepEqual(js(SD.writeChanges(p, { mode: "off", clearServers: true })), { "ipv4.dns": "", "ipv4.dns-search": "corp.example.net" })
+    assert.deepEqual(js(SD.writeChanges(wgProfile(), { mode: "domains", servers: ["192.0.2.1"], domains: ["example.com"] })),
+                     { "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~example.com" })
+    assert.deepEqual(js(SD.writeChanges(wgProfile(), { mode: "all", servers: ["192.0.2.1"], domains: [] })),
+                     { "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~." })
+})
+test("split dns: IPv6 servers and IPv4 off", () => {
+    const p6 = wgProfile({ "ipv6.method": "manual" })
+    assert.deepEqual(js(SD.writeChanges(p6, { mode: "domains", servers: ["192.0.2.1", "2001:db8::53"], domains: ["example.com"] })),
+                     { "ipv4.dns": "192.0.2.1", "ipv6.dns": "2001:db8::53", "ipv4.dns-search": "~example.com" })
+    const no4 = wgProfile({ "ipv4.method": "disabled", "ipv6.method": "manual" })
+    assert.deepEqual(js(SD.writeChanges(no4, { mode: "domains", servers: ["2001:db8::53"], domains: ["example.com"] })),
+                     { "ipv4.dns": "", "ipv6.dns": "2001:db8::53", "ipv6.dns-search": "~example.com" })
+    // routed entries set by hand on the other family go
+    const both = wgProfile({ "ipv6.method": "manual", "ipv6.dns-search": "~example.com,v6.example.net" })
+    assert.equal(SD.writeChanges(both, { mode: "domains", servers: [], domains: ["example.com"] })["ipv6.dns-search"], "v6.example.net")
+})
+test("split dns: domain check and reverse zones", () => {
+    for (const d of ["example.com", "~example.com", "2.0.192.in-addr.arpa", "8.b.d.0.1.0.0.2.ip6.arpa", ".", "~."]) assert.equal(SD.domainOk(d), "", d)
+    for (const d of ["", "~", "a b", "-x.example.com", "exa mple"]) assert.notEqual(SD.domainOk(d), "", d)
+    assert.deepEqual(js(SD.reverseZone("192.0.2.1")), { zone: "2.0.192.in-addr.arpa", net: "192.0.2.0/24" })
+    assert.equal(SD.reverseZone("2001:db8::1"), null)
+})
+test("split dns: resolved status (recorded)", () => {
+    const all = SD.parseStatus(fx("status-all.json"))
+    assert.equal(all.ok, true)
+    assert.equal(all.global.resolvConfMode, "uplink")
+    const eno = SD.findLink(all, "eno1")
+    assert.deepEqual(js(eno), { ifname: "eno1", defaultRoute: true, current: "192.0.2.53", servers: ["192.0.2.53"], routed: [], plain: ["example.com"] })
+    assert.equal(SD.usedFor(eno), "every")
+    assert.equal(SD.usedFor(SD.findLink(all, "docker0")), "nothing")
+    const one = SD.parseStatus(fx("status-eno1.json"))
+    assert.equal(one.global, null)
+    assert.deepEqual(js(one.links[0]), js(eno))
+    const txt = SD.parseStatusText(fx("status-all.txt"))
+    assert.equal(txt.global.resolvConfMode, "uplink")
+    assert.deepEqual(js(SD.findLink(txt, "eno1")), js(eno))
+    assert.equal(SD.findLink(txt, "wlan0").defaultRoute, false)
+    assert.equal(SD.parseStatus("not json").ok, false)
+})
+test("split dns: WireGuard link (synthetic)", () => {
+    const before = SD.findLink(SD.parseStatus(fx("status-wg-before.synthetic.json")), "test-wg")
+    assert.equal(SD.usedFor(before), "nothing")
+    const after = SD.findLink(SD.parseStatus(fx("status-wg-after.synthetic.json")), "test-wg")
+    assert.equal(SD.usedFor(after), "domains")
+    assert.equal(SD.usedForText(after), "only example.com")
+    const st = SD.state(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~example.com" }))
+    assert.equal(SD.drift(st, after), "")
+    assert.notEqual(SD.drift(st, before), "")
+    assert.equal(SD.drift(st, null), "")
+})
+test("split dns: resolvectl query (recorded)", () => {
+    const q = js(SD.parseQuery(0, fx("query-eno1.txt"), ""))
+    assert.equal(q.ok, true)
+    assert.deepEqual(q.links, ["eno1"])
+    assert.deepEqual(q.addresses.map(a => a.address), ["198.51.100.10", "198.51.100.11"])
+    assert.equal(q.ms, 19.6)
+    const wg = js(SD.parseQuery(0, fx("query-wg.synthetic.txt"), ""))
+    assert.deepEqual(wg.links, ["test-wg"])
+    const nf = js(SD.parseQuery(1, "", fx("query-notfound.txt")))
+    assert.equal(nf.ok, false)
+    assert.equal(nf.error, "No such name (NXDOMAIN)")
+    assert.match(SD.parseQuery(1, "", "x: resolve call failed: 'x' does not have any RR of the requested type", true).error, /AAAA lookups are refused/)
+    assert.match(SD.parseQuery(1, "", "x: resolve call failed: Connection timed out").error, /timed out/)
+    assert.equal(SD.refusesAaaa("[Resolve]\nRefuseRecordTypes=AAAA\n"), true)
+    assert.equal(SD.refusesAaaa("[Resolve]\n#RefuseRecordTypes=AAAA\n"), false)
+})
+test("split dns: warnings", () => {
+    const ids = ctx => js(SD.warnings(ctx)).map(w => w.id)
+    const status = SD.parseStatus(fx("status-wg-after.synthetic.json"))
+    const dom = SD.state(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~example.com" }))
+    assert.deepEqual(ids({ st: dom, dnsMode: "systemd-resolved", status: null }), [])
+    assert.ok(ids({ st: dom, dnsMode: "default" }).includes("mode"))
+    assert.ok(ids({ st: dom, globalDnsOn: true }).includes("global"))
+    assert.ok(ids({ st: SD.state(wgProfile({ "ipv4.dns": "192.0.2.1" })) }).includes("unused"))
+    assert.ok(!ids({ st: SD.state(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.never-default": "no" })) }).includes("unused"))
+    assert.ok(ids({ st: SD.state(wgProfile({ "ipv4.dns-search": "~example.com" })) }).includes("noserver"))
+    assert.ok(!ids({ st: SD.state(wgProfile({ "ipv4.dns-search": "~example.com" })), peerDns: ["192.0.2.9"] }).includes("noserver"))
+    assert.ok(ids({ st: SD.state(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~." })) }).includes("allnd"))
+    const w = ids({ st: dom, status: status, tunnelIf: "test-wg" })
+    assert.ok(w.includes("other:eno1"), w.join())
+    assert.ok(w.includes("stub"))
+    assert.ok(ids({ st: SD.state(wgProfile({ "ipv4.dns-priority": "-50" })) }).includes("prio"))
+})
+test("split dns: summary line", () => {
+    const st = SD.state(wgProfile({ "ipv4.dns": "192.0.2.1", "ipv4.dns-search": "~example.com" }))
+    assert.equal(SD.summary(st, "test-wg"), "*.example.com → 192.0.2.1 through test-wg. Everything else: your normal DNS.")
+})
+
+// ── Wi-Fi with a login (services/lib/EapLogin.js, spec 007) ────────────────
+// Neutral values only: this file goes to the public dotfiles repo.
+const EL = load("EapLogin.js")
+const eapFx = n => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "eap", n), "utf8")
+const USER = "student@example.org", PASS = "correct horse battery"
+test("eap login: security kinds", () => {
+    for (const n of ["WpaEap", "Wpa2Eap"]) assert.equal(EL.securityKind(n), "login", n)
+    for (const n of ["Wpa3SuiteB192", "Leap", "DynamicWep"]) assert.equal(EL.securityKind(n), "unsupported", n)
+    for (const n of ["WpaPsk", "Wpa2Psk", "Sae", "StaticWep"]) assert.equal(EL.securityKind(n), "personal", n)
+    assert.equal(EL.securityKind("Open"), "open")
+    assert.equal(EL.kindFromSecurityColumn("WPA2 802.1X"), "login")
+    assert.equal(EL.kindFromSecurityColumn("WPA1 WPA2 802.1X"), "login")
+    assert.equal(EL.kindFromSecurityColumn("WPA2"), "personal")
+    assert.equal(EL.kindFromSecurityColumn(""), "open")
+    assert.equal(EL.kindFromSecurityColumn("--"), "open")
+    assert.equal(EL.kindFromKeyMgmt("wpa-eap"), "login")
+    assert.equal(EL.kindFromKeyMgmt("wpa-eap-suite-b-192"), "unsupported")
+    assert.equal(EL.kindFromKeyMgmt("wpa-psk"), "personal")
+    assert.equal(EL.kindFromKeyMgmt("sae"), "personal")
+    assert.equal(EL.kindFromKeyMgmt("--"), "open")
+})
+test("eap login: wifi list (synthetic)", () => {
+    const l = js(EL.parseWifiList(eapFx("wifi-list.synthetic.txt")))
+    assert.deepEqual(l.map(e => e.ssid), ["HomeNet", "ExampleNet", "Cafe:Free", "SuiteNet"])
+    assert.equal(l[1].signal, 72)
+    assert.equal(l[1].kind, "login")
+    assert.equal(l[2].kind, "open")
+})
+test("eap login: saved profiles and loginFor", () => {
+    const out = "@@u-1\n802-11-wireless.ssid:ExampleNet\n802-11-wireless-security.key-mgmt:wpa-eap\n802-1x.identity:" + USER + "\n802-1x.password-flags:0 (none)\n"
+        + "@@u-2\n802-11-wireless.ssid:HomeNet\n802-11-wireless-security.key-mgmt:wpa-psk\n"
+        + "@@u-3\n802-11-wireless.ssid:ExampleNet\n802-11-wireless-security.key-mgmt:wpa-eap\n802-1x.identity:other@example.org\n802-1x.password-flags:2 (not saved)\n"
+    const l = js(EL.parseWifiLogins(out))
+    assert.deepEqual(l["u-1"], { ssid: "ExampleNet", mgmt: "wpa-eap", identity: USER, flags: 0 })
+    assert.equal(l["u-2"].identity, "")
+    assert.equal(l["u-3"].flags, 2)
+    const conns = [{ uuid: "u-1", name: "ExampleNet", timestamp: 100 }, { uuid: "u-2", name: "HomeNet", timestamp: 300 }, { uuid: "u-3", name: "ExampleNet (login)", timestamp: 200 }]
+    assert.equal(EL.loginFor("ExampleNet", l, conns).uuid, "u-3")
+    assert.equal(EL.loginFor("Nope", l, conns), null)
+})
+test("eap login: secret and stdin keys", () => {
+    for (const k of ["802-11-wireless-security.psk", "802-1x.password", "802-1x.password-raw", "802-1x.private-key-password",
+                     "802-1x.phase2-private-key-password", "802-1x.pin", "vpn.secrets", "wireguard.private-key", "802-11-wireless-security.wep-key0"])
+        assert.ok(EL.isSecretKey(k), k)
+    for (const k of ["802-1x.password-flags", "802-11-wireless-security.psk-flags", "802-1x.identity", "802-1x.eap", "connection.id"])
+        assert.ok(!EL.isSecretKey(k), k)
+    assert.ok(EL.isStdinKey("802-1x.identity"))
+    assert.ok(EL.isStdinKey("802-1x.anonymous-identity"))
+    assert.ok(EL.isStdinKey("802-1x.password"))
+    assert.ok(!EL.isStdinKey("802-1x.domain-suffix-match"))
+})
+test("eap login: which changes need one edit session", () => {
+    assert.ok(EL.needsEditSession({ "802-1x.identity": USER }))
+    assert.ok(EL.needsEditSession({ "802-11-wireless-security.key-mgmt": "wpa-eap" }))
+    assert.ok(EL.needsEditSession({ remove: "802-11-wireless-security 802-1x" }))
+    assert.ok(!EL.needsEditSession({ "802-11-wireless-security.key-mgmt": "sae", "802-11-wireless-security.psk": PASS }))
+    assert.ok(!EL.needsEditSession({ remove: "802-11-wireless-security" }))
+    assert.ok(!EL.needsEditSession({ "ipv4.dns": "192.0.2.1" }))
+    assert.deepEqual(js(EL.modifyArgs({ "ipv4.dns": "192.0.2.1", remove: "802-11-wireless-security 802-1x" })),
+                     ["ipv4.dns", "192.0.2.1", "remove", "802-11-wireless-security", "remove", "802-1x"])
+    assert.deepEqual(js(EL.modifyArgs({ remove: "802-11-wireless-security" })), ["remove", "802-11-wireless-security"])
+})
+test("eap login: the edit session lines", () => {
+    const peap = EL.newProfileChanges("ExampleNet", false, { identity: USER }, PASS)
+    const t = EL.editLines(peap, true)
+    assert.equal(t.error, "")
+    const lines = t.text.trim().split("\n")
+    for (const l of ["set 802-11-wireless.ssid ExampleNet", "set 802-11-wireless.hidden no", "set connection.autoconnect no",
+                     "set 802-11-wireless-security.key-mgmt wpa-eap", "set 802-1x.eap peap", "set 802-1x.phase2-auth mschapv2",
+                     "set 802-1x.system-ca-certs yes", "set 802-1x.identity " + USER, "set 802-1x.password " + PASS,
+                     "set 802-1x.password-flags 0"])
+        assert.ok(lines.includes(l), l)
+    assert.deepEqual(lines.slice(-2), ["save", "quit"])
+    assert.ok(!lines.some(l => l.startsWith("remove")), "a new profile clears nothing")
+    // TTLS + PAP + CA file + domain + outer identity, password not saved
+    const ttls = EL.newProfileChanges("ExampleNet", true, { method: "ttls", inner: "pap", cert: "file", caFile: "/home/u/ca.pem",
+                                                           domain: "radius.example.org", outer: "anonymous@example.org", identity: USER, savePassword: false }, PASS)
+    const t2 = EL.editLines(ttls, true).text
+    for (const l of ["set 802-1x.eap ttls", "set 802-1x.phase2-auth pap", "set 802-1x.system-ca-certs no", "set 802-1x.ca-cert /home/u/ca.pem",
+                     "set 802-1x.domain-suffix-match radius.example.org", "set 802-1x.anonymous-identity anonymous@example.org",
+                     "set 802-1x.password-flags 2", "set 802-11-wireless.hidden yes"])
+        assert.ok(t2.includes(l + "\n"), l)
+    assert.ok(!t2.includes(PASS), "a password that isn't saved isn't written")
+    // a saved profile: switching PSK → Enterprise clears the PSK in the same session
+    const sw = Object.fromEntries(js(EL.loginKeys({ identity: USER })))
+    sw["802-11-wireless-security.psk"] = ""
+    const t3 = EL.editLines(sw, false).text
+    assert.ok(t3.includes("remove 802-11-wireless-security.psk\n"))
+    assert.ok(t3.includes("remove 802-1x.domain-suffix-match\n"))
+    // whole settings first
+    assert.ok(EL.editLines({ "802-11-wireless-security.key-mgmt": "wpa-psk", remove: "802-1x" }, false).text.startsWith("remove 802-1x\n"))
+    // line breaks refused
+    assert.notEqual(EL.editLines({ "802-1x.password": "a\nset connection.id x" }, false).error, "")
+    assert.notEqual(EL.editLines({ "802-1x.identity": "a\rb" }, false).error, "")
+})
+test("eap login: no username or password ever on argv", () => {
+    const users = [USER, "EXAMPLE\\student", "student", "s p a c e", "ünïcødé@example.org", "a:b", "-x", "$(id)"]
+    const pws = [PASS, " leading", "trailing ", "pa:ss", "-n", "%s%n", "' \" `", "pässwörd", "x".repeat(200)]
+    const script = "SCRIPT"
+    for (const u of users) for (const p of pws) for (const form of [{ identity: u }, { identity: u, method: "ttls", inner: "pap", cert: "file", caFile: "/c.pem", domain: "radius.example.org", outer: "anonymous@example.org" }]) {
+        for (const mode of ["new", "saved", "once"]) {
+            const argv = js(EL.jobArgv(script, mode, mode === "new" ? EL.uniqueName("ExampleNet", []) : "aaaaaaaa-0000-4000-8000-000000000009", "ExampleNet", false))
+            const inner = js(EL.editArgv(mode, argv[5]))
+            for (const a of argv.concat(inner)) {
+                // short values can't be told from "con-name" etc. by substring: exact match there
+                assert.ok(a !== u && (u.length < 4 || !a.includes(u)), "username in argv: " + a)
+                assert.ok(a !== p && (p.length < 4 || !a.includes(p)), "password in argv: " + a)
+            }
+        }
+        // the plain modify path never gets them either
+        const args = js(EL.modifyArgs(Object.assign(Object.fromEntries(js(EL.loginKeys(form))), { "802-1x.password": p }), EL.isStdinKey))
+        assert.ok(!args.includes(u) && !args.includes(p))
+    }
+    assert.deepEqual(js(EL.editArgv("new", "ExampleNet")), ["nmcli", "connection", "edit", "type", "wifi", "con-name", "ExampleNet"])
+    assert.deepEqual(js(EL.editArgv("saved", "u-1")), ["nmcli", "connection", "edit", "u-1"])
+})
+test("eap login: profile ↔ form", () => {
+    const f = js(EL.formFromSettings({ "802-1x.eap": "ttls", "802-1x.phase2-auth": "pap", "802-1x.ca-cert": "file:///home/u/ca.pem",
+                                       "802-1x.system-ca-certs": "no", "802-1x.domain-suffix-match": "radius.example.org",
+                                       "802-1x.anonymous-identity": "--", "802-1x.identity": USER, "802-1x.password-flags": "2 (not saved)" }))
+    assert.deepEqual(f, { method: "ttls", inner: "pap", cert: "file", caFile: "/home/u/ca.pem", domain: "radius.example.org", outer: "",
+                          identity: USER, savePassword: false })
+    assert.equal(EL.formFromSettings({ "802-1x.eap": "peap", "802-1x.system-ca-certs": "yes", "802-1x.password-flags": "0 (none)" }).cert, "system")
+    assert.equal(EL.formFromSettings({ "802-1x.eap": "peap", "802-1x.system-ca-certs": "no", "802-1x.ca-cert": "--" }).cert, "none")
+    assert.deepEqual(js(EL.innerOptions("peap", true)).map(o => o.value), ["mschapv2", "pap"])
+    assert.deepEqual(js(EL.innerOptions("ttls", true)).map(o => o.value), ["mschapv2", "pap", "mschap", "gtc"])
+})
+test("eap login: unique profile names", () => {
+    assert.equal(EL.uniqueName("ExampleNet", ["HomeNet"]), "ExampleNet")
+    assert.equal(EL.uniqueName("ExampleNet", ["ExampleNet"]), "ExampleNet (login)")
+    assert.equal(EL.uniqueName("ExampleNet", ["ExampleNet", "ExampleNet (login)"]), "ExampleNet (login 2)")
+})
+test("eap login: scrubbing", () => {
+    assert.equal(EL.scrub("bad " + PASS + " and " + PASS, [PASS]), "bad •••• and ••••")
+    assert.equal(EL.scrub("x a.b*c y", ["a.b*c"]), "x •••• y")
+    assert.equal(EL.scrub("pw ab user abc", ["ab", "abc"]), "pw •••• user ••••")
+    assert.equal(EL.scrub("short 1 pw", ["1"]), "short •••• pw")
+    assert.equal(EL.scrub("nothing", ["", null, undefined]), "nothing")
+    assert.equal(EL.scrub(eapFx("edit-error.synthetic.txt"), [USER]).includes(USER), false)
+})
+test("eap login: error kinds (synthetic)", () => {
+    assert.equal(EL.errorKind("up", eapFx("up-wrong-login.synthetic.txt"), "ExampleNet").text, "Login failed: check username and password.")
+    assert.equal(EL.errorKind("up", eapFx("up-certificate.synthetic.txt"), "ExampleNet").kind, "certificate")
+    assert.deepEqual(js(EL.errorKind("up", eapFx("up-unreachable.synthetic.txt"), "ExampleNet")), { kind: "unreachable", text: "Couldn't reach ExampleNet." })
+    const o = js(EL.errorKind("up", eapFx("up-other.synthetic.txt"), "ExampleNet"))
+    assert.equal(o.kind, "other")
+    assert.ok(o.text.startsWith("Connection activation failed: IP configuration"))
+    const e = js(EL.errorKind("edit", EL.scrub(eapFx("edit-error.synthetic.txt"), [USER]), "ExampleNet"))
+    assert.equal(e.kind, "other")
+    assert.equal(e.text, "failed to set 'identity' property: invalid value '••••'")
+})
+test("eap login: form checks", () => {
+    assert.equal(EL.validate({ identity: "" }, PASS, { needPassword: true }).problem, "Enter your username")
+    assert.equal(EL.validate({ identity: USER }, "", { needPassword: true }).problem, "Enter your password")
+    assert.equal(EL.validate({ identity: USER }, "", {}).problem, "")
+    assert.equal(EL.validate({ identity: USER, cert: "file", caFile: "" }, PASS, {}).problem, "Pick the certificate file")
+    assert.equal(EL.validate({ identity: USER, cert: "file", caFile: "/c.pem" }, PASS, { fileOk: false }).problem, "Can't read /c.pem")
+    assert.equal(EL.validate({ identity: USER, cert: "file", caFile: "/c.pem" }, PASS, {}).problem, "")
+    assert.equal(EL.validate({ identity: USER }, "a\nb", {}).problem, "A password or username can't contain a line break")
+    assert.deepEqual(js(EL.validate({ identity: USER, cert: "none" }, PASS, {}).warnings).map(w => w.id), ["dont-check"])
+    assert.deepEqual(js(EL.validate({ identity: USER }, PASS, {}).warnings).map(w => w.id), ["no-domain"])
+    assert.deepEqual(js(EL.validate({ identity: USER, domain: "radius.example.org" }, PASS, {}).warnings), [])
+})
+// ── Encrypted DNS (services/lib/EncryptedDns.js, spec 008) ─────────────────
+const ED = load("EncryptedDns.js")
+const edFx = n => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "encdns", n), "utf8")
+const edState = n => ED.proxyState(ED.parseRead(edFx(n)))
+const U1 = "11111111-1111-4111-8111-111111111111", U2 = "22222222-2222-4222-8222-222222222222"
+test("encdns: toml reading", () => {
+    // upstream's example: server_names is commented out, listen is the default
+    assert.deepEqual(js(ED.parseToml(edFx("default.toml"))), { serverNames: null, listen: ["127.0.0.1:53"] })
+    // hand-edited: several lines, both quote kinds, comments; keys after a [section] don't count
+    assert.deepEqual(js(ED.parseToml(edFx("own.synthetic.toml"))),
+                     { serverNames: ["cloudflare", "quad9-dnscrypt-ip4-filter-pri"], listen: ["127.0.0.1:53", "[::1]:53"] })
+    assert.deepEqual(js(ED.parseToml("server_names   =   [ 'a' ,  'b' ]\nlisten_addresses=[]\n")), { serverNames: ["a", "b"], listen: [] })
+    assert.deepEqual(js(ED.parseToml("")), { serverNames: null, listen: null })
+    assert.deepEqual(js(ED.parseToml("[x]\nserver_names = ['a']\n")), { serverNames: null, listen: null })
+    assert.deepEqual(js(ED.parseToml("  ## server_names = ['a']\n#listen_addresses = ['b']\n")), { serverNames: null, listen: null })
+    assert.deepEqual(js(ED.parseToml("server_names = ['a#b'] # c\n")), { serverNames: ["a#b"], listen: null })
+})
+test("encdns: ss output", () => {
+    const l = js(ED.parseSs('UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*\nUNCONN 0 0 127.0.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=7,fd=4))\nLISTEN 0 4096 [::]:53 [::]:*\n', "udp"))
+    assert.deepEqual(l.map(x => x.addr + "|" + x.port + "|" + x.program), ["127.0.0.53|53|", "127.0.0.1|53|dnsmasq", "::|53|"])
+    assert.equal(l[1].pid, 7)
+    assert.deepEqual(l.map(x => ED.takes53(x)), [false, true, true])
+    assert.deepEqual(js(ED.parseSs("", "tcp")), [])
+})
+test("encdns: recorded desktop read = not installed", () => {
+    const r = ED.parseRead(edFx("read-missing.txt"))
+    assert.equal(r.installed, false)
+    assert.equal(r.service.enabled, "not-found")
+    assert.equal(r.tomlMissing, true)
+    assert.ok(r.listeners.length >= 10)
+    assert.equal(r.listeners.filter(l => ED.takes53(l)).length, 0)
+    const st = ED.proxyState(r)
+    assert.equal(st.kind, "missing")
+    assert.equal(ED.nextStep(st), "install")
+    assert.equal(ED.proxyLabel(st), "Not installed")
+    assert.equal(ED.proxyState(null).kind, "missing")
+})
+test("encdns: proxy states", () => {
+    let st = edState("read-installed-default.synthetic.txt")
+    assert.equal(st.kind, "unconfigured")            // resolved's stub on 127.0.0.53 doesn't count as taken
+    assert.equal(ED.nextStep(st), "setup")
+    assert.equal(st.detail, "No server chosen yet")
+    st = edState("read-stopped.synthetic.txt")
+    assert.deepEqual([st.kind, st.own, st.provider, st.unit], ["stopped", false, "cloudflare", "dnscrypt-proxy.service"])
+    assert.equal(ED.nextStep(st), "start")
+    st = edState("read-running.synthetic.txt")
+    assert.deepEqual([st.kind, st.own, ED.proxyRuns(st)], ["running", false, true])
+    assert.equal(ED.proxyLabel(st), "Running on 127.0.0.1:53")
+    st = edState("read-own-running.synthetic.txt")
+    assert.deepEqual([st.kind, st.own, st.provider], ["running", true, ""])
+    assert.equal(ED.proxyLabel(st), "Running (your own config)")
+    assert.equal(ED.nextStep(st), "")
+    st = edState("read-port-taken.synthetic.txt")
+    assert.deepEqual([st.kind, st.taker], ["portTaken", "dnsmasq"])
+    assert.equal(ED.nextStep(st), "")
+    assert.match(ED.stepRefusal(st, "setup"), /dnsmasq already listens/)
+    assert.match(ED.stepRefusal(st, "start"), /dnsmasq already listens/)
+    st = edState("read-socket.synthetic.txt")
+    assert.deepEqual([st.kind, st.socket, st.unit], ["running", true, "dnscrypt-proxy.socket"])
+    st = edState("read-unreadable.synthetic.txt")
+    assert.deepEqual([st.kind, st.detail], ["running", "The config file can't be read"])
+    // running without a listener; an unnamed listener while stopped is someone else's
+    const r = ED.parseRead(edFx("read-running.synthetic.txt"))
+    assert.equal(ED.proxyState(Object.assign({}, r, { listeners: [] })).kind, "deaf")
+    const s = ED.parseRead(edFx("read-stopped.synthetic.txt"))
+    const taken = ED.proxyState(Object.assign({}, s, { listeners: r.listeners }))
+    assert.deepEqual([taken.kind, taken.taker], ["portTaken", ""])
+    assert.match(ED.proxyDesc(taken), /^Another program listens/)
+    // not installed, port taken: no Install offered
+    const m = ED.proxyState(Object.assign({}, ED.parseRead(edFx("read-missing.txt")), { listeners: ED.parseRead(edFx("read-port-taken.synthetic.txt")).listeners }))
+    assert.deepEqual([m.kind, m.taker, ED.nextStep(m)], ["missing", "dnsmasq", ""])
+    assert.notEqual(ED.stepRefusal(m, "install"), "")
+    assert.equal(ED.stepRefusal(edState("read-stopped.synthetic.txt"), "start"), "")
+    assert.notEqual(ED.stepRefusal(edState("read-missing.txt"), "start"), "")
+})
+test("encdns: setup values and the provider allowlist", () => {
+    assert.deepEqual(js(ED.setupArgs("cloudflare", false)), { ok: true, error: "", serverNames: "['cloudflare']", listen: "['127.0.0.1:53']" })
+    assert.deepEqual(js(ED.setupArgs("quad9", true)), { ok: true, error: "", serverNames: "['quad9-doh-ip4-port443-filter-pri']", listen: "" })
+    for (const bad of ["", "google", "constructor", "toString", "__proto__", "cloudflare'; rm -rf /"]) {
+        assert.equal(ED.setupArgs(bad, false).ok, false, bad)
+        assert.equal(ED.provider(bad), null, bad)
+        assert.equal(ED.onChanges("dot", bad, {}), null, bad)
+    }
+    assert.equal(ED.startCommand("dnscrypt-proxy.service"), "sudo systemctl enable --now -- dnscrypt-proxy.service")
+    assert.equal(ED.startCommand("sshd.service"), "")
+    assert.equal(ED.shellQuote("a'b"), "'a'\\''b'")
+})
+test("encdns: a profile's mode from its keys", () => {
+    const p = ED.parseProfiles(edFx("profiles.txt"))
+    assert.deepEqual(Object.keys(p), [U1, U2])
+    assert.equal(ED.modeOf(p[U1]).mode, "own")
+    assert.deepEqual(js(ED.modeOf(p[U1]).servers), ["192.0.2.53"])
+    assert.deepEqual([ED.modeOf(p[U2]).mode, ED.modeOf(p[U2]).on], ["auto", false])
+    const k = o => Object.assign({ "ipv4.method": "auto", "ipv6.method": "auto", "ipv4.dns": "", "ipv6.dns": "", "ipv4.ignore-auto-dns": "no", "ipv6.ignore-auto-dns": "no", "connection.dns-over-tls": "-1" }, o)
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "127.0.0.1", "ipv4.ignore-auto-dns": "yes" })).mode, "proxy")
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "127.0.0.1", "ipv6.dns": "::1", "ipv4.ignore-auto-dns": "yes", "connection.dns-over-tls": "0" })).mode, "proxy")
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "127.0.0.1" })).mode, "own")                       // the network's DNS still used
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "127.0.0.1,192.0.2.53", "ipv4.ignore-auto-dns": "yes" })).mode, "own")
+    let st = ED.modeOf(k({ "ipv4.dns": "1.1.1.1#cloudflare-dns.com,1.0.0.1#cloudflare-dns.com", "connection.dns-over-tls": "2" }))
+    assert.deepEqual([st.mode, st.provider, st.on], ["dot", "cloudflare", true])
+    st = ED.modeOf(k({ "ipv4.dns": "9.9.9.9, 149.112.112.112", "connection.dns-over-tls": "2 (yes)" }))
+    assert.deepEqual([st.mode, st.provider], ["dot", "quad9"])
+    st = ED.modeOf(k({ "ipv4.dns": "192.0.2.7#dns.example.com", "connection.dns-over-tls": "yes" }))
+    assert.deepEqual([st.mode, st.provider], ["dot", ""])
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "1.1.1.1", "connection.dns-over-tls": "opportunistic" })).mode, "dotOpportunistic")
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "192.0.2.53", "connection.dns-over-tls": "2" })).mode, "own")   // strict, but no known server
+    assert.equal(ED.modeOf(k({ "ipv4.dns": "1.1.1.1" })).mode, "own")                         // provider, but not encrypted
+    assert.equal(ED.modeOf(undefined).mode, "auto")
+    for (const [v, n] of [["-1", -1], ["0", 0], ["1", 1], ["2", 2], ["default", -1], ["no", 0], ["opportunistic", 1], ["yes", 2], ["2 (yes)", 2], ["-1 (default)", -1], ["", -1], ["7", -1]])
+        assert.equal(ED.tlsLevel(v), n, v)
+    assert.equal(ED.rowDesc(ED.modeOf(p[U1])), "Own DNS servers: 192.0.2.53")
+    assert.equal(ED.rowDesc(ED.modeOf(p[U2])), "Uses the network's DNS")
+    assert.match(ED.confirmText(ED.modeOf(p[U1])), /^Replaces 192\.0\.2\.53/)
+    assert.equal(ED.confirmText(ED.modeOf(p[U2])), "")
+})
+test("encdns: what on / off writes", () => {
+    const v6 = { "ipv6.method": "auto" }, no6 = { "ipv6.method": "disabled" }
+    // key order is the argv order
+    assert.deepEqual(Object.entries(ED.onChanges("proxy", "", v6)),
+        [["ipv4.dns", "127.0.0.1"], ["ipv4.ignore-auto-dns", "yes"], ["ipv6.dns", ""], ["ipv6.ignore-auto-dns", "yes"], ["connection.dns-over-tls", "no"]])
+    assert.deepEqual(Object.entries(ED.onChanges("dot", "cloudflare", v6)),
+        [["ipv4.dns", "1.1.1.1#cloudflare-dns.com,1.0.0.1#cloudflare-dns.com"], ["ipv4.ignore-auto-dns", "yes"], ["ipv6.dns", ""], ["ipv6.ignore-auto-dns", "yes"], ["connection.dns-over-tls", "yes"]])
+    assert.equal(ED.onChanges("dot", "quad9", v6)["ipv4.dns"], "9.9.9.9#dns.quad9.net,149.112.112.112#dns.quad9.net")
+    assert.deepEqual(Object.keys(ED.onChanges("proxy", "", no6)), ["ipv4.dns", "ipv4.ignore-auto-dns", "connection.dns-over-tls"])
+    assert.equal(ED.onChanges("doh", "cloudflare", v6), null)
+    assert.deepEqual(Object.entries(ED.offChanges(v6)),
+        [["ipv4.dns", ""], ["ipv4.ignore-auto-dns", "no"], ["ipv6.dns", ""], ["ipv6.ignore-auto-dns", "no"], ["connection.dns-over-tls", "-1"]])
+    assert.deepEqual(Object.keys(ED.offChanges(no6)), ["ipv4.dns", "ipv4.ignore-auto-dns", "connection.dns-over-tls"])
+    // what was written reads back as that mode, and off reads back as automatic
+    for (const [m, p, want] of [["proxy", "", "proxy"], ["dot", "cloudflare", "dot"], ["dot", "quad9", "dot"]])
+        assert.equal(ED.modeOf(Object.assign({}, v6, ED.onChanges(m, p, v6))).mode, want)
+    assert.equal(ED.modeOf(Object.assign({}, v6, ED.offChanges(v6))).mode, "auto")
+    // the way back for safe apply
+    const keys = ED.parseProfiles(edFx("profiles.txt"))[U1]
+    assert.deepEqual(js(ED.oldOf(keys, ED.onChanges("proxy", "", keys))),
+        { "ipv4.dns": "192.0.2.53", "ipv4.ignore-auto-dns": "yes", "ipv6.dns": "", "ipv6.ignore-auto-dns": "no", "connection.dns-over-tls": "-1" })
+})
+test("encdns: the rows listed", () => {
+    const conns = [{ name: "test-wifi", uuid: U2, type: "802-11-wireless", device: "", active: false },
+                   { name: "Wired", uuid: U1, type: "802-3-ethernet", device: "eth0", active: true },
+                   { name: "tunnel", uuid: "x", type: "wireguard", device: "wg0", active: true },
+                   { name: "docker0", uuid: "y", type: "bridge", device: "docker0", active: true },
+                   { name: "unread", uuid: "z", type: "802-11-wireless", device: "", active: false }]
+    const rows = js(ED.listRows(conns, ED.parseProfiles(edFx("profiles.txt"))))
+    assert.deepEqual(rows.map(r => r.name + "|" + r.device + "|" + r.st.mode), ["Wired|eth0|own", "test-wifi||auto"])
+    assert.deepEqual(js(ED.listRows([], {})), [])
+})
+test("encdns: a DNS server with a TLS name", () => {
+    for (const ok of ["1.1.1.1", "1.1.1.1#cloudflare-dns.com", "192.0.2.53#dns.example.com."]) assert.equal(ED.dnsServer4(ok), "", ok)
+    for (const ok of ["2001:db8::1", "2001:db8::1#dns.example.com", "::1"]) assert.equal(ED.dnsServer6(ok), "", ok)
+    for (const bad of ["", "1.1.1", "256.1.1.1", "1.1.1.1#", "1.1.1.1#-x", "1.1.1.1#a b", "#name", "example.com", "2001:db8::1", "dns+tls://1.1.1.1"]) assert.notEqual(ED.dnsServer4(bad), "", bad)
+    for (const bad of ["1.1.1.1", "2001:db8:::1", "2001:db8::1#", "gggg::1"]) assert.notEqual(ED.dnsServer6(bad), "", bad)
+    assert.equal(ED.dnsServerOk("2001:db8::1#x.example", ""), "")
+    assert.equal(ED.dnsServerOk("192.0.2.1", ""), "")
+    assert.equal(ED.bareAddress("1.1.1.1#cloudflare-dns.com"), "1.1.1.1")
+})
+test("encdns: resolved's links keep the TLS name", () => {
+    let s = js(ED.parseLinks(edFx("status.json")))                    // recorded on the desktop
+    assert.equal(s.ok, true)
+    assert.equal(s.resolvConfMode, "uplink")
+    assert.deepEqual(s.links.eno1, { current: "192.0.2.1", servers: ["192.0.2.1"], tls: "no" })
+    assert.deepEqual(s.links.wlan0, { current: "", servers: [], tls: "no" })
+    s = js(ED.parseLinks(edFx("status-dot.synthetic.json")))
+    assert.deepEqual(s.links.eno1, { current: "1.1.1.1#cloudflare-dns.com", servers: ["1.1.1.1#cloudflare-dns.com", "1.0.0.1#cloudflare-dns.com"], tls: "yes" })
+    assert.equal(ED.parseLinks("nope").ok, false)
+    assert.equal(ED.tlsText("yes"), "on (strict)")
+})
+test("encdns: warnings", () => {
+    const row = (mode, o) => Object.assign({ uuid: "u-" + mode, name: "net-" + mode, active: false, st: { mode: mode, on: mode !== "auto" && mode !== "own", servers: [] } }, o)
+    const stopped = edState("read-stopped.synthetic.txt"), running = edState("read-running.synthetic.txt"), missing = edState("read-missing.txt")
+    const ids = ctx => js(ED.warnings(ctx)).map(w => w.id)
+    assert.deepEqual(ids({ rows: [row("auto"), row("own")], proxy: missing, dnsMode: "systemd-resolved" }), [])
+    // proxy down with a network on it: big for the connected one, with both ways out
+    let w = js(ED.warnings({ rows: [row("proxy", { active: true })], proxy: stopped, dnsMode: "systemd-resolved" }))
+    assert.deepEqual(w.map(x => [x.id, x.tone, x.action, x.action2]), [["down:u-proxy", "error", "start", "off"]])
+    assert.equal(w[0].title, "net-proxy has no DNS right now")
+    w = js(ED.warnings({ rows: [row("proxy")], proxy: missing }))
+    assert.deepEqual(w.map(x => [x.id, x.tone, x.action, x.actionText]), [["down:u-proxy", "warn", "off", "Turn off for this network"]])
+    assert.deepEqual(ids({ rows: [row("proxy", { active: true })], proxy: running }), [])
+    assert.deepEqual(ids({ rows: [row("proxy", { active: true })], proxy: null }), [])       // state not read yet: no false alarm
+    // Global DNS, DNS mode, opportunistic, portal, uplink note
+    assert.deepEqual(ids({ rows: [row("dot")], proxy: missing, globalDnsOn: true, dnsMode: "systemd-resolved" }), ["global"])
+    assert.deepEqual(ids({ rows: [row("auto")], proxy: missing, globalDnsOn: true }), [])
+    w = js(ED.warnings({ rows: [row("dot")], proxy: missing, dnsMode: "default" }))
+    assert.deepEqual(w.map(x => [x.id, x.tone]), [["mode", "warn"]])
+    w = js(ED.warnings({ rows: [row("proxy")], proxy: running, dnsMode: "default" }))
+    assert.deepEqual(w.map(x => [x.id, x.tone]), [["mode", "info"]])
+    assert.deepEqual(ids({ rows: [row("dotOpportunistic")], proxy: missing }), ["opp:u-dotOpportunistic"])
+    assert.deepEqual(ids({ rows: [row("dot", { active: true })], proxy: missing, connectivity: "portal" }), ["portal:u-dot"])
+    assert.deepEqual(ids({ rows: [row("dot")], proxy: missing, connectivity: "portal" }), [])
+    assert.deepEqual(ids({ rows: [row("dot")], proxy: missing, resolvConfMode: "uplink" }), ["stub"])
+    assert.deepEqual(ids({ rows: [row("dot")], proxy: missing, resolvConfMode: "stub" }), [])
+    // the test lookups: after two failures in a row, only for the connected network
+    assert.deepEqual(ids({ rows: [row("dot", { active: true })], proxy: missing, fails: { "u-dot": 1 } }), [])
+    w = js(ED.warnings({ rows: [row("dot", { active: true })], proxy: missing, fails: { "u-dot": 2 } }))
+    assert.deepEqual(w.map(x => [x.id, x.tone, x.action]), [["fail:u-dot", "error", "off"]])
+    assert.match(w[0].text, /port 853/)
+    assert.deepEqual(ids({ rows: [row("dot")], proxy: missing, fails: { "u-dot": 5 } }), [])
+    assert.deepEqual(ids({ rows: [row("proxy", { active: true })], proxy: running, fails: { "u-proxy": 2 } }), ["fail:u-proxy"])
+    assert.deepEqual(ids({ rows: [row("proxy", { active: true })], proxy: stopped, fails: { "u-proxy": 2 } }), ["down:u-proxy"])   // one reason, not two
+    // errors first
+    assert.deepEqual(ids({ rows: [row("dot", { active: true })], proxy: missing, globalDnsOn: true, resolvConfMode: "uplink", fails: { "u-dot": 3 } }),
+                     ["fail:u-dot", "global", "stub"])
+})
+test("encdns: check parsers", () => {
+    assert.deepEqual(js(ED.parseDig(0, edFx("dig-ok.txt"))), { ok: true, answers: ["104.20.23.154", "172.66.147.243"], error: "" })   // recorded
+    assert.deepEqual(js(ED.parseDig(9, edFx("dig-timeout.txt"))), { ok: false, answers: [], error: "no answer (timed out)" })           // recorded
+    assert.equal(ED.parseDig(0, "").error, "the name isn't known there")
+    assert.equal(ED.parseDig(0, "alias.example.com.\n192.0.2.9\n").answers.length, 1)
+    assert.equal(ED.parseDig(127, "").skipped, true)
+    assert.equal(ED.parseDig(124, "").ok, false)
+    const d = js(ED.parseDoh(0, edFx("doh-ok.hex")))                                                                                    // recorded
+    assert.deepEqual([d.ok, d.answers], [true, ["104.20.23.154", "172.66.147.243"]])
+    assert.equal(ED.parseDoh(0, "").error, "no answer over HTTPS")
+    assert.equal(ED.parseDoh(0, " 00 00 81 83 00 01 00 00 00 00 00 00 01 78 00 00 01 00 01").error, "the name doesn't exist")
+    assert.equal(ED.parseDoh(0, "<html>blocked</html>").ok, false)
+    assert.equal(ED.parseDoh(127, "").skipped, true)
+    assert.equal(ED.dohQuery("example.com"), "AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE")      // the query the recording was made with
+    assert.equal(ED.parseTls(0, "", edFx("tls-ok.txt")).ok, true)                                                                       // recorded
+    assert.equal(ED.parseTls(124, "", "").error, "port 853 doesn't answer")
+    assert.equal(ED.parseTls(1, "", "CONNECTION ESTABLISHED\nVerification error: hostname mismatch\n").error, "port 853 answers, but not with the provider's certificate")
+    assert.equal(ED.parseTls(127, "", "").skipped, true)
+    assert.deepEqual(js(ED.parseResolve(0, edFx("resolve-ok.txt"), "")), { ok: true, answers: ["104.20.23.154", "172.66.147.243"], error: "" })   // recorded
+    assert.equal(ED.parseResolve(124, "", "").error, "no answer in time")
+    assert.equal(ED.parseResolve(1, "", "x.example.com: resolve call failed: Name 'x.example.com' not found\n").error, "Name 'x.example.com' not found")
+})
+test("encdns: the check's verdict", () => {
+    const ok = (...a) => ({ ok: true, answers: a.length ? a : ["192.0.2.80"], error: "" })
+    const bad = { ok: false, answers: [], error: "no answer (timed out)" }
+    const off = { ok: false, answers: [], error: "The proxy isn't running", notRun: true }
+    const skip = { ok: false, answers: [], error: "dig isn't installed", skipped: true }
+    const v = r => ED.verdict(Object.assign({ normal: ok(), own: ok(), outside: ok(), proxy: off, doh: ok(), dot: { ok: true, answers: [], error: "" } }, r)).id
+    assert.equal(v({}), "fine")
+    assert.equal(v({ proxy: ok() }), "fine")
+    // 1. plain DNS blocked: only encrypted gets an answer
+    assert.equal(v({ normal: bad, own: bad, outside: bad }), "blocked")
+    assert.equal(v({ outside: bad }), "blocked")
+    // HTTPS works, 853 doesn't
+    assert.equal(v({ normal: bad, own: bad, outside: bad, dot: bad }), "blocked853")
+    // 2. plain DNS to an outside server works: the earlier change didn't take
+    assert.equal(v({ normal: bad, own: bad }), "plainWorks")
+    // rewritten: both answer, differently
+    assert.equal(v({ outside: ok("198.51.100.66"), own: ok("198.51.100.66"), normal: ok("198.51.100.66") }), "rewritten")
+    // 3. encrypted DNS blocked too
+    assert.equal(v({ doh: bad, dot: bad }), "encBlocked")
+    assert.equal(v({ doh: bad, dot: bad, normal: bad, own: bad, outside: bad }), "offline")
+    assert.match(ED.verdict({ normal: ok(), own: ok(), outside: ok(), proxy: off, doh: bad, dot: bad }).title, /blocked here/)
+    // 4. all fine: the note about the VPN, and about 853 when only that fails
+    assert.match(ED.verdict({ normal: ok(), own: ok(), outside: ok(), proxy: off, doh: ok(), dot: { ok: true } }).text, /may block the VPN itself/)
+    assert.match(ED.verdict({ normal: ok(), own: ok(), outside: ok(), proxy: off, doh: ok(), dot: bad }).text, /Port 853 is blocked/)
+    // tools missing
+    assert.equal(v({ normal: skip, own: skip, outside: skip, doh: skip, dot: skip }), "none")
+    assert.equal(v({ doh: skip, dot: skip }), "plainOnly")
+    // tools missing, apps resolve: the title must not claim a failure
+    assert.equal(ED.verdict({ normal: { ok: true, answers: ["192.0.2.80"] }, own: { skipped: true }, outside: { skipped: true }, proxy: { skipped: true }, doh: { skipped: true }, dot: { skipped: true } }).title, "The name resolves")
+    assert.equal(v({ own: skip, outside: skip }), "fine")
+    assert.equal(ED.stepText(skip), "Skipped: dig isn't installed")
+    assert.equal(ED.stepText(off), "The proxy isn't running")
+    assert.equal(ED.stepText(ok("192.0.2.1")), "192.0.2.1")
+    assert.equal(ED.stepText(bad), "Failed: no answer (timed out)")
+    assert.equal(ED.checkSteps.length, 6)
+})
+test("encdns: fixtures stay neutral", () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "encdns")
+    for (const f of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, f), "utf8"), /192\.168\.|10\.\d+\.\d+\.\d+ |\/home\//, f)
+})
+// ── Servers (services/lib/ServerLogic.js) ──────────────────────────────────
+const SL = load("ServerLogic.js")
+// plain copies: objects made inside the vm context have another Object.prototype
+const plain = x => JSON.parse(JSON.stringify(x))
+const H = 3600000, NOW = Date.parse("2026-12-17T12:00:00Z")
+// an info entry the way ServerStore.info builds it: scanned, reachable, nothing waiting
+function sInfo(o) {
+    return Object.assign({ reachable: true, scanned: true, scanOk: true, scanError: "", error: "", lastScan: NOW - H, stale: false,
+        reboot: false, proxmox: false, packages: 0, security: 0, containers: 0, restartPending: 0, checks: [], checksFailed: 0,
+        failedChecks: [], checksTotal: 0, containersBad: 0, aioNew: 0, aioWaiting: 0, plainNew: 0, apiOnly: false, osName: "" }, o)
+}
+const chk = (...names) => ({ checks: names.map(n => ({ name: n.replace(/^!/, ""), ok: !n.startsWith("!") })),
+    failedChecks: names.filter(n => n.startsWith("!")).map(n => n.slice(1)), checksFailed: names.filter(n => n.startsWith("!")).length, checksTotal: names.length })
+const ORDER = ["offline", "checks", "unhealthy", "security", "scanFailed", "reboot", "rescan", "notScanned", "oldScan", "aio", "plain", "apiOnly", "upToDate"]
+const keys = (i, s, o) => plain(SL.badges(i, s ?? {}, Object.assign({ now: NOW }, o)).map(b => b.key))
+
+test("servers: badge order follows the contract, every key seen", () => {
+    const seen = new Set()
+    const cases = [
+        sInfo(Object.assign(chk("!GitLab", "Web"), { containersBad: 1, security: 3, reboot: true, stale: true, lastScan: NOW - 30 * H, aioWaiting: 2, aioNew: 2, plainNew: 1 })),
+        sInfo({ scanOk: false, scanError: "ssh: timed out", reboot: true }),
+        sInfo({ scanned: false, lastScan: 0, scanOk: false, reachable: null }),
+        sInfo({ reachable: false, lastScan: NOW - 48 * H }),
+        sInfo({ apiOnly: true, scanned: false, lastScan: 0, scanOk: false, reachable: null }),
+        sInfo({ plainNew: 2, apiOnly: true }),
+        sInfo({})
+    ]
+    for (const i of cases) {
+        const k = keys(i)
+        for (let n = 1; n < k.length; n++) assert.ok(ORDER.indexOf(k[n - 1]) < ORDER.indexOf(k[n]), k.join(","))
+        k.forEach(x => seen.add(x))
+    }
+    assert.deepEqual([...seen].sort(), ORDER.slice().sort())
+    // the long case, exactly
+    assert.deepEqual(keys(cases[0]), ["checks", "unhealthy", "security", "reboot", "rescan", "oldScan", "aio", "plain"])
+})
+test("servers: one, two and four badges (the card's worst + \"+N\")", () => {
+    const one = SL.badges(sInfo({ security: 3 }), {}, { now: NOW })
+    assert.deepEqual(plain(one.map(b => [b.key, b.text, b.tone])), [["security", "3 security", "red"]])
+    const two = SL.badges(sInfo({ reboot: true, stale: true }), {}, { now: NOW })
+    assert.deepEqual(plain(two.map(b => b.text)), ["reboot needed", "rescan"])
+    assert.equal(two[0].tone, "warning")
+    const four = SL.badges(sInfo(Object.assign(chk("!GitLab", "!Vault", "Web"), { containersBad: 2, security: 1, reboot: true })), {}, { now: NOW })
+    assert.deepEqual(plain(four.map(b => b.text)), ["2 services failed", "2 unhealthy", "1 security", "reboot needed"])
+    // "+N" in the list's State column = the badges after the first, the tip lists them all
+    const w = SL.stateWords(sInfo(Object.assign(chk("!GitLab", "!Vault", "Web"), { containersBad: 2, security: 1, reboot: true })), {}, null, { now: NOW })
+    assert.equal(w.more, 3)
+    assert.equal(w.tip, "2 services failed  ·  2 unhealthy  ·  1 security  ·  reboot needed")
+    for (const b of four) assert.ok(typeof b.tip === "string" && b.tip.length > 0, b.key + " has a tip")
+})
+test("servers: offline comes first; checks hidden while an update works on it", () => {
+    // offline: the last checks are old (the card says "checks not run"), so no checks / unhealthy badge
+    assert.deepEqual(keys(sInfo(Object.assign(chk("!GitLab"), { reachable: false, containersBad: 1, security: 2 }))), ["offline", "security"])
+    const i = sInfo(Object.assign(chk("!GitLab", "Web"), { containersBad: 1, security: 1 }))
+    assert.deepEqual(keys(i, {}, { check: { updating: true, verifyUntil: 0, verifyChecks: null } }), ["security"])
+    // after the update its verify's result counts: all passed = no checks badge
+    assert.deepEqual(keys(i, {}, { check: { updating: false, verifyUntil: 0, verifyChecks: { ok: 2, total: 2, failed: [], bad: 0 } } }), ["security"])
+})
+test("servers: badge texts and tones", () => {
+    const b = (i, s) => plain(SL.badges(sInfo(i), s ?? {}, { now: NOW })[0])
+    assert.equal(b(chk("!GitLab", "Web")).text, "GitLab failed")
+    assert.equal(b(chk("!GitLab", "Web")).tone, "red")
+    assert.equal(b({ checks: [{ name: "GitLab", ok: false, detail: "HTTP 502" }], failedChecks: ["GitLab"], checksTotal: 1 }).tip, "GitLab: HTTP 502")
+    assert.equal(b({ containersBad: 1 }).text, "1 unhealthy")
+    assert.deepEqual([b({ reachable: false, error: "ssh: no route" }).text, b({ reachable: false, error: "ssh: no route" }).tip], ["offline", "offline: no route"])
+    assert.deepEqual([b({ scanOk: false, scanError: "ssh: denied" }).text, b({ scanOk: false, scanError: "ssh: denied" }).tip], ["scan failed", "denied"])
+    assert.match(b({ reboot: true }, { noReboot: true }).tip, /never rebooted automatically/)
+    assert.equal(b({ aioWaiting: 2, aioNew: 2 }).tone, "orange")
+    assert.equal(b({ aioWaiting: 2, aioNew: 0 }).tone, "grey")
+    assert.equal(b({ plainNew: 1 }, { plainContainers: true }).tone, "orange")
+    assert.equal(b({ plainNew: 1 }, {}).tone, "grey")
+    assert.equal(b({ apiOnly: true }).text, "API only")
+    assert.deepEqual([b({}).key, b({}).tone], ["upToDate", "green"])
+    // package / container counts are tiles, never badges; up to date only when nothing else
+    assert.deepEqual(keys(sInfo({ packages: 4, containers: 2 })), [])
+    assert.deepEqual(keys(sInfo({ restartPending: 1 })), [])
+    assert.ok(!keys(sInfo({ stale: true })).includes("upToDate"))
+    // an offline server: no "not scanned", no "scan failed", no "reboot needed"
+    assert.deepEqual(keys(sInfo({ reachable: false, scanned: false, lastScan: 0, scanOk: false, reboot: true })), ["offline"])
+})
+test("servers: old scan after 12 h", () => {
+    assert.deepEqual(keys(sInfo({ lastScan: NOW - 11 * H })), ["upToDate"])
+    assert.deepEqual(keys(sInfo({ lastScan: NOW - 12 * H })), ["upToDate"])
+    const old = plain(SL.badges(sInfo({ lastScan: NOW - 13 * H }), {}, { now: NOW }))
+    assert.deepEqual(old.map(x => [x.key, x.text, x.tone]), [["oldScan", "scanned 13 h ago", "grey"]])
+    assert.equal(SL.badges(sInfo({ lastScan: NOW - 2 * 24 * H }), {}, { now: NOW })[0].text, "scanned 2 d ago")
+    assert.deepEqual(keys(sInfo({ lastScan: NOW - 3 * H }), {}, { oldScanHours: 2 }), ["oldScan"])
+    // never scanned: "not scanned", not an old scan
+    assert.deepEqual(keys(sInfo({ scanned: false, lastScan: 0, scanOk: false, reachable: null })), ["notScanned"])
+})
+test("servers: tone and severity (security and failing checks are red)", () => {
+    const t = i => SL.tone(sInfo(i))
+    assert.equal(t({ reachable: false }), "grey")
+    assert.equal(t({ scanOk: false }), "grey")
+    assert.equal(SL.tone(null), "grey")
+    assert.equal(t({ security: 1, packages: 1 }), "red")
+    assert.equal(t(chk("!GitLab")), "red")
+    assert.equal(t({ containersBad: 1 }), "red")
+    assert.equal(t({ reboot: true, packages: 3 }), "warning")
+    assert.equal(t({ packages: 3 }), "orange")
+    assert.equal(t({ restartPending: 1 }), "orange")
+    assert.equal(t({ aioNew: 1 }), "orange")
+    assert.equal(t({}), "green")
+    // checks don't count while an update works on the server
+    assert.equal(SL.tone(sInfo(chk("!GitLab")), { updating: true, verifyUntil: 0, verifyChecks: null }), "green")
+    const sv = i => SL.severity(sInfo(i))
+    assert.deepEqual([sv({ reachable: false }), sv({ security: 2 }), sv(chk("!A")), sv({ reboot: true }), sv({ packages: 1 }), sv({})], [4, 3, 3, 2, 1, 0])
+})
+test("servers: checkView (updating, rechecking, ok, failed, none)", () => {
+    const i = sInfo(chk("!GitLab", "Web", "Vault"))
+    const v = (inf, task) => plain(SL.checkView(inf, task))
+    assert.deepEqual(v(i, null), { state: "failed", ok: 2, total: 3, until: 0 })
+    assert.deepEqual(v(sInfo(chk("GitLab", "Web")), null), { state: "ok", ok: 2, total: 2, until: 0 })
+    assert.deepEqual(v(sInfo({}), null), { state: "none", ok: 0, total: 0, until: 0 })
+    assert.equal(v(i, { updating: true, verifyUntil: 0, verifyChecks: null }).state, "updating")
+    const until = NOW + 80000
+    // inside verify: grey with the countdown, never red; ok / total from the latest verify check
+    assert.deepEqual(v(i, { updating: true, verifyUntil: until, verifyChecks: null }), { state: "rechecking", ok: 2, total: 3, until: until })
+    assert.deepEqual(v(i, { updating: true, verifyUntil: until, verifyChecks: { ok: 1, total: 3, failed: ["GitLab", "Vault"], bad: 0 } }),
+        { state: "rechecking", ok: 1, total: 3, until: until })
+    assert.equal(v(i, { updating: true, verifyUntil: until, verifyChecks: { ok: 3, total: 3, failed: [], bad: 1 } }).state, "rechecking")
+    // green as soon as every check passes
+    assert.deepEqual(v(i, { updating: true, verifyUntil: until, verifyChecks: { ok: 3, total: 3, failed: [], bad: 0 } }), { state: "ok", ok: 3, total: 3, until: until })
+    // after the update: the verify's last word counts
+    assert.equal(v(i, { updating: false, verifyUntil: 0, verifyChecks: { ok: 3, total: 3, failed: [], bad: 0 } }).state, "ok")
+    assert.equal(v(sInfo({}), { updating: false, verifyUntil: 0, verifyChecks: { ok: 1, total: 2, failed: ["A"], bad: 0 } }).state, "failed")
+    assert.equal(SL.countdown(until, NOW), "1:20")
+    assert.equal(SL.countdown(NOW + 3725000, NOW), "1:02:05")
+    assert.equal(SL.countdown(NOW - 5000, NOW), "0:00")
+})
+test("servers: stateWords", () => {
+    const w = (i, s, task) => plain(SL.stateWords(sInfo(i), s ?? {}, task ?? null, { now: NOW }))
+    // the running task's line first
+    assert.deepEqual(w(chk("!GitLab"), {}, { title: "Update", short: "6 of 8 · Packages", text: "6 of 8 · Packages · 4 of 9", waiting: false }).text, "Update  ·  6 of 8 · Packages")
+    assert.equal(w({}, {}, { title: "Update", short: "6 of 8 · Packages" }).tone, "accent")
+    const waiting = w({}, {}, { title: "Update", short: "1 of 8 · Look", text: "waits for r-arch1", waiting: true })
+    assert.deepEqual([waiting.text, waiting.tone], ["Update  ·  waits for r-arch1", "grey"])
+    // a failing check reads "gitlab fails"
+    assert.deepEqual([w(chk("!GitLab", "Web")).text, w(chk("!GitLab", "Web")).tone], ["GitLab fails", "red"])
+    assert.equal(w(chk("!GitLab", "!Web")).text, "2 services fail")
+    assert.equal(w({ security: 2 }).text, "2 security")
+    assert.equal(w({ reboot: true }).tone, "warning")
+    assert.deepEqual([w({ packages: 5 }).text, w({ packages: 5 }).tone], ["Updates wait", "orange"])
+    assert.equal(w({ restartPending: 1 }).text, "Restart waits")
+    assert.deepEqual([w({}).text, w({}).tone], ["up to date", "green"])
+    assert.equal(SL.stateWords(null, null, null, { now: NOW }).text, "not scanned")
+})
+test("servers: sortServers (every listSort key, desc, ties by name, a copy)", () => {
+    const list = [{ name: "r-deb1" }, { name: "r-arch2" }, { name: "r-arch1" }, { name: "r-fed1" }]
+    const inf = {
+        "r-deb1":  sInfo({ osName: "Debian", packages: 3, security: 1, containers: 0, restartPending: 2 }),
+        "r-arch2": sInfo({ osName: "Arch Linux", packages: 9, security: 0, containers: 4, reboot: true }),
+        "r-arch1": sInfo(Object.assign(chk("!A", "!B"), { osName: "Arch Linux", packages: 0, containers: 1 })),
+        "r-fed1":  sInfo({ reachable: false, osName: "" })
+    }
+    const names = (key, desc, src) => SL.sortServers(list, src ?? inf, key, desc).map(s => s.name)
+    assert.deepEqual(names("name"), ["r-arch1", "r-arch2", "r-deb1", "r-fed1"])
+    assert.deepEqual(names("name", true), ["r-fed1", "r-deb1", "r-arch2", "r-arch1"])
+    assert.deepEqual(names("os"), ["r-arch1", "r-arch2", "r-deb1", "r-fed1"])   // no OS known: last
+    assert.deepEqual(names("packages"), ["r-arch2", "r-deb1", "r-arch1", "r-fed1"])
+    assert.deepEqual(names("packages", true), ["r-arch1", "r-fed1", "r-deb1", "r-arch2"])
+    assert.deepEqual(names("security"), ["r-deb1", "r-arch1", "r-arch2", "r-fed1"])
+    assert.deepEqual(names("containers"), ["r-arch2", "r-arch1", "r-deb1", "r-fed1"])
+    assert.deepEqual(names("restart"), ["r-deb1", "r-arch1", "r-arch2", "r-fed1"])
+    assert.deepEqual(names("checks"), ["r-arch1", "r-arch2", "r-deb1", "r-fed1"])
+    assert.deepEqual(names("state"), ["r-fed1", "r-arch1", "r-deb1", "r-arch2"])
+    // infoOf as a function, same result
+    assert.deepEqual(names("state", false, n => inf[n]), names("state"))
+    // no key / unknown key: a copy in the given order (ServerStore.sorted then uses the cards' order)
+    assert.deepEqual(names(""), list.map(s => s.name))
+    assert.deepEqual(names("bogus"), list.map(s => s.name))
+    assert.notEqual(SL.sortServers(list, inf, "name", false), list)
+    assert.equal(list[0].name, "r-deb1")
+    // a label sorts inside one group: only the servers it is given
+    assert.deepEqual(SL.sortServers(list.slice(0, 2), inf, "packages", false).map(s => s.name), ["r-arch2", "r-deb1"])
+})
+test("servers: steps and wave groups", () => {
+    assert.deepEqual(plain(SL.steps("update")).map(s => s.key), ["look", "checks", "snapshot", "images", "containers", "packages", "reboot", "verify"])
+    assert.deepEqual(plain(SL.steps("update")).map(s => s.name), ["Look", "Checks before", "Snapshot", "Images", "Containers", "Packages", "Reboot", "Verify"])
+    assert.deepEqual(plain(SL.steps("scan", true)).map(s => s.name), ["Connect", "Packages", "Reboot needed?", "Containers", "Health checks"])
+    assert.equal(SL.steps("scan", false).length, 4)
+    assert.deepEqual(plain(SL.steps("check")), [{ key: "checks", name: "Health checks" }])
+    assert.deepEqual(plain(SL.steps("nope")), [])
+    const waves = [["a", "b"], ["p"], ["v"], ["h3"], ["h2"]]
+    assert.deepEqual(plain(SL.groupsOfWaves(waves, [1, 4])), [[["a", "b"]], [["p"], ["v"], ["h3"], ["h2"]]])
+    for (const bad of [undefined, null, [], [1, 3], [2, 4], [0, 5], [1.5, 3.5], ["1", "4"]])
+        assert.deepEqual(plain(SL.groupsOfWaves(waves, bad)), [waves], JSON.stringify(bad))
+    assert.deepEqual(plain(SL.groupsOfWaves([], [1])), [])
+    const g = SL.groupsOfWaves(waves, [1, 4])
+    assert.deepEqual([SL.groupOf(g, "b"), SL.groupOf(g, "h2"), SL.groupOf(g, "zzz")], [1, 2, 0])
+    // a wave emptied in group 1 takes the group with it; a new wave joins the last group
+    assert.deepEqual(plain(SL.countsAfter([[], ["p"], ["v"], ["h3"], ["h2"]], [1, 4])), [4])
+    assert.deepEqual(plain(SL.countsAfter([["a"], ["p"], ["v"], ["h3"], ["h2"], ["n"]], [1, 4])), [1, 5])
+})
+test("servers: ago", () => {
+    assert.equal(SL.ago(0, NOW), "")
+    assert.equal(SL.ago(NOW - 20000, NOW), "just now")
+    assert.equal(SL.ago(NOW - 3 * 60000, NOW), "3 min ago")
+    assert.equal(SL.ago(NOW - 5 * H, NOW), "5 h ago")
+    assert.equal(SL.ago(NOW - 48 * H, NOW), "2 d ago")
+})
+test("servers: reduce (step, wait, verify, verify check, phase)", () => {
+    let p = SL.reduce(null, { event: "step", server: "r-arch1", n: 1, of: 8, key: "look", name: "Look", state: "now", log: "/d/logs/x-update.r-arch1.log" })
+    assert.deepEqual(plain(p.step), { n: 1, of: 8, key: "look", name: "Look" })
+    assert.equal(p.log, "/d/logs/x-update.r-arch1.log")
+    assert.deepEqual(plain(p.steps.map(s => s.state)), ["now", "later", "later", "later", "later", "later", "later", "later"])
+    assert.equal(p.steps[7].name, "Verify")
+    p = SL.reduce(p, { event: "wait", server: "r-arch1", reason: "server", for: ["r-arch1"], text: "waits for r-arch1" })
+    assert.deepEqual(plain(p.wait), { reason: "server", for: ["r-arch1"], text: "waits for r-arch1" })
+    p = SL.reduce(p, { event: "step", n: 2, of: 8, key: "checks", name: "Checks before", state: "now" })
+    assert.equal(p.wait, null)
+    assert.equal(p.log, "/d/logs/x-update.r-arch1.log")
+    p = SL.reduce(p, { event: "step", n: 3, of: 8, key: "snapshot", name: "Snapshot", state: "skip" })
+    assert.deepEqual(plain(p.steps.slice(0, 4).map(s => s.state)), ["done", "now", "skip", "later"])
+    assert.equal(p.step.key, "checks")
+    p = SL.reduce(p, { event: "phase", text: "Packages: 4 of 9" })
+    assert.equal(p.phase, "Packages: 4 of 9")
+    p = SL.reduce(p, { event: "step", n: 8, of: 8, key: "verify", name: "Verify", state: "now" })
+    p = SL.reduce(p, { event: "verify", server: "r-arch1", until: 1800000000, timeout: 180 })
+    assert.equal(p.verifyUntil, 1800000000 * 1000)
+    // a check outside the verify changes nothing
+    const before = plain(p)
+    assert.deepEqual(plain(SL.reduce(p, { event: "check", checks: [{ name: "A", ok: false }] })), before)
+    p = SL.reduce(p, { event: "check", during: "verify", checks: [{ name: "A", ok: true }, { name: "B", ok: false }], containers: [{ name: "c", health: "unhealthy" }, { name: "d", status: "running" }] })
+    assert.deepEqual(plain(p.verifyChecks), { ok: 1, total: 2, failed: ["B"], bad: 1 })
+    // junk: the entry as it was, and the input is never changed
+    assert.deepEqual(plain(SL.reduce(p, { event: "step", n: 9, of: 8 })), plain(p))
+    assert.deepEqual(plain(SL.reduce(p, { event: "nonsense" })), plain(p))
+    assert.deepEqual(plain(SL.reduce(p, null)), plain(p))
+    const frozen = plain(p)
+    SL.reduce(p, { event: "result", status: "ok" })
+    assert.deepEqual(plain(p), frozen)
+})
+test("servers: reduce result (ok, failed, held)", () => {
+    let p = SL.reduce(null, { event: "step", n: 1, of: 8, key: "look", name: "Look", state: "now" })
+    p = SL.reduce(p, { event: "step", n: 6, of: 8, key: "packages", name: "Packages", state: "now" })
+    p = SL.reduce(p, { event: "verify", until: 1800000000, timeout: 180 })
+    const ok = SL.reduce(p, { event: "result", status: "ok", seconds: 42, summary: "Updated", packages: ["a", "b"], containers: ["c"] }, NOW)
+    assert.deepEqual([ok.status, ok.seconds, ok.summary, ok.packages, ok.containers, ok.ended, ok.verifyUntil, ok.step, ok.stoppedAt], ["ok", 42, "Updated", 2, 1, NOW, 0, null, null])
+    assert.ok(!ok.steps.some(s => s.state === "now"))
+    const bad = SL.reduce(p, { event: "result", status: "failed", summary: "Packages failed" }, NOW)
+    assert.deepEqual(plain(bad.stoppedAt), { n: 6, of: 8, key: "packages", name: "Packages" })
+    assert.equal(bad.steps[5].state, "now")
+    // a later group held after a failure: the servers there never started
+    const held = SL.reduce(null, { event: "result", server: "r-deb1", status: "held", summary: "Not started: r-arch1 failed in group 1" }, NOW)
+    assert.deepEqual([held.status, held.summary, held.stoppedAt, held.step], ["held", "Not started: r-arch1 failed in group 1", null, null])
+    assert.deepEqual(plain(held.steps), [])
+    // the "hold" event itself is the run's, not a server's: the entry stays as it was
+    assert.deepEqual(plain(SL.reduce(p, { event: "hold", group: 2, because: ["r-arch1"] })), plain(p))
+})
+
 await Promise.all(pending)
 console.log(passed + " passed, " + failed + " failed")
 process.exit(failed ? 1 : 0)

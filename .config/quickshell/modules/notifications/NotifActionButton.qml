@@ -13,6 +13,7 @@ Pressable {
     property bool active: false      // persistent "on" look, e.g. an expanded group
     property color ink: Colors.ink   // the label (a theme's paper note writes in its own ink)
     property bool bare: false        // only the label, no button behind it (on a paper note)
+    property bool tabular: false     // digits of equal width (a count that changes)
 
     implicitWidth: text.implicitWidth + 20
     implicitHeight: 30
@@ -40,5 +41,6 @@ Pressable {
         color: root.hovered || root.active ? Colors.onFill(true, root.ink) : Colors.onFill(false, Colors.alpha(root.ink, 0.87))
         font.pixelSize: root.fontSize
         font.family: Properties.fontFamily
+        font.features: root.tabular ? Tokens.font.tnum : ({})
     }
 }

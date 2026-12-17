@@ -1,0 +1,5 @@
+nas.example.com: 192.0.2.20                                 -- link: test-wg
+
+-- Information acquired via protocol DNS in 8.1ms.
+-- Data is authenticated: no; Data was acquired via local or encrypted transport: no
+-- Data from: network

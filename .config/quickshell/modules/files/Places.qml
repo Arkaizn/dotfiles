@@ -342,15 +342,20 @@ Flickable {
                 icon: "\u{F048B}"
                 iconSource: root.themeIcon("folder-remote")
                 label: modelData.name
-                tooltip: modelData.uri
+                // (a server that isn't answering: dimmed, a click tries again — spec 005)
+                readonly property bool offline: modelData.reach === "offline"
+                muted: offline
+                pending: modelData.reach === "checking"
+                tooltip: offline ? modelData.name + " isn't answering" + (modelData.why ? " (" + modelData.why + ")" : "") + " — click to try again"
+                       : pending ? "Checking " + modelData.name + "…" : modelData.uri
                 glow: pick
                 current: root.path === modelData.path
-                onClicked: root.picked(modelData.path)
+                onClicked: { if (offline) root.app.recheck(modelData.path); root.picked(modelData.path) }
                 onContext: (x, y) => root.context(Object.assign({ sideKey: "sideNetwork", remote: true }, modelData), remoteEntry, x, y)
                 actionIcon: modelData.canUnmount || modelData.canEject ? "\u{F0377}" : ""
                 actionTip: "Disconnect"
                 onAction: root.ejectRequested(modelData)
-                dropPath: modelData.path ?? ""
+                dropPath: offline ? "" : modelData.path ?? ""
                 onDropped: drop => root.dropped(dropPath, drop)
             }
         }

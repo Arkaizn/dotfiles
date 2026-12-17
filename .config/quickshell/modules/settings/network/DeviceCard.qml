@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.components
 import qs.services
+import qs.services.lib
 import ".."
 import "Net.js" as Net
 
@@ -72,7 +73,7 @@ Rectangle {
 
     readonly property string addressError: draftMethod === "manual" ? Net.ipv4Cidr(draftAddress) : ""
     readonly property string gatewayError: draftMethod === "manual" && draftGateway !== "" ? Net.ipv4(draftGateway) : ""
-    readonly property bool valid: addressError === "" && gatewayError === "" && draftDns.every(x => Net.ip(x) === "")
+    readonly property bool valid: addressError === "" && gatewayError === "" && draftDns.every(x => EncryptedDns.dnsServerOk(x, "") === "")
 
     function apply() {
         const s = profile.settings
@@ -337,7 +338,7 @@ Rectangle {
                             Layout.fillWidth: true
                             values: card.draftMethod === "manual" ? card.draftDns : card.d.dns4
                             placeholder: "Add a DNS server"
-                            validate: Net.ip
+                            validate: s => EncryptedDns.dnsServerOk(s, "")
                             onEdited: list => { if (card.draftMethod !== "manual") card.pickMethod("manual"); card.draftDns = list }
                         }
                         Text {

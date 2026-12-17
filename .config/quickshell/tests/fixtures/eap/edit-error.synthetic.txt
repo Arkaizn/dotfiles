@@ -1,0 +1,2 @@
+nmcli> nmcli> Error: failed to set 'identity' property: invalid value 'student@example.org'
+nmcli> 

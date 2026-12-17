@@ -297,7 +297,7 @@ Item {
 
     function info() {
         return { path: path, special: special, searching: searching, query: query, results: searching ? searchObj.count : 0, count: folderObj.count, hiddenCount: folderObj.hiddenCount,
-                 loading: folderObj.loading, error: folderObj.error, current: cursorName, view: viewMode,
+                 loading: folderObj.loading, error: folderObj.error, errorCode: folderObj.errorCode, current: cursorName, view: viewMode,
                  selected: Object.keys(viewObj.selection).slice(0, 50), iconSize: iconSize, ownView: ownView,
                  hidden: app.showHidden, sort: sort, columns: app.columns, back: history.length, forward: future.length }
     }

@@ -1,0 +1,6 @@
+ExampleNet:WPA2 802.1X:72
+HomeNet:WPA2:80
+ExampleNet:WPA2 802.1X:40
+Cafe\:Free::33
+:WPA2:20
+SuiteNet:WPA3 802.1X:15

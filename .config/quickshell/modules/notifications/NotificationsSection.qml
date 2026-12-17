@@ -17,11 +17,30 @@ ColumnLayout {
 
     // ── Header ────────────────────────────────────────────────
     RowLayout {
+        id: header
         Layout.fillWidth: true
         Layout.preferredHeight: 32
         spacing: Tokens.space.s8
 
+        // Nothing in this row can shrink, and at the default control center width
+        // title + count + "Do not disturb" + "Clear all" are wider than the card.
+        // Then the DND button shows only its glyph (the text in its tooltip).
+        readonly property string dndGlyph: Notifs.dnd ? "󰂛" : "󰂚"
+        readonly property string dndText: Notifs.dndScheduled && !Notifs.dndManual ? "Quiet (schedule)"
+            : Notifs.dnd ? "Quiet" + (Notifs.missed > 0 ? " · " + Notifs.missed + " held back" : "") : "Do not disturb"
+        TextMetrics {
+            id: dndFull
+            text: header.dndGlyph + "  " + header.dndText
+            font { family: Properties.fontFamily; pixelSize: Tokens.font.small }
+        }
+        // the full row's width: title, count, DND as text, Clear all, the gaps between them
+        readonly property real fullWidth: title.implicitWidth + countLabel.implicitWidth + 12
+            + dndFull.advanceWidth + 20 + (root.empty ? 0 : clearAll.implicitWidth) + spacing * (root.empty ? 3 : 4)
+        // against the section (set from outside), not this row: an overflowing row is as wide as its content
+        readonly property bool dndCompact: fullWidth > root.width
+
         Text {
+            id: title
             text: "Notifications"
             color: Colors.ink
             font { family: Properties.fontFamily; bold: true; pixelSize: Tokens.font.label }
@@ -50,15 +69,21 @@ ColumnLayout {
 
         // do not disturb (Settings → Notifications has the schedule)
         NotifActionButton {
-            label: (Notifs.dnd ? "󰂛  " : "󰂚  ") + (Notifs.dndScheduled && !Notifs.dndManual ? "Quiet (schedule)"
-                   : Notifs.dnd ? "Quiet" + (Notifs.missed > 0 ? " · " + Notifs.missed + " held back" : "") : "Do not disturb")
+            label: header.dndCompact ? header.dndGlyph + (Notifs.dnd && Notifs.missed > 0 ? " " + Notifs.missed : "")
+                                     : header.dndGlyph + "  " + header.dndText
+            tooltip: header.dndCompact ? header.dndText : ""
+            tabular: true
             Layout.preferredHeight: 30
+            Layout.preferredWidth: Math.max(implicitWidth, implicitHeight)
+            clip: true
+            Behavior on Layout.preferredWidth { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
             active: Notifs.dnd
             onClicked: Notifs.setDnd(!Notifs.dndManual)
         }
 
         // collapses when empty, so "Do not disturb" moves to the right edge
         NotifActionButton {
+            id: clearAll
             label: "Clear all"
             Layout.preferredHeight: 30
             Layout.preferredWidth: root.empty ? 0 : implicitWidth
@@ -71,6 +96,9 @@ ColumnLayout {
             onClicked: Notifs.clearAll()
         }
     }
+
+    // ── Muted apps: "N muted" under the header, the list folds out ──
+    NotifMutedList {}
 
     Rectangle {
         Layout.fillWidth: true

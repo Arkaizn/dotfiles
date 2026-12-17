@@ -305,6 +305,33 @@ class FilesdTest(unittest.TestCase):
         _, _, r = self.run_job("copy", [{"action": "cancel"}], sources=sources[:1], dest=self.d, mode="copy")
         self.assertTrue(r.get("cancelled") or r.get("code") == "cancelled")
 
+    def test_copy_progress_and_flush(self):
+        """spec 001: bytes only rise, a copy ends with a flush line, the bar ends full"""
+        src = os.path.join(self.home, "src")
+        os.makedirs(src)
+        for n in ("one", "two"):
+            with open(os.path.join(src, n), "wb") as f:
+                f.write(os.urandom(1 << 20) * 8)
+        prog, _, r = self.run_job("copy", sources=[os.path.join(src, n) for n in ("one", "two")], dest=self.d, mode="copy")
+        self.assertEqual(r["type"], "done", r)
+        sizes = [p["bytes"] for p in prog]
+        self.assertEqual(sizes, sorted(sizes))
+        self.assertEqual([p.get("phase") for p in prog][-2:], ["flush", "flush"])
+        self.assertNotIn("flush", [p.get("phase") for p in prog][:-2])
+        self.assertEqual(prog[-1]["bytes"], prog[-1]["totalBytes"])
+        # a skipped conflict still ends the bar full; nothing new written → no flush
+        prog, _, r = self.run_job("copy", [{"action": "skip"}], sources=[os.path.join(src, "one")], dest=self.d, mode="copy")
+        self.assertEqual(r["skipped"], 1)
+        self.assertEqual(prog[-1]["bytes"], prog[-1]["totalBytes"])
+        self.assertNotIn("flush", [p.get("phase") for p in prog])
+        # a link and a move on the same drive write no data: no flush
+        prog, _, _ = self.run_job("copy", sources=[os.path.join(src, "one")], dest=self.d, mode="link")
+        self.assertNotIn("flush", [p.get("phase") for p in prog])
+        other = os.path.join(self.home, "other")
+        os.makedirs(other)
+        prog, _, _ = self.run_job("copy", sources=[os.path.join(src, "two")], dest=other, mode="move")
+        self.assertNotIn("flush", [p.get("phase") for p in prog])
+
     def test_move_link_and_relocate(self):
         src = os.path.join(self.home, "src")
         os.makedirs(os.path.join(src, "dir"))
@@ -465,6 +492,36 @@ class FilesdTest(unittest.TestCase):
         self.assertTrue(all(i["dir"] for i in items) and items)
         items, _ = self.b.call("search", path=self.d, query="docu", since=time.time() + 3600)
         self.assertEqual(items, [])
+
+    def test_search_hidden(self):
+        # spec 002: hidden names always match, hidden folders are walked into only with hidden,
+        # and an undotted query ranks every hidden match below the rest
+        for d in ("VM", "vmware", ".vmware", os.path.join(".cache", "vmware")):
+            os.makedirs(os.path.join(self.d, d))
+
+        def ranked(items):
+            return [os.path.relpath(i["path"], self.d) for i in sorted(items, key=lambda i: -i["score"])]
+        items, _ = self.b.call("search", path=self.d, query="vm")
+        self.assertEqual(ranked(items), ["VM", "vmware", ".vmware"])
+        by = {i["name"]: i for i in items}
+        self.assertTrue(by[".vmware"]["hidden"])
+        self.assertFalse(by["vmware"]["hidden"])
+        items, _ = self.b.call("search", path=self.d, query="vm", hidden=True)
+        self.assertEqual(ranked(items), ["VM", "vmware", ".vmware", ".cache/vmware"])
+        self.assertTrue(all(i["hidden"] for i in items if i["path"].startswith(os.path.join(self.d, "."))))
+        hid = [i["score"] for i in items if i["hidden"]]
+        self.assertLess(max(hid), min(i["score"] for i in items if not i["hidden"]))
+        items, _ = self.b.call("search", path=self.d, query=".vm")
+        self.assertEqual(ranked(items)[0], ".vmware")
+        self.assertNotIn("VM", [i["name"] for i in items])
+        # a hidden folder's name matches, what's inside it doesn't without hidden
+        self.touch("vmx.txt", folder=os.path.join(self.d, ".vmware"))
+        items, _ = self.b.call("search", path=self.d, query="vmx")
+        self.assertEqual(items, [])
+        # the launcher's Files mode: same ranking, hidden names found
+        out = subprocess.run(["python3", "-I", FILESD, "--search", self.d, "vm"], capture_output=True, text=True,
+                             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home, "PYTHONDONTWRITEBYTECODE": "1"}).stdout
+        self.assertEqual([json.loads(line)["name"] for line in out.splitlines()], ["VM", "vmware", ".vmware"])
 
     def test_props_du_counts(self):
         os.makedirs(os.path.join(self.d, "f", "g"))
@@ -789,6 +846,41 @@ class SoftMetaTest(unittest.TestCase):
             shutil.rmtree(home)
 
 
+class FlushTest(unittest.TestCase):
+    """the end-of-copy flush is best effort: no syncfs, or one that fails, never fails a copy"""
+    def test_flush_skips_quietly(self):
+        import ctypes
+        from unittest import mock
+        from filesd import ops
+        home = tempfile.mkdtemp(prefix="filesd-test-")
+        try:
+            sent, calls = [], []
+            job = ops.Job(1)
+            with mock.patch.object(ops, "send", sent.append):
+                with mock.patch.object(ops, "_syncfs", lambda: None):
+                    ops.flush(job, [home])
+                self.assertEqual(sent[-1]["phase"], "flush")
+
+                def unsupported(fd):                  # a share / FUSE without syncfs: skipped
+                    calls.append(fd)
+                    ctypes.set_errno(errno.ENOSYS)
+                    return -1
+                with mock.patch.object(ops, "_syncfs", lambda: unsupported):
+                    ops.flush(job, [home, home, os.path.join(home, "gone")])
+                self.assertEqual(len(calls), 1)        # once per file system, a missing folder skipped
+
+                def broken(fd):                       # the stick pulled mid-flush: the job fails
+                    ctypes.set_errno(errno.EIO)
+                    return -1
+                with mock.patch.object(ops, "_syncfs", lambda: broken):
+                    with self.assertRaises(Exception) as cm:
+                        ops.flush(job, [home])
+                self.assertEqual(getattr(cm.exception, "code", None), "io")
+            self.assertIsNotNone(ops._syncfs())         # the real one is there on Linux
+        finally:
+            shutil.rmtree(home)
+
+
 class PolledWatchTest(unittest.TestCase):
     """a folder without change notification: our operations name what they touched, and a
     change from elsewhere is seen by looking at the folder now and then"""
@@ -867,6 +959,20 @@ class SearchStreamTest(unittest.TestCase):
             self.assertTrue(scanned_at_first and os.path.dirname(scanned_at_first[0]) == home)
         finally:
             shutil.rmtree(home)
+
+
+class SearchScoreTest(unittest.TestCase):
+    def test_leading_dot(self):
+        from filesd import search
+        vm = search.words_of("vm")
+        self.assertGreater(search.score("VM", vm), search.score("vmware", vm))
+        self.assertEqual(search.score(".vmware", vm), search.score("vmware", vm))
+        self.assertEqual(search.score(".vm", vm), 100)
+        dot = search.words_of(".vm")
+        self.assertGreater(search.score(".vmware", dot), 0)
+        self.assertEqual(search.score("VM", dot), 0)
+        self.assertGreater(search.score("disk.vmdk", dot), 0)
+        self.assertEqual(search.score(".", search.words_of(".")), 100)
 
 
 class LoginsTest(unittest.TestCase):
@@ -1053,3 +1159,328 @@ class PortalBusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── A share that doesn't answer (spec 005) ────────────────────────────────────
+
+def _png(path):
+    import struct
+    import zlib
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    raw = b"".join(b"\0" + b"\xff\x00\x00" * 8 for _ in range(8))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+class DeadShareTest(unittest.TestCase):
+    """the backend with its test double: `share/` counts as a CIFS mount (or an idle automount
+    point) whose server is gone — every call there blocks while the gate file exists. The
+    real network, real mounts and the real session are never touched."""
+    mode = "cifs"
+    extra = {}
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="filesd-dead-")
+        self.d = os.path.join(self.home, "d")
+        self.share = os.path.join(self.home, "share")
+        os.makedirs(self.d)
+        for i in range(1000):
+            with open(os.path.join(self.d, "f%04d.txt" % i), "w") as f:
+                f.write("x")
+        _png(os.path.join(self.d, "p.png"))
+        os.makedirs(os.path.join(self.share, "sub"))
+        for n in ("a.txt", "b.txt", "c.txt"):
+            with open(os.path.join(self.share, n), "w") as f:
+                f.write("y")
+        uid = os.getuid()
+        os.makedirs(os.path.join(self.share, ".Trash-%d" % uid, "files"))
+        os.makedirs(os.path.join(self.share, ".Trash-%d" % uid, "info"))
+        os.symlink(self.share, os.path.join(self.d, "nas"))
+        cfg = os.path.join(self.home, ".config", "gtk-3.0")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "bookmarks"), "w") as f:
+            f.write("file://%s Local\nfile://%s NAS\n" % (self.d, self.share))
+        data = os.path.join(self.home, ".local", "share")
+        os.makedirs(data)
+        with open(os.path.join(data, "recently-used.xbel"), "w") as f:
+            f.write('<?xml version="1.0"?>\n<xbel version="1.0">'
+                    '<bookmark href="file://%s/a.txt" added="2026-12-14T10:00:00Z" visited="2026-12-14T10:00:00Z"/>'
+                    '<bookmark href="file://%s/f0001.txt" added="2026-12-14T09:00:00Z" visited="2026-12-14T09:00:00Z"/>'
+                    '</xbel>\n' % (self.share, self.d))
+        self.gate = os.path.join(self.home, "gate")
+        open(self.gate, "w").close()
+        self.log = os.path.join(self.home, "calls")
+        open(self.log, "w").close()
+        self.rt = tempfile.mkdtemp(prefix="filesd-rt-")
+        os.chmod(self.rt, 0o700)
+        cfgd = {"prefix": self.share, "mode": self.mode, "gate": self.gate, "log": self.log, "root": self.home}
+        cfgd.update(self.extra)
+        Backend.later = []
+        self.b = Backend(self.home, {"FILESD_TEST_DEADSHARE": json.dumps(cfgd), "XDG_RUNTIME_DIR": self.rt,
+                                     "DBUS_SESSION_BUS_ADDRESS": "disabled:"})
+
+    def tearDown(self):
+        # killed with the gate still closed: nothing stuck there ever goes on
+        self.b.p.kill()
+        self.b.p.wait(5)
+        self.b.p.stdout.close()
+        self.b.p.stdin.close()
+        calls = self.calls()
+        shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.rt, ignore_errors=True)
+        # C3: wherever a call on the share came from, never from the main loop
+        on_loop = [c for c in calls if c[1] == "1"]
+        self.assertEqual(on_loop, [], "calls on the share from the main loop")
+
+    def calls(self):
+        try:
+            with open(self.log) as f:
+                return [l.rstrip("\n").split("\t") for l in f if l.strip()]
+        except OSError:
+            return []
+
+    def wait(self, rid, timeout):
+        """like Backend.wait, but lines that came while waiting for another request count too"""
+        mine = [m for m in self.b.later if m.get("id") == rid]
+        self.b.later[:] = [m for m in self.b.later if m.get("id") != rid]
+        batches = []
+        for m in mine:
+            if m["type"] == "batch":
+                batches.extend(m["items"])
+            elif m["type"] not in ("progress", "ask"):
+                return batches, m
+        more, r = self.b.wait(rid, timeout=timeout)
+        return batches + more, r
+
+    def timed(self, op, limit, **args):
+        t = time.monotonic()
+        rid = self.b.send(op, **args)
+        batches, r = self.wait(rid, limit)
+        return batches, r, time.monotonic() - t
+
+    def ping_quick(self, why=""):
+        _, r, dt = self.timed("ping", 0.5)
+        self.assertTrue(r.get("pong"), why)
+        self.assertLess(dt, 0.5, why)
+
+    def no_reply(self, rid, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                m = self.b.q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            self.assertNotEqual(m and m.get("id"), rid, "a second reply for one request: %r" % (m,))
+            self.b.later.append(m)
+
+
+class DeadShareCifsTest(DeadShareTest):
+    def test_c1_places_at_once(self):
+        _, r, dt = self.timed("places", 0.5)
+        self.assertLess(dt, 0.5)
+        by = {b.get("path"): b for b in r["bookmarks"]}
+        nas, local = by[self.share], by[self.d]
+        self.assertIn(nas.get("reach"), ("checking", "offline"), nas)
+        self.assertFalse(nas.get("missing"), nas)
+        self.assertEqual(nas.get("share"), self.share)
+        self.assertFalse(local.get("missing"))
+        self.assertNotIn("reach", local)
+        self.assertEqual(r["home"], self.home)
+        self.assertEqual(r["root"]["path"], "/")
+
+    def test_c2_no_op_blocks_the_loop(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts", "files"))
+        from filesd.server import Server
+        P = self.share
+        generic = {"path": P + "/a.txt", "paths": [P + "/a.txt"], "sources": [P + "/a.txt"], "dest": P + "/sub",
+                   "dir": P, "template": P + "/t.txt", "script": P + "/s.sh", "cwd": P,
+                   "pairs": [{"from": P + "/a.txt", "to": P + "/b2.txt"}],
+                   "items": [{"file": P + "/.Trash-%d/files/x" % os.getuid(), "info": P + "/.Trash-%d/info/x.trashinfo" % os.getuid(),
+                              "orig": P + "/x"}]}
+        fill = {"names": ["sub"], "name": "n.txt", "query": "a", "type": "text/plain", "app": "none.desktop",
+                "owner": "", "group": "", "mtime": 0}
+        special = {"chmod": {"mode": 0o644}, "copy": {"mode": "copy"}, "bookmark": {"action": "add"}}
+        driven = []
+        for op, (_method, keys) in Server.OPS.items():
+            if not keys and op not in ("recent", "trashList"):
+                continue
+            args = dict(fill)
+            args.update({k: generic[k] for k in keys})
+            args.update(special.get(op, {}))
+            self.b.send(op, **args)
+            self.ping_quick("after " + op)
+            driven.append(op)
+        self.assertIn("list", driven)
+        self.assertIn("trashList", driven)
+        self.assertGreater(len(driven), 30)
+        time.sleep(1.5)
+        self.ping_quick("after all")
+        self.assertTrue(self.calls(), "the double saw nothing: the test drives nothing")
+
+    def test_every_op_declares_its_paths(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts", "files"))
+        from filesd.server import Server
+        for op, entry in Server.OPS.items():
+            self.assertEqual(len(entry), 2, op)
+            self.assertTrue(callable(getattr(Server, entry[0], None)), op)
+            self.assertIsInstance(entry[1], tuple, op)
+
+    def test_c4_local_work_not_starved(self):
+        P = self.share
+        for _ in range(3):
+            self.b.send("list", path=P, hidden=True)
+        self.b.send("list", path=P + "/sub", hidden=True)
+        self.b.send("counts", dir=P, names=["sub"], hidden=False)
+        self.b.send("info", paths=[P + "/a.txt"])
+        self.b.send("props", path=P + "/a.txt")
+        self.b.send("search", path=P, query="a")
+        self.b.send("watch", path=P)
+        self.b.send("watch", path=P + "/sub")
+        self.b.send("dirs", path=P)
+        time.sleep(0.3)
+        batches, r, dt = self.timed("list", 5, path=self.d, hidden=True)
+        self.assertEqual(r["type"], "done", r)
+        self.assertEqual(r["count"], 1002)
+        self.assertLess(dt, 1.0)
+        st = os.stat(os.path.join(self.d, "p.png"))
+        _, r, dt = self.timed("thumb", 10, path=os.path.join(self.d, "p.png"), type="image/png", mtime=int(st.st_mtime))
+        self.assertEqual(r["type"], "done", r)
+        self.ping_quick()
+
+    def test_c5_c6_offline_then_back(self):
+        P = self.share
+        rid = self.b.send("list", path=P, hidden=True)
+        t = time.monotonic()
+        _, r = self.wait(rid, 7)
+        self.assertEqual((r["type"], r.get("code")), ("error", "offline"), r)
+        self.assertEqual(r.get("share"), P)
+        self.assertLess(time.monotonic() - t, 6.0 + 0.3)
+        ev = self.b.event("reach", timeout=2, pred=lambda m: m["state"] == "offline")
+        self.assertEqual(ev["share"], P)
+        self.b.event("places", timeout=2)
+        _, pl = self.b.call("places")
+        nas = [b for b in pl["bookmarks"] if b.get("path") == P][0]
+        self.assertEqual(nas["reach"], "offline")
+        self.assertFalse(nas["missing"])
+        # a request on a share already offline: a look, then "offline" (not a wait behind stuck calls)
+        _, r, dt = self.timed("dirs", 7, path=P)
+        self.assertEqual(r.get("code"), "offline", r)
+        # back: the gate opens — the stuck call answers into nothing, the share is "ok" again
+        pid = self.b.ready["pid"]
+        os.unlink(self.gate)
+        self.no_reply(rid, 1.0)
+        _, r, dt = self.timed("recheck", 6, path=P)
+        self.assertEqual(r["state"], "ok", r)
+        batches, r = self.b.call("list", path=P, hidden=True)
+        self.assertEqual(r["type"], "done", r)
+        self.assertEqual({b["name"] for b in batches} >= {"a.txt", "b.txt", "sub"}, True)
+        _, pl = self.b.call("places")
+        nas = [b for b in pl["bookmarks"] if b.get("path") == P][0]
+        self.assertEqual(nas["reach"], "ok")
+        _, r = self.b.call("ping")
+        self.assertEqual(self.b.p.pid, pid)
+
+    def test_children_and_links_into_the_share(self):
+        # d/ holds "nas" → share/: the local folder lists, counts and completes at once
+        batches, r, dt = self.timed("list", 3, path=self.d, hidden=True)
+        self.assertEqual(r["type"], "done", r)
+        self.assertLess(dt, 1.0 + 0.3)
+        nas = [b for b in batches if b["name"] == "nas"][0]
+        self.assertTrue(nas.get("offline") and nas["link"], nas)
+        _, r, dt = self.timed("counts", 3, dir=self.d, names=["nas"], hidden=False)
+        self.assertEqual(r["counts"]["nas"], -1)
+        self.assertLess(dt, 1.0)
+        _, r, dt = self.timed("dirs", 3, path=self.d)
+        self.assertEqual(r["type"], "done", r)
+        self.assertLess(dt, 1.0)
+        _, w = self.b.call("watch", path=self.d)
+        os.utime(os.path.join(self.d, "nas"), follow_symlinks=False)
+        self.ping_quick("a change on the link")
+        ev = self.b.event("changed", timeout=3, pred=lambda m: m.get("watch") == w["watch"])
+        self.assertIn("nas", [c.get("name") or c["item"]["name"] for c in ev["changes"]])
+        # Recent and the trash list come at once, the share's entries as {offline}
+        _, r, dt = self.timed("recent", 3)
+        self.assertLess(dt, 1.5)
+        names = {i["name"]: i for i in r["items"]}
+        self.assertTrue(names["a.txt"].get("offline"), r)
+        self.assertFalse(names["f0001.txt"].get("offline"))
+        _, r, dt = self.timed("trashList", 3)
+        self.assertEqual(r["type"], "done", r)
+        self.assertLess(dt, 1.5)
+        # free space and a search from home (the share comes last, and is dropped)
+        _, r = self.b.call("free", path=self.share)
+        self.assertEqual(r.get("code"), "unsupported")
+        _, r, dt = self.timed("search", 12, path=self.home, query="f0001")
+        self.assertEqual(r["type"], "done", r)
+
+    def test_stalled_job_and_cancel(self):
+        rid = self.b.send("copy", sources=[os.path.join(self.d, "f0001.txt")], dest=self.share, mode="copy")
+        end = time.monotonic() + 8
+        stalled = None
+        while time.monotonic() < end and stalled is None:
+            m = self.b.q.get(timeout=8)
+            if m and m.get("id") == rid and m.get("type") == "progress" and m.get("stalled"):
+                stalled = m
+            elif m:
+                self.b.later.append(m)
+        self.assertIsNotNone(stalled, "no stalled progress")
+        _, r, dt = self.timed("cancel", 1, target=rid)
+        _, r = self.wait(rid, 0.5)
+        self.assertEqual(r.get("code"), "cancelled", r)
+
+
+class DeadShareFastErrorTest(DeadShareTest):
+    extra = {"fail": errno.EHOSTDOWN}
+
+    def test_error_is_offline_at_once(self):
+        _, r, dt = self.timed("list", 2, path=self.share, hidden=True)
+        self.assertEqual(r.get("code"), "offline", r)
+        self.assertEqual(r.get("why"), os.strerror(errno.EHOSTDOWN))
+        self.assertLess(dt, 1.0)
+        self.b.event("reach", timeout=2, pred=lambda m: m["state"] == "offline")
+
+
+class DeadShareBusyTest(DeadShareTest):
+    """a slow share that answers (every call takes 0.6 s): never "offline" """
+    extra = {"slow": 0.6}
+
+    def test_busy_is_not_dead(self):
+        for n in range(8):
+            with open(os.path.join(self.share, "sub", "s%d" % n), "w") as f:
+                f.write("z")
+        a = self.b.send("list", path=self.share + "/sub", hidden=True)
+        b = self.b.send("list", path=self.share, hidden=True)
+        _, ra = self.wait(a, 20)
+        _, rb = self.wait(b, 20)
+        self.assertEqual((ra["type"], rb["type"]), ("done", "done"), (ra, rb))
+        self.assertFalse([m for m in self.b.later if m.get("event") == "reach" and m["state"] == "offline"])
+
+
+class DeadShareAutofsTest(DeadShareTest):
+    mode = "autofs"
+
+    def test_c7_never_touched(self):
+        _, r = self.b.call("places")
+        nas = [b for b in r["bookmarks"] if b.get("path") == self.share][0]
+        self.assertTrue(nas.get("automount"), nas)
+        self.assertNotIn("reach", nas)
+        self.assertFalse(nas.get("missing"))
+        _, r = self.b.call("free", path=self.share)
+        self.assertEqual(r.get("code"), "unsupported")
+        batches, r = self.wait(self.b.send("search", path="/", query="a", everywhere=True), 20)
+        self.assertEqual(r["type"], "done", r)
+        time.sleep(1.5)
+        self.assertEqual(self.calls(), [])
+
+    def test_automount_type_rules(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts", "files"))
+        from filesd import reach
+        t = reach.parse_fstab("UUID=x /boot vfat noauto,x-systemd.automount 0 2\n# c\n//nas/m /mnt/media cifs _netdev 0 0\n")
+        self.assertEqual(t, {"/boot": "vfat", "/mnt/media": "cifs"})
+        self.assertEqual(reach.parse_unit("[Mount]\nWhat=//192.168.1.10/media\nWhere=/mnt/media\nType=cifs\n"),
+                         ("/mnt/media", "cifs"))
+        self.assertIn("vfat", reach.LOCAL_TYPES)
+        self.assertNotIn("cifs", reach.LOCAL_TYPES)

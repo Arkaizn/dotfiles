@@ -6,11 +6,13 @@ import ".."
 
 // VPN tab of the Network page (services/Vpn.qml): Tailscale, NetBird and
 // NetworkManager VPN / WireGuard profiles, each with its state and a switch.
+// A profile row opens the profile editor on its VPN tab (split DNS, …).
 ColumnLayout {
     id: sec
     spacing: Tokens.space.s14
 
     signal openProfiles()       // "import one" → the Profiles tab
+    signal openProfile(string uuid)   // a profile row → its editor (VPN tab)
 
     // read the VPNs only while this tab shows
     property bool watching: false
@@ -91,16 +93,48 @@ ColumnLayout {
         }
         Repeater {
             model: Vpn.profiles
-            SettingRow {
+            // the whole row opens the profile; the switch keeps its own click
+            Pressable {
+                id: prow
                 required property var modelData
                 required property int index
-                first: index === 0
-                label: modelData.name
-                desc: (modelData.type === "wireguard" ? "WireGuard" : "VPN") + (Vpn.busy === modelData.uuid ? "  ·  switching…" : modelData.active ? "  ·  connected" : "")
-                ToggleSwitch {
-                    checked: modelData.active
-                    enabled: Vpn.busy === ""
-                    onToggled: v => Vpn.setProfile(modelData.uuid, v)
+                Layout.fillWidth: true
+                implicitHeight: srow.implicitHeight
+                tooltip: "Split DNS and settings"
+                accessibleName: "Open " + modelData.name
+                onClicked: sec.openProfile(modelData.uuid)
+                // a wide row shrinks at most 8 px per side
+                scale: pressed ? 1 - Math.min(1 - Properties.onPressedButtonScale, 16 / Math.max(1, width)) : 1
+                Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 3
+                    anchors.leftMargin: Tokens.space.s6
+                    anchors.rightMargin: Tokens.space.s6
+                    radius: Tokens.radius.lg
+                    color: prow.hovered ? Colors.fade(0.05) : "transparent"
+                    Behavior on color { ColorAnimation { duration: Anim.fast } }
+                }
+                SettingRow {
+                    id: srow
+                    width: prow.width
+                    first: prow.index === 0
+                    label: prow.modelData.name
+                    desc: (prow.modelData.type === "wireguard" ? "WireGuard" : "VPN") + (Vpn.busy === prow.modelData.uuid ? "  ·  switching…" : prow.modelData.active ? "  ·  connected" : "")
+                    ToggleSwitch {
+                        accessibleName: (prow.modelData.active ? "Disconnect " : "Connect ") + prow.modelData.name
+                        checked: prow.modelData.active
+                        enabled: Vpn.busy === ""
+                        onToggled: v => Vpn.setProfile(prow.modelData.uuid, v)
+                    }
+                    Text {
+                        text: "󰅂"
+                        color: Colors.fade(prow.hovered ? 0.7 : 0.4)
+                        font.pixelSize: Tokens.font.body
+                        font.family: Properties.fontFamily
+                        Behavior on color { ColorAnimation { duration: Anim.fast } }
+                    }
                 }
             }
         }

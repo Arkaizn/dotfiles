@@ -86,9 +86,11 @@ function sections() {
     return pageSections.map(function (sec) { return { title: sec.title, items: sec.keys.map(spec) } })
 }
 
-// file systems on the network: counts and thumbnails only with "always" there
+// file systems on the network: counts and thumbnails only with "always" there. The same list
+// as the backend's reach.NET_FS (scripts/files/filesd/reach.py): keep the two in step. "autofs" is
+// an automount point that isn't mounted yet (the backend reports a local one by its real type).
 var networkFs = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "davfs", "fuse.davfs2",
-                 "fuse.gvfsd-fuse", "9p", "afs", "ceph", "glusterfs", "fuse.rclone"]
+                 "fuse.gvfsd-fuse", "9p", "afs", "ceph", "glusterfs", "fuse.rclone", "fuse.s3fs", "autofs"]
 // "local" | "always" | "never" for a folder on file system fs
 function allowed(choice, fs) {
     return choice === "always" || (choice !== "never" && networkFs.indexOf(fs) < 0)

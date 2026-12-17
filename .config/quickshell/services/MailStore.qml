@@ -536,7 +536,8 @@ Singleton {
     readonly property var sounds: ({ message: "message-new-instant", bell: "bell", complete: "complete", alarm: "alarm-clock-elapsed" })
     function playSound(name) {
         const file = root.sounds[name ?? root.sound]
-        if (!file || (name === undefined && Notifs.dnd)) return
+        // a new-mail sound (no name) stays quiet under DND and when "Mail" is muted
+        if (!file || (name === undefined && (Notifs.dnd || Notifs.isMuted("Mail")))) return
         Jobs.run(["pw-play", "/usr/share/sounds/freedesktop/stereo/" + file + ".oga"], () => {})
     }
 

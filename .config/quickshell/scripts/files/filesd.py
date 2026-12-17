@@ -17,7 +17,9 @@ Each request ends with exactly one "done" or "error"; before that it may send
     {"id": n, "type": "done", ...result}
     {"id": n, "type": "error", "error": "<one line for the UI>", "code": <code>}
 codes: denied | missing | notdir | exists | nospace | readonly | cancelled | io |
-       invalid | unsupported
+       invalid | unsupported | offline
+       offline: a network share (or the Network view) didn't answer for 5 s, or failed with a
+       network error; the error adds {share, server, why}. Nothing more comes for that id.
 Events (no id):
     {"event": "ready", "pid": n, "version": 1}
     {"event": "changed", "watch": w, "changes": [{"kind": "upsert", "item": item} |
@@ -26,10 +28,22 @@ Events (no id):
                                                           notification — a server — changed: list again)
     {"event": "gone", "watch": w}                         (the folder itself went away)
     {"event": "places"}                                   (bookmarks / mounts / XDG dirs changed)
+    {"event": "reach", "share": root, "state": s, "why": w}   (a share's state: checking | ok | offline)
+
+Shares (spec 005, filesd/reach.py): the main loop never touches a network file system
+(cifs, nfs, sshfs, GVfs, autofs unless fstab / a systemd unit says local …). Each share has
+its own worker lane, so a dead one never blocks local work. A share is offline when calls on
+it run and nothing came back for 5 s; a share touched in passing (a link, a mount point in a
+local folder, recent, trash, search) gets a short budget and an item {name, path, offline: true}
+or is skipped. Jobs on a share that send nothing for 5 s get progress {stalled: true}; cancel
+answers at once. Tests: FILESD_TEST_DEADSHARE (filesd/deadshare.py) fakes a dead share.
 
 An item: {name, dir, size, mtime (s), type (content type), hidden, link, mode,
           owner, group (names), exec?, ro? (not writable by you), target? (a link's target), broken? (a link to nothing)}
           search results add {loc (folder relative to the search's), path, score}
+          offline? (on a share that didn't answer: only name / path are known)
+          a search's done adds offline: [share names it dropped]
+places: a share bookmark / mount adds {reach, share, server, why}; an idle automount {automount}
 
 Ops:
     ping                                  -> {pong}
@@ -42,7 +56,8 @@ Ops:
     watch   {path}                        -> {watch}     (then "changed" / "gone" events)
     unwatch {watch}                       -> {}
     info    {paths: [...]}                -> {items: [item | null]}
-    free    {path}                        -> {size, free}   (bytes of its file system)
+    free    {path}                        -> {size, free}   (bytes of its file system; local only)
+    recheck {path}                        -> {state}   (probe that path's share again, ≤ 5 s)
     dirs    {path}                        -> {path, names, more}   its subfolders' names (links to
                                              folders too), sorted; at most 5000 (more: there were more)
     places                                -> {home, xdg: [...], bookmarks: [...], mounts: [...]}

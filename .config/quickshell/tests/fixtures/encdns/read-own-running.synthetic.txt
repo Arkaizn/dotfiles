@@ -1,0 +1,27 @@
+@@PKG 0
+dnscrypt-proxy 2.1.21-1
+@@SVCENABLED
+enabled
+@@SVCACTIVE
+active
+@@SOCKENABLED
+disabled
+@@SOCKACTIVE
+inactive
+@@SSU
+UNCONN 0      0          127.0.0.1:53        0.0.0.0:*
+@@SST
+LISTEN 0      4096       127.0.0.1:53        0.0.0.0:*
+@@TOML ok
+# hand-edited (synthetic): two servers over several lines, double quotes, a second address
+server_names = [
+    "cloudflare",   # main
+    'quad9-dnscrypt-ip4-filter-pri'
+]
+listen_addresses = ['127.0.0.1:53', '[::1]:53']   # both
+max_clients = 250
+
+[sources]
+  [sources.public-resolvers]
+  urls = ['https://example.com/public-resolvers.md']
+# server_names = ['not-this-one']

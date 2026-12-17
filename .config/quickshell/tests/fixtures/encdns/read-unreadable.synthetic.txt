@@ -1,0 +1,15 @@
+@@PKG 0
+dnscrypt-proxy 2.1.21-1
+@@SVCENABLED
+enabled
+@@SVCACTIVE
+active
+@@SOCKENABLED
+disabled
+@@SOCKACTIVE
+inactive
+@@SSU
+UNCONN 0      0          127.0.0.1:53        0.0.0.0:*
+@@SST
+LISTEN 0      4096       127.0.0.1:53        0.0.0.0:*
+@@TOML unreadable

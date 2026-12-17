@@ -3,6 +3,7 @@ import QtQuick
 import qs.services
 import "lib/FmPath.js" as FmPath
 import "lib/FmFormat.js" as FmFormat
+import "lib/FmProgress.js" as FmProgress
 
 // The file manager's operations, shared by every window: the jobs running in
 // the backend (progress, pause, cancel), the questions they ask (conflicts,
@@ -16,6 +17,8 @@ import "lib/FmFormat.js" as FmFormat
 //   clip(paths, cut) · paste(dest) · cut: { path: true } (shown faded until pasted)
 //   jobs: [{ id, label, done, total, bytes, totalBytes, current, paused, state, error }]
 //         state: running | done | failed | cancelled
+//         + shown (0…1, the bar: never goes back), phase (copy | flush: the drive is catching up),
+//           speed (bytes/s, smoothed; 0 = not known yet), left (seconds, -1 = not shown) — FmProgress.js
 //   pause(id, on) · cancel(id) · forget(id)
 //   question: the first open ask { job, kind, src, dst, suggest, folders, path, error } · answer(action, all, name)
 //   signal finished(job, res)   an operation ended (the window selects what it made, shows "Undo")
@@ -52,8 +55,7 @@ Scope {
     function _start(op, args, label, then, extra) {
         let id = 0
         id = backend.request(op, args, {
-            progress: m => root._update(id, { done: m.done, total: m.total, bytes: m.bytes, totalBytes: m.totalBytes,
-                                              current: m.current, paused: m.paused === true }),
+            progress: m => { const j = root.job(id); if (j) root._update(id, FmProgress.step(j, m, Date.now())) },
             ask: m => root.asks = root.asks.concat([Object.assign({ job: id, label: label }, m)]),
             done: res => {
                 root.asks = root.asks.filter(a => a.job !== id)
@@ -70,12 +72,17 @@ Scope {
         })
         jobs = jobs.filter(j => j.state === "running" || Date.now() - (j.doneAt ?? 0) < 60000)
                    .concat([Object.assign({ id: id, op: op, label: label, done: 0, total: 0, bytes: 0, totalBytes: 0, current: "",
-                              paused: false, state: "running", error: "", started: Date.now(), dest: args.dest ?? "" }, extra ?? {})])
+                              paused: false, state: "running", error: "", started: Date.now(), dest: args.dest ?? "",
+                              shown: 0, phase: "copy", speed: 0, left: -1, sampleAt: 0, sampleBytes: 0, since: 0 }, extra ?? {})])
         return id
     }
     // any long backend op shown with its progress and questions (the trash view's restore / delete …)
     function run(op, args, label, then) { return _start(op, args, label, then) }
-    function pause(id, on) { backend.request("pause", { target: id, paused: on }); _update(id, { paused: on }) }
+    // the speed starts fresh after a pause
+    function pause(id, on) {
+        backend.request("pause", { target: id, paused: on })
+        _update(id, { paused: on, speed: 0, left: -1, sampleAt: 0, sampleBytes: 0, since: 0 })
+    }
     function cancel(id) { backend.cancel(id); asks = asks.filter(a => a.job !== id) }
     function forget(id) { jobs = jobs.filter(j => j.id !== id) }
     // extra: a password answer's { user, domain, password, anonymous, remember } or { choice }

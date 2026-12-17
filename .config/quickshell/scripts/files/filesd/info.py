@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 
+from . import reach
 from .proto import Fail, from_os
 
 TEXT_MAX = 300_000            # bytes of a text file the preview shows
@@ -93,19 +94,26 @@ def du(job, paths):
 def counts(folder, names, hidden, cancelled):
     """how many items each subfolder holds (as the view would show them; at most 100 000 each)"""
     out = {}
+    shares = reach.Budget(0.5)    # a child on another share (a mount point, a link): -1 if it doesn't answer
+
+    def count(p):
+        with os.scandir(p) as it:
+            c = 0
+            for e in it:
+                reach.tick()
+                if hidden or not e.name.startswith("."):
+                    c += 1
+                    if c >= 100000:
+                        break
+        return c
     for n in names:
         if cancelled():
             break
+        p = os.path.join(folder, n)
         try:
-            with os.scandir(os.path.join(folder, n)) as it:
-                c = 0
-                for e in it:
-                    if hidden or not e.name.startswith("."):
-                        c += 1
-                        if c >= 100000:
-                            break
-            out[n] = c
-        except OSError:
+            root = reach.guard(p)
+            out[n] = shares.call(root, lambda: count(p)) if root else count(p)
+        except (OSError, reach.Offline):
             out[n] = -1
     return {"counts": out}
 

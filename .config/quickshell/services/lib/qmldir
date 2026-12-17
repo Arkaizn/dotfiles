@@ -30,3 +30,7 @@ ThemeEngine 1.0 ThemeEngine.js
 ThemeParts 1.0 ThemeParts.js
 SunTimes 1.0 SunTimes.js
 AgentsLib 1.0 AgentsLib.js
+NotifRules 1.0 NotifRules.js
+SplitDns 1.0 SplitDns.js
+EapLogin 1.0 EapLogin.js
+EncryptedDns 1.0 EncryptedDns.js

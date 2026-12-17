@@ -1,0 +1,25 @@
+@@PKG 1
+
+@@SVCENABLED
+not-found
+@@SVCACTIVE
+inactive
+@@SOCKENABLED
+not-found
+@@SOCKACTIVE
+inactive
+@@SSU
+UNCONN 0      0       192.0.2.10:39654 0.0.0.0:* users:(("some-app",pid=1000,fd=262))
+UNCONN 0      0      192.0.2.10:56527 0.0.0.0:* users:(("some-app",pid=1000,fd=268))
+UNCONN 0      0         198.51.100.1:40318 0.0.0.0:* users:(("some-app",pid=1000,fd=287))
+UNCONN 0      0            0.0.0.0:57758 0.0.0.0:*
+UNCONN 0      0         198.51.100.1:58002 0.0.0.0:* users:(("some-app",pid=1000,fd=278))
+UNCONN 0      0      192.0.2.10:58062 0.0.0.0:* users:(("some-app",pid=1000,fd=286))
+@@SST
+LISTEN 0      4096   127.0.0.1:27003 0.0.0.0:*
+LISTEN 0      4096     0.0.0.0:39341 0.0.0.0:*
+LISTEN 0      4096     0.0.0.0:8080  0.0.0.0:*
+LISTEN 0      4096     0.0.0.0:8020  0.0.0.0:*
+LISTEN 0      128    127.0.0.1:11987 0.0.0.0:*
+LISTEN 0      2048   127.0.0.1:8765  0.0.0.0:* users:(("some-app",pid=1000,fd=13))
+@@TOML missing

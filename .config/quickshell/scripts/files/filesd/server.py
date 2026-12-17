@@ -4,10 +4,17 @@ One GLib main loop: stdin through an fd watch, Gio's monitors and async calls
 on the loop, blocking work (listings, statvfs) in a small thread pool whose
 workers answer directly (proto.send is thread-safe). One slow folder can
 never hold up the others or a ping. Every pool request has a cancel flag.
+
+Shares (spec 005, reach.py): no op touches a path on the main loop (only
+reach.share_of, which never touches a share). A request whose path is on a
+share runs in that share's own lane, never in the pool, so a server that's
+gone can't hold up local work; when the share stops answering, every request
+open there ends with "offline" and late answers are dropped (Request).
 """
 import concurrent.futures
 import json
 import os
+import sys
 import shutil
 import stat
 import subprocess
@@ -19,7 +26,7 @@ gi.require_version("Gio", "2.0")
 gi.require_version("GLibUnix", "2.0")
 from gi.repository import Gio, GLib, GLibUnix  # noqa: E402
 
-from . import archives, creds, devices, info, listing, ops, places, portal, search, views, watch  # noqa: E402
+from . import archives, creds, devices, info, listing, ops, places, portal, reach, search, views, watch  # noqa: E402
 from . import thumbs  # noqa: E402
 from .proto import VERSION, Fail, choice_arg, error_reply, from_os, path_arg, send  # noqa: E402
 
@@ -35,9 +42,68 @@ PRIVATE_ENV = ("QS_SETTINGS_REMOTE", "QS_NO_RELOAD_POPUP")
 MAX_PATHS = 100000            # paths in one operation
 SAVE_MAX = 50 << 20           # bytes a drop from another app may bring
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))     # scripts/files
+EVERYWHERE = "/"              # where an "everywhere" search starts (the test double moves it)
+
+
+class Request:
+    """one pool / lane request: its cancel flag and a latch around its replies — after the
+    one done / error nothing more goes out (an "offline" answer came first: the call that
+    was stuck answers late, into nothing)"""
+    def __init__(self, rid, share=None):
+        self.rid, self.share = rid, share
+        self.flag = threading.Event()
+        self.closed = False
+        self.lock = threading.Lock()
+
+    def send(self, obj):
+        with self.lock:
+            if self.closed:
+                return False
+            if obj.get("type") in ("done", "error"):
+                self.closed = True
+            send(obj)
+        if self.closed and self.share is not None:
+            self.share.requests.discard(self)
+        return True
+
+    def fail_offline(self):
+        s = self.share
+        if self.send({"id": self.rid, "type": "error", "code": "offline", "error": "The server isn't answering",
+                      "share": s.root, "server": reach.server_name(s.root), "why": s.why}):
+            self.flag.set()           # (the work stops at its next look, and does nothing after)
 
 
 class Server:
+    # every op: (method, the argument keys that carry paths). Each op names its path keys,
+    # so the dead-share test (tests/files, spec 005) drives every one that takes a path —
+    # a new op without an entry here doesn't exist.
+    OPS = {
+        "ping": ("op_ping", ()), "list": ("op_list", ("path",)), "watch": ("op_watch", ("path",)),
+        "unwatch": ("op_unwatch", ()), "info": ("op_info", ("paths",)), "free": ("op_free", ("path",)),
+        "places": ("op_places", ()), "launch": ("op_launch", ("path",)), "cancel": ("op_cancel", ()),
+        "dirs": ("op_dirs", ("path",)), "recheck": ("op_recheck", ("path",)),
+        "copy": ("op_copy", ("sources", "dest")), "relocate": ("op_relocate", ("pairs",)),
+        "trash": ("op_trash", ("paths",)), "restore": ("op_restore", ("paths",)), "delete": ("op_delete", ("paths",)),
+        "rename": ("op_rename", ("path",)), "mkdir": ("op_mkdir", ("dir",)), "newfile": ("op_newfile", ("dir", "template")),
+        "templates": ("op_templates", ()), "answer": ("op_answer", ()), "pause": ("op_pause", ()),
+        "clipSet": ("op_clip_set", ("paths",)), "clipGet": ("op_clip_get", ()),
+        "run": ("op_run", ("path",)), "desktop": ("op_desktop", ("path",)), "trust": ("op_trust", ("path",)),
+        "launchDesktop": ("op_launch_desktop", ("path",)), "save": ("op_save", ("dir",)), "openUri": ("op_open_uri", ()),
+        "search": ("op_search", ("path",)), "thumb": ("op_thumb", ("path",)), "preview": ("op_preview", ("path",)),
+        "props": ("op_props", ("path",)), "du": ("op_du", ("paths",)), "counts": ("op_counts", ("dir",)),
+        "apps": ("op_apps", ()), "launchWith": ("op_launch_with", ("paths",)), "setDefault": ("op_set_default", ()),
+        "chmod": ("op_chmod", ("path",)), "chown": ("op_chown", ("path",)),
+        "mount": ("op_mount", ()), "unmount": ("op_unmount", ()), "connect": ("op_connect", ()), "network": ("op_network", ()),
+        "mountImage": ("op_mount_image", ("path",)), "compress": ("op_compress", ("paths", "dest")),
+        "extract": ("op_extract", ("path", "dest")),
+        "trashList": ("op_trash_list", ()), "trashRestore": ("op_trash_restore", ("items",)),
+        "trashDelete": ("op_trash_delete", ("items",)), "trashEmpty": ("op_trash_empty", ()),
+        "recent": ("op_recent", ()), "addRecent": ("op_add_recent", ("path",)),
+        "scripts": ("op_scripts", ()), "runScript": ("op_run_script", ("script", "paths", "cwd")),
+        "bookmark": ("op_bookmark", ("path",)), "fileManager1": ("op_fm1", ()), "logins": ("op_logins", ()),
+        "fileChooser": ("op_chooser", ()), "chooserAck": ("op_chooser_ack", ()), "chooserDone": ("op_chooser_done", ("paths",)),
+    }
+
     def __init__(self):
         self.loop = GLib.MainLoop()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="filesd")
@@ -53,28 +119,10 @@ class Server:
         self.buf = b""
         self.volumes = Gio.VolumeMonitor.get()
         self.place_watcher = places.Watcher(self.volumes)
-        self.ops = {
-            "ping": self.op_ping, "list": self.op_list, "watch": self.op_watch, "unwatch": self.op_unwatch,
-            "info": self.op_info, "free": self.op_free, "places": self.op_places, "launch": self.op_launch,
-            "cancel": self.op_cancel, "dirs": self.op_dirs,
-            "copy": self.op_copy, "relocate": self.op_relocate, "trash": self.op_trash, "restore": self.op_restore,
-            "delete": self.op_delete, "rename": self.op_rename, "mkdir": self.op_mkdir, "newfile": self.op_newfile,
-            "templates": self.op_templates, "answer": self.op_answer, "pause": self.op_pause,
-            "clipSet": self.op_clip_set, "clipGet": self.op_clip_get,
-            "run": self.op_run, "desktop": self.op_desktop, "trust": self.op_trust, "launchDesktop": self.op_launch_desktop,
-            "save": self.op_save, "openUri": self.op_open_uri,
-            "search": self.op_search, "thumb": self.op_thumb, "preview": self.op_preview, "props": self.op_props,
-            "du": self.op_du, "counts": self.op_counts, "apps": self.op_apps, "launchWith": self.op_launch_with,
-            "setDefault": self.op_set_default, "chmod": self.op_chmod, "chown": self.op_chown,
-            "mount": self.op_mount, "unmount": self.op_unmount, "connect": self.op_connect, "network": self.op_network,
-            "mountImage": self.op_mount_image, "compress": self.op_compress, "extract": self.op_extract,
-            "trashList": self.op_trash_list, "trashRestore": self.op_trash_restore, "trashDelete": self.op_trash_delete,
-            "trashEmpty": self.op_trash_empty, "recent": self.op_recent, "addRecent": self.op_add_recent,
-            "scripts": self.op_scripts, "runScript": self.op_run_script,
-            "bookmark": self.op_bookmark, "fileManager1": self.op_fm1,
-            "logins": self.op_logins,
-            "fileChooser": self.op_chooser, "chooserAck": self.op_chooser_ack, "chooserDone": self.op_chooser_done,
-        }
+        self.reach = reach.registry = reach.Registry(lambda share: self.place_watcher.poke())
+        self.requests = {}        # request id → Request (pool / lane requests still open)
+        self.ops = {name: getattr(self, method) for name, (method, _keys) in self.OPS.items()}
+        GLib.timeout_add(1000, self._stalls)
         self.chooser = portal.Chooser(os.path.join(HERE, "files.sh"))
 
     # ── Plumbing ──────────────────────────────────────────────────────────────
@@ -132,11 +180,26 @@ class Server:
         except Exception as e:  # noqa: BLE001  (one bad request must not end the backend)
             send(error_reply(rid, e))
 
-    def in_pool(self, rid, work, touched=None):
+    def share_for(self, paths):
+        """the first share among these paths (reach.Share), or None: all local"""
+        types = places.fs_types()
+        for p in list(paths)[:50]:
+            if isinstance(p, str):
+                sh = self.reach.for_path(p, types)
+                if sh is not None:
+                    return sh
+        return None
+
+    def in_pool(self, rid, work, touched=None, paths=(), thumbs=False):
         """run work(cancelled) in a worker; its return value is the "done" reply.
-        touched(res | None) → the paths it changed (see touch)"""
-        flag = threading.Event()
+        touched(res | None) → the paths it changed (see touch).
+        paths: what it works on — one on a share: that share's lane (thumbs: its thumbnail
+        lane) instead of the pool; a share already offline is probed first"""
+        share = self.share_for(paths) if paths else None
+        req = Request(rid, share)
+        flag = req.flag
         self.cancels[rid] = flag
+        self.requests[rid] = req
 
         def job():
             res = None
@@ -147,13 +210,40 @@ class Server:
                 if flag.is_set():
                     raise Fail("cancelled", "cancelled")
                 self._touched(touched, res)
-                send({"id": rid, **(res or {}), "type": "done"})        # last: a result can't replace it
+                req.send({"id": rid, **(res or {}), "type": "done"})        # last: a result can't replace it
             except Exception as e:  # noqa: BLE001
                 self._touched(touched, None)
-                send(error_reply(rid, e))
+                reply = error_reply(rid, e)
+                if share is not None and reply.get("code") == "offline":
+                    reply.setdefault("share", share.root)
+                    reply.setdefault("server", reach.server_name(share.root))
+                    why = reply.get("why", "")
+                    GLib.idle_add(lambda: self.reach.set_state(share, "offline", why) and False)
+                req.send(reply)
             finally:
                 self.cancels.pop(rid, None)
-        self.pool.submit(job)
+                self.requests.pop(rid, None)
+        if share is None:
+            (self.thumb_pool if thumbs else self.pool).submit(job)
+            return
+        share.requests.add(req)
+
+        def go(ok=True):
+            if not ok:
+                req.fail_offline()
+                self.cancels.pop(rid, None)
+                self.requests.pop(rid, None)
+            elif not req.closed:
+                share.submit(job, thumbs)
+        if share.state == "offline":
+            share.probe(go)               # (Try again: a real look, not a wait behind stuck calls)
+        else:
+            go()
+
+    def out(self, rid, obj):
+        """a line of an open pool / lane request (through its latch)"""
+        req = self.requests.get(rid)
+        return req.send(obj) if req is not None else (send(obj) or True)
 
     def _touched(self, touched, res):
         if touched is None:
@@ -183,26 +273,52 @@ class Server:
             return False
         GLib.idle_add(go)
 
-    def in_thread(self, rid, work, touched=None):
+    def in_thread(self, rid, work, touched=None, paths=()):
         """a long operation: a thread of its own, an ops.Job for progress / pause / answers.
-        touched(res | None) → the paths it changed (also when it failed half way)"""
+        touched(res | None) → the paths it changed (also when it failed half way).
+        paths: on a share, the job says "stalled" when nothing moves for reach.LIMIT s"""
         job = ops.Job(rid)
+        sh = self.share_for(paths) if paths else None
+        job.shares = (sh,) if sh is not None else ()
         self.jobs[rid] = job
 
         def run():
             try:
                 res = work(job) or {}
                 self._touched(touched, res)
-                send({"id": rid, **res, "type": "done"})
+                job.out({"id": rid, **res, "type": "done"})
             except Exception as e:  # noqa: BLE001
                 self._touched(touched, None)
-                send(error_reply(rid, e))
+                job.out(error_reply(rid, e))
             finally:
                 self.jobs.pop(rid, None)
         threading.Thread(target=run, name="filesd-job", daemon=True).start()
 
+    def _stalls(self):
+        """(every second) a job on a share that sent nothing for reach.LIMIT s: "stalled"
+        (paused jobs and open questions aside); its next progress line ends that"""
+        now = time.monotonic()
+        for job in list(self.jobs.values()):
+            if job.shares and not job.closed and not job.stalled and not job.waiting and job.running.is_set() \
+                    and now - job.last > reach.LIMIT:
+                job.stalled = True
+                job.out(job.snapshot(stalled=True))
+                job.stalled = True        # (out() keeps it: this line is the stalled one)
+        return True
+
     def fs_of(self, path):
-        return places.fs_type(path, places.fs_types())
+        """the file system type holding `path`; an idle automount point known to be local
+        (fstab / mount unit) by that type — "autofs" means one on the network"""
+        types = places.fs_types()
+        t = places.fs_type(path, types)
+        if t == "autofs":
+            p = path
+            while p not in types and p != "/":
+                p = os.path.dirname(p)
+            local = reach._automount_types().get(p, "")
+            if local in reach.LOCAL_TYPES:
+                return local
+        return t
 
     # ── Ops ───────────────────────────────────────────────────────────────────
 
@@ -215,6 +331,8 @@ class Server:
         show_hidden = args.get("hidden") is True
         reverse = args.get("reverse") is True
         dirs_first = args.get("dirsFirst") is not False
+
+        share = self.share_for([path])
 
         def work(cancelled):
             fs = self.fs_of(path)
@@ -231,8 +349,8 @@ class Server:
                 new = [r for r in out[sent[0]:] if show_hidden or not r["hidden"]]
                 sent[0], sent[1] = len(out), now
                 if new:
-                    send({"id": rid, "type": "batch", "partial": True, "items": new})
-            items = listing.scan(path, cancelled, fs in listing.REMOTE_FS, progress)
+                    self.out(rid, {"id": rid, "type": "batch", "partial": True, "items": new})
+            items = listing.scan(path, cancelled, share is not None or fs in listing.REMOTE_FS, progress)
             if items is None:
                 raise Fail("cancelled", "cancelled")
             hidden = sum(1 for r in items if r["hidden"])
@@ -246,14 +364,14 @@ class Server:
                 b = {"id": rid, "type": "batch", "items": items[i:i + BATCH]}
                 if streamed and i == 0:
                     b["reset"] = True
-                send(b)
+                self.out(rid, b)
             if streamed and not items:
-                send({"id": rid, "type": "batch", "reset": True, "items": []})
+                self.out(rid, {"id": rid, "type": "batch", "reset": True, "items": []})
             # (a server's mode bits say little — ACLs decide there: writing is tried, and the
             # server's own answer shown, instead of refusing up front)
             return {"count": len(items), "hiddenCount": hidden, "path": path,
-                    "canWrite": fs in listing.REMOTE_FS or os.access(path, os.W_OK), "fs": fs}
-        self.in_pool(rid, work)
+                    "canWrite": share is not None or fs in listing.REMOTE_FS or os.access(path, os.W_OK), "fs": fs}
+        self.in_pool(rid, work, paths=[path])
 
     def op_dirs(self, rid, args):
         path = path_arg(args)
@@ -263,19 +381,50 @@ class Server:
             if names is None:
                 raise Fail("cancelled", "cancelled")
             return {"path": path, "names": names, "more": more}
-        self.in_pool(rid, work)
+        self.in_pool(rid, work, paths=[path])
 
     def op_watch(self, rid, args):
         path = path_arg(args)
-        if not os.path.isdir(path):
-            raise Fail("This isn't a folder", "notdir")
+        share = self.share_for([path])
+        if share is None:
+            # local: here and now (before the listing: nothing that changes meanwhile is lost)
+            if not os.path.isdir(path):
+                raise Fail("This isn't a folder", "notdir")
+            wid = self._add_watch(path, watch.NO_MONITOR, None)
+            send({"id": rid, "type": "done", "watch": wid})
+            return
+
+        # on a share: looking and making the monitor can block — in its lane; the watch is
+        # registered on the loop (a polled one: our own operations also tell it — touch())
+        def work(cancelled):
+            if not os.path.isdir(path):
+                raise Fail("This isn't a folder", "notdir")
+            mon = watch._monitor(path)
+            box, ready = {}, threading.Event()
+
+            def add():
+                if cancelled():
+                    if mon is not None:
+                        mon.cancel()
+                    box["w"] = None
+                else:
+                    box["w"] = self._add_watch(path, mon, share)
+                ready.set()
+                return False
+            GLib.idle_add(add)
+            ready.wait()
+            if box["w"] is None:
+                raise Fail("cancelled", "cancelled")
+            return {"watch": box["w"]}
+        self.in_pool(rid, work, paths=[path])
+
+    def _add_watch(self, path, monitor, share):
         wid = self.next_watch
         self.next_watch += 1
-        # (a server through GVfs / a network drive has no change notification: such a watch
-        # polls, and our own operations tell it what they touched — touch())
-        self.watches[wid] = watch.Watch(wid, path, lambda w: self.watches.pop(w, None),
-                                        self.fs_of(path) in listing.REMOTE_FS, self.pool)
-        send({"id": rid, "type": "done", "watch": wid})
+        remote = share is not None or self.fs_of(path) in listing.REMOTE_FS
+        self.watches[wid] = watch.Watch(wid, path, lambda w: self.watches.pop(w, None), remote, self.pool,
+                                        monitor=monitor, share=share)
+        return wid
 
     def op_unwatch(self, rid, args):
         w = self.watches.pop(args.get("watch"), None)
@@ -288,45 +437,84 @@ class Server:
         if not isinstance(paths, list) or len(paths) > 1000:
             raise Fail("paths: a list of up to 1000 paths", "invalid")
         checked = [path_arg({"path": p}) for p in paths]
-        self.in_pool(rid, lambda cancelled: {"items": [listing.item_for(p) for p in checked]})
+
+        def work(cancelled):
+            # (Starred: one on a share that doesn't answer comes back {name, offline}, 1 s for all)
+            shares = reach.Budget(1.0)
+            return {"items": [listing.item_for(p, shares) for p in checked]}
+        self.in_pool(rid, work)
 
     def op_free(self, rid, args):
         path = path_arg(args)
-
-        def work(cancelled):
-            if not places.local_fs(path, places.fs_types()):
-                raise Fail("free space isn't checked on network drives", "unsupported")
-            return places.space(path)
-        self.in_pool(rid, work)
+        types = places.fs_types()
+        if reach.share_of(path, types) or not places.local_fs(path, types):
+            raise Fail("free space isn't checked on network drives", "unsupported")
+        self.in_pool(rid, lambda cancelled: places.space(path))
 
     def op_places(self, rid, args):
         result = places.collect(self.volumes)
         result["volumes"] = devices.volumes(self.volumes)
+        types = places.fs_types()
+        # a place on a share: whether it answers (checked in the background, never waited for);
+        # an idle automount point stays a plain place (looking would mount it)
+        for p in result["bookmarks"] + result["mounts"] + result["xdg"]:
+            path = p.get("path")
+            if not path:
+                continue
+            share = self.reach.for_path(path, types)
+            if share is None:
+                continue
+            if share.kind == "automount" and share.state in ("unknown", "checking"):
+                p["automount"] = True
+                continue
+            if share.state == "unknown":
+                share.state = "checking"
+                share.probe(path=path)
+            p["reach"] = share.state
+            p["share"] = share.root
+            p["server"] = reach.server_name(share.root)
+            if share.why:
+                p["why"] = share.why
+            if "missing" in p:
+                p["missing"] = share.exists.get(path) is False
         self.in_pool(rid, lambda cancelled: places.add_space(result))
+
+    def op_recheck(self, rid, args):
+        """Try again / a click on a share's place: one look at it now (at most one at a time
+        per share), answered when it answers or after reach.LIMIT s"""
+        path = path_arg(args)
+        share = self.share_for([path])
+        if share is None:
+            send({"id": rid, "type": "done", "state": "ok"})
+            return
+
+        def answer(ok):
+            send({"id": rid, "type": "done", "state": "ok" if ok else "offline", "share": share.root})
+        share.probe(answer, path)
 
     def op_launch(self, rid, args):
         path = path_arg(args)
-        if os.path.isdir(path):
-            raise Fail("folders are opened in the file manager", "invalid")
-        if not os.path.lexists(path):
-            raise Fail("This doesn't exist (any more)", "missing")
-        ctx = Gio.AppLaunchContext()
-        for k in PRIVATE_ENV:
-            ctx.unsetenv(k)
 
-        # the app that will open it: its window names, so the UI can bring that window up
-        mime = (listing.item_for(path) or {}).get("type") or ""
-        keys = info.app_keys(Gio.AppInfo.get_default_for_type(mime, False)) if mime else []
-
-        def done(_src, res):
+        def work(cancelled):
+            if os.path.isdir(path):
+                raise Fail("folders are opened in the file manager", "invalid")
+            if not os.path.lexists(path):
+                raise Fail("This doesn't exist (any more)", "missing")
+            # the app that will open it: its window names, so the UI can bring that window up
+            mime = (listing.item_for(path) or {}).get("type") or ""
+            keys = info.app_keys(Gio.AppInfo.get_default_for_type(mime, False)) if mime else []
+            if cancelled():
+                raise Fail("cancelled", "cancelled")      # (told "offline" meanwhile: open nothing)
+            ctx = Gio.AppLaunchContext()
+            for k in PRIVATE_ENV:
+                ctx.unsetenv(k)
+            # the default app for its type: a script opens in the editor, nothing is run
             try:
-                Gio.AppInfo.launch_default_for_uri_finish(res)
-                send({"id": rid, "type": "done", "app": keys})
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), ctx)
             except GLib.Error as e:
-                send({"id": rid, "type": "error", "code": "unsupported",
-                      "error": e.message.split("\n")[0] or "No app opens this kind of file"})
-        # the default app for its type: a script opens in the editor, nothing is run
-        Gio.AppInfo.launch_default_for_uri_async(Gio.File.new_for_path(path).get_uri(), ctx, None, done)
+                raise Fail(e.message.split("\n")[0] or "No app opens this kind of file", "unsupported")
+            return {"app": keys}
+        self.in_pool(rid, work, paths=[path])
 
     def op_cancel(self, rid, args):
         flag = self.cancels.get(args.get("target"))
@@ -335,6 +523,10 @@ class Server:
         job = self.jobs.get(args.get("target"))
         if job:
             job.cancel()
+            if job.stalled:
+                # stuck in a call to a share that doesn't answer: over for the UI now; the
+                # thread finishes in the background, its lines go nowhere
+                job.out({"id": job.rid, "type": "error", "code": "cancelled", "error": "cancelled"})
         asker = self.mount_asks.get(args.get("target"))
         if asker:
             asker.give({"action": "cancel"})
@@ -352,19 +544,22 @@ class Server:
     def op_copy(self, rid, args):
         sources = self.paths_arg(args, "sources")
         dest = path_arg(args, "dest")
-        mode = choice_arg(args, "mode", ("copy", "move", "link", "auto"), "copy")
-        if mode == "auto":
-            # a drag without keys, like Nautilus: a move on the same drive, else a copy
-            mode = "move" if all(ops.same_dev(s, dest) for s in sources) else "copy"
+        asked = choice_arg(args, "mode", ("copy", "move", "link", "auto"), "copy")
 
         pairs = []
 
         def work(job):
+            mode = asked
+            if mode == "auto":
+                # a drag without keys, like Nautilus: a move on the same drive, else a copy
+                # (looked at here, not on the loop: a source may be on a share)
+                mode = "move" if all(ops.same_dev(s, dest) for s in sources) else "copy"
             pairs.extend(ops.plan(sources, dest, mode))
             res = ops.run_transfer(job, pairs, mode)
             res["mode"] = mode
             return res
-        self.in_thread(rid, work, lambda res: sources + [d for _, d in pairs] + [m["dst"] for m in (res or {}).get("made", [])])
+        self.in_thread(rid, work, lambda res: sources + [d for _, d in pairs] + [m["dst"] for m in (res or {}).get("made", [])],
+                       paths=[dest] + sources)
 
     def op_save(self, rid, args):
         """something dropped from another app that isn't a file (a browser's image,
@@ -389,13 +584,15 @@ class Server:
             if len(data) > SAVE_MAX:
                 raise Fail("That's too big to drop here", "invalid")
             n = name if isinstance(name, str) and not ops.name_error(name) else "Saved from web"
+            if cancelled():
+                raise Fail("cancelled", "cancelled")
             if os.path.lexists(os.path.join(folder, n)):
                 n = ops.free_name(folder, n)
             res = ops.newfile(folder, n, None, self.fs_of(folder))
             with open(res["path"], "wb") as f:
                 f.write(data)
             return res
-        self.in_pool(rid, work, lambda res: [res["path"]] if res else [])
+        self.in_pool(rid, work, lambda res: [res["path"]] if res else [], paths=[folder])
 
     def op_open_uri(self, rid, args):
         u = args.get("uri")
@@ -416,38 +613,47 @@ class Server:
             raise Fail("pairs: a list of {from, to}", "invalid")
         checked = [(path_arg(p, "from"), path_arg(p, "to")) for p in pairs if isinstance(p, dict)]
         self.in_thread(rid, lambda job: ops.run_transfer(job, checked, "move", explicit=True),
-                       lambda res: [p for pair in checked for p in pair])
+                       lambda res: [p for pair in checked for p in pair], paths=[p for pair in checked[:25] for p in pair])
 
     def op_trash(self, rid, args):
         paths = self.paths_arg(args)
-        self.in_thread(rid, lambda job: ops.run_trash(job, paths, Gio), lambda res: paths)
+        self.in_thread(rid, lambda job: ops.run_trash(job, paths, Gio), lambda res: paths, paths=paths)
 
     def op_restore(self, rid, args):
         paths = self.paths_arg(args)
-        self.in_thread(rid, lambda job: ops.run_restore(job, paths), lambda res: paths + (res or {}).get("restored", []))
+        self.in_thread(rid, lambda job: ops.run_restore(job, paths), lambda res: paths + (res or {}).get("restored", []), paths=paths)
 
     def op_delete(self, rid, args):
         paths = self.paths_arg(args)
         if "/" in paths or os.path.expanduser("~") in paths:
             raise Fail("That can't be deleted from here", "invalid")
-        self.in_thread(rid, lambda job: ops.run_delete(job, paths), lambda res: paths)
+        self.in_thread(rid, lambda job: ops.run_delete(job, paths), lambda res: paths, paths=paths)
 
     def op_rename(self, rid, args):
         path = path_arg(args)
         name = args.get("name")
-        self.in_pool(rid, lambda c: ops.rename(path, name, self.fs_of(os.path.dirname(path))),
-                     lambda res: [path, res["path"]] if res else [path])
+        self.in_pool(rid, lambda c: self._unless(c) or ops.rename(path, name, self.fs_of(os.path.dirname(path))),
+                     lambda res: [path, res["path"]] if res else [path], paths=[path])
 
     def op_mkdir(self, rid, args):
         folder = path_arg(args, "dir")
         name = args.get("name")
-        self.in_pool(rid, lambda c: ops.mkdir(folder, name, self.fs_of(folder)), lambda res: [res["path"]] if res else [])
+        self.in_pool(rid, lambda c: self._unless(c) or ops.mkdir(folder, name, self.fs_of(folder)),
+                     lambda res: [res["path"]] if res else [], paths=[folder])
 
     def op_newfile(self, rid, args):
         folder = path_arg(args, "dir")
         name = args.get("name")
         template = path_arg(args, "template") if args.get("template") else None
-        self.in_pool(rid, lambda c: ops.newfile(folder, name, template, self.fs_of(folder)), lambda res: [res["path"]] if res else [])
+        self.in_pool(rid, lambda c: self._unless(c) or ops.newfile(folder, name, template, self.fs_of(folder)),
+                     lambda res: [res["path"]] if res else [], paths=[folder] + ([template] if template else []))
+
+    @staticmethod
+    def _unless(cancelled):
+        """before a side effect: a request already answered ("offline") does nothing"""
+        if cancelled():
+            raise Fail("cancelled", "cancelled")
+        return None
 
     def op_templates(self, rid, args):
         self.in_pool(rid, lambda c: ops.templates(GLib))
@@ -494,42 +700,41 @@ class Server:
                 "kinds": [k for k in (args.get("kinds") or []) if k in search.KINDS],
                 "since": args.get("since") if isinstance(args.get("since"), (int, float)) else 0}
 
+        types = places.fs_types()
         if args.get("everywhere") is True:
-            # from /: the whole computer, without pseudo / network file systems (/proc, mounted servers …)
-            path = "/"
-            types = places.fs_types()
-            opts["skip"] = search.SKIP_ROOTS | {mp for mp, t in types.items()
-                                                if mp != "/" and (t in search.PSEUDO_FS or t in listing.REMOTE_FS)}
+            # from /: the whole computer, without pseudo / network file systems (/proc, mounted servers,
+            # idle automount points …)
+            path = EVERYWHERE
+            opts["skip"] = search.everywhere_skip(types, path)
+        else:
+            # shares below the folder: searched last, each folder there through the share's own
+            # lane; one that stops answering is dropped and named in the answer ("offline")
+            own = reach.share_of(path, types)
+            base = path.rstrip("/") + "/"
+            opts["shares"] = frozenset(m for m in reach.net_mounts(types) if m.startswith(base) and m != own)
+            opts["via"] = lambda root, fn: reach.call(root, fn, reach.LIMIT)
 
         def work(cancelled):
-            res = search.run(path, query, opts, cancelled, lambda items: send({"id": rid, "type": "batch", "items": items}))
+            res = search.run(path, query, opts, cancelled, lambda items: self.out(rid, {"id": rid, "type": "batch", "items": items}))
             if res is None:
                 raise Fail("cancelled", "cancelled")
             return res
-        self.in_pool(rid, work)
+        self.in_pool(rid, work, paths=[path])
 
     def op_thumb(self, rid, args):
         path = path_arg(args)
         mime = args.get("type") if isinstance(args.get("type"), str) else ""
         mtime = args.get("mtime") if isinstance(args.get("mtime"), (int, float)) else 0
         large = args.get("large") is True
-        flag = threading.Event()
-        self.cancels[rid] = flag
-
-        def job():
-            try:
-                t = None if flag.is_set() else thumbs.thumbnail(path, mime, int(mtime), large)
-                send({"id": rid, "type": "done", "thumb": t or ""})
-            except Exception as e:  # noqa: BLE001
-                send(error_reply(rid, e))
-            finally:
-                self.cancels.pop(rid, None)
-        self.thumb_pool.submit(job)
+        # (its own pool — a folder of photos must not hold up listings; on a share, that
+        # share's thumbnail lane: a dead server holds up neither)
+        self.in_pool(rid, lambda c: {"thumb": (None if c() else thumbs.thumbnail(path, mime, int(mtime), large)) or ""},
+                     paths=[path], thumbs=True)
 
     def op_preview(self, rid, args):
         path = path_arg(args)
         mime = args.get("type") if isinstance(args.get("type"), str) else ""
-        self.in_pool(rid, lambda c: info.preview(path, mime or listing.item_for(path)["type"], Gio))
+        self.in_pool(rid, lambda c: info.preview(path, mime or listing.item_for(path)["type"], Gio), paths=[path], thumbs=True)
 
     def op_props(self, rid, args):
         path = path_arg(args)
@@ -537,17 +742,19 @@ class Server:
         def work(cancelled):
             from gi.repository import GdkPixbuf
             res = info.props(path, listing.item_for(path), GdkPixbuf)
-            if os.path.isdir(path) or not res.get("dir"):
+            # free space: local drives only (statvfs on a share that stops answering hangs)
+            if share is None and places.local_fs(path, places.fs_types()) and (os.path.isdir(path) or not res.get("dir")):
                 try:
                     res.update(places.space(path if os.path.isdir(path) else os.path.dirname(path)))
                 except OSError:
                     pass
             return res
-        self.in_pool(rid, work)
+        share = self.share_for([path])
+        self.in_pool(rid, work, paths=[path])
 
     def op_du(self, rid, args):
         paths = self.paths_arg(args)
-        self.in_thread(rid, lambda job: info.du(job, paths))
+        self.in_thread(rid, lambda job: info.du(job, paths), paths=paths)
 
     def op_counts(self, rid, args):
         folder = path_arg(args, "dir")
@@ -555,7 +762,7 @@ class Server:
         if not isinstance(names, list) or len(names) > 5000 or not all(isinstance(n, str) and "/" not in n for n in names):
             raise Fail("names: up to 5000 names", "invalid")
         hidden = args.get("hidden") is True
-        self.in_pool(rid, lambda c: info.counts(folder, names, hidden, c))
+        self.in_pool(rid, lambda c: info.counts(folder, names, hidden, c), paths=[folder])
 
     def op_apps(self, rid, args):
         if args.get("all") is True:
@@ -571,14 +778,16 @@ class Server:
         app = args.get("app")
         if not isinstance(app, str) or not app.endswith(".desktop") or "/" in app:
             raise Fail("app: a .desktop id", "invalid")
-        ctx = Gio.AppLaunchContext()
-        for k in PRIVATE_ENV:
-            ctx.unsetenv(k)
-        try:
-            keys = info.launch_with(paths, app, Gio, ctx)
-        except GLib.Error as e:
-            raise Fail(e.message.split("\n")[0], "unsupported")
-        send({"id": rid, "type": "done", "app": keys})
+        def work(cancelled):
+            self._unless(cancelled)
+            ctx = Gio.AppLaunchContext()
+            for k in PRIVATE_ENV:
+                ctx.unsetenv(k)
+            try:
+                return {"app": info.launch_with(paths, app, Gio, ctx)}
+            except GLib.Error as e:
+                raise Fail(e.message.split("\n")[0], "unsupported")
+        self.in_pool(rid, work, paths=paths)
 
     def op_set_default(self, rid, args):
         mime, app = args.get("type"), args.get("app")
@@ -594,16 +803,13 @@ class Server:
         mode = args.get("mode")
         if not isinstance(mode, int) or not 0 <= mode <= 0o7777:
             raise Fail("mode: 0…0o7777", "invalid")
-        try:
-            send({"id": rid, "type": "done", **info.chmod(path, mode)})
-        except OSError as e:
-            raise from_os(e)
+        self.in_pool(rid, lambda c: self._unless(c) or info.chmod(path, mode), paths=[path])
 
     def op_chown(self, rid, args):
         path = path_arg(args)
         owner, group = args.get("owner"), args.get("group")
         rec = args.get("recursive") is True
-        self.in_thread(rid, lambda job: info.chown(path, owner, group, rec))
+        self.in_thread(rid, lambda job: info.chown(path, owner, group, rec), paths=[path])
 
     # ── Reaching: drives, servers, network, archives, views ───────────────────
 
@@ -670,11 +876,26 @@ class Server:
               "found": self.chooser.done(args.get("chooser"), args.get("ok") is True, checked, choices, flt)})
 
     def op_network(self, rid, args):
-        devices.network(self._finish(rid))
+        # GVfs' network browsing can wait on the network: the same limit as a share
+        finish, over = self._finish(rid), [False]
+        cancel = Gio.Cancellable()
+
+        def done(res, err=None):
+            if not over[0]:
+                over[0] = True
+                finish(res, err)
+
+        def late():
+            if not over[0]:
+                cancel.cancel()
+                done(None, Fail("The network isn't answering", "offline", why=""))
+            return False
+        GLib.timeout_add(int(reach.LIMIT * 1000), late)
+        devices.network(done, cancel)
 
     def op_mount_image(self, rid, args):
         path = path_arg(args)
-        self.in_pool(rid, lambda c: devices.mount_image(path))
+        self.in_pool(rid, lambda c: self._unless(c) or devices.mount_image(path), paths=[path])
 
     def op_compress(self, rid, args):
         paths = self.paths_arg(args)
@@ -683,13 +904,13 @@ class Server:
         fmt = choice_arg(args, "format", archives.FORMATS, "zip")
         password = args.get("password") if isinstance(args.get("password"), str) and args.get("password") else None
         self.in_thread(rid, lambda job: archives.compress(job, paths, dest, name, fmt, password),
-                       lambda res: [res["path"]] if res and res.get("path") else [])
+                       lambda res: [res["path"]] if res and res.get("path") else [], paths=[dest] + paths)
 
     def op_extract(self, rid, args):
         path = path_arg(args)
         dest = path_arg(args, "dest")
         self.in_thread(rid, lambda job: archives.extract(job, path, dest),
-                       lambda res: [res["path"]] if res and res.get("path") else [])
+                       lambda res: [res["path"]] if res and res.get("path") else [], paths=[path, dest])
 
     def _entries(self, args):
         es = args.get("items")
@@ -704,15 +925,17 @@ class Server:
         return out
 
     def op_trash_list(self, rid, args):
-        send({"id": rid, **views.trash_list(Gio), "type": "done"})
+        tops = views.mount_tops(Gio)        # (here: the volume monitor wants the main thread)
+        self.in_pool(rid, lambda c: views.trash_list(Gio, tops))
 
     def op_trash_restore(self, rid, args):
         es = self._entries(args)
-        self.in_thread(rid, lambda job: views.trash_restore(job, es, Gio), lambda res: [e["orig"] for e in es])
+        self.in_thread(rid, lambda job: views.trash_restore(job, es, Gio), lambda res: [e["orig"] for e in es],
+                       paths=[e["file"] for e in es[:25]] + [e["orig"] for e in es[:25] if e["orig"].startswith("/")])
 
     def op_trash_delete(self, rid, args):
         es = self._entries(args)
-        self.in_thread(rid, lambda job: views.trash_delete(job, es, Gio))
+        self.in_thread(rid, lambda job: views.trash_delete(job, es, Gio), paths=[e["file"] for e in es[:25]])
 
     def op_trash_empty(self, rid, args):
         self.in_thread(rid, lambda job: views.trash_empty(job, Gio))
@@ -723,7 +946,7 @@ class Server:
     def op_add_recent(self, rid, args):
         path = path_arg(args)
         mime = args.get("type") if isinstance(args.get("type"), str) else ""
-        self.in_pool(rid, lambda c: views.add_recent(path, mime))
+        self.in_pool(rid, lambda c: views.add_recent(path, mime))      # (the path isn't touched: GTK's list only)
 
     def op_scripts(self, rid, args):
         self.in_pool(rid, lambda c: views.scripts())
@@ -732,7 +955,8 @@ class Server:
         script = path_arg(args, "script")
         paths = self.paths_arg(args)
         cwd = path_arg(args, "cwd")
-        send({"id": rid, **views.run_script(script, paths, cwd, self._env()), "type": "done"})
+        env = self._env()
+        self.in_pool(rid, lambda c: self._unless(c) or views.run_script(script, paths, cwd, env), paths=[cwd] + paths)
 
     # ── Bookmarks (GTK's file: GTK file dialogs see the same) ─────────────────
 
@@ -751,7 +975,16 @@ class Server:
                 # a server (sftp://, smb://, …): kept as its address, a click connects
                 res = places.bookmark_add(places.server_uri(args["uri"]), label)
             else:
-                res = places.bookmark_add(places.uri_for_path(path_arg(args), ops.uri), label)
+                # (a folder inside a mounted server becomes the server's address: GVfs is asked,
+                # which can wait on the server — not on the loop)
+                path = path_arg(args)
+
+                def work(cancelled):
+                    out = places.bookmark_add(places.uri_for_path(path, ops.uri), label)
+                    GLib.idle_add(lambda: self.place_watcher.poke(reload_dirs=False) and False)
+                    return out
+                self.in_pool(rid, work, paths=[path])
+                return
         else:
             uri = args.get("uri")
             if not isinstance(uri, str) or not uri or "\n" in uri or " " in uri:
@@ -915,25 +1148,24 @@ class Server:
     def op_run(self, rid, args):
         path = path_arg(args)
         terminal = args.get("terminal") is True
-        try:
+        env = self._env()
+
+        def work(cancelled):
             st = os.stat(path)
-        except OSError as e:
-            raise from_os(e)
-        if not stat.S_ISREG(st.st_mode) or not st.st_mode & 0o111:
-            raise Fail("This isn't an executable file", "invalid")
-        folder = os.path.dirname(path)
-        if terminal:
-            if not shutil.which("kitty"):
-                raise Fail("kitty isn't installed", "unsupported")
-            argv = ["kitty", "--hold", "--directory", folder, "--", path]
-        else:
-            argv = [path]
-        try:
-            subprocess.Popen(argv, cwd=folder, env=self._env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            if not stat.S_ISREG(st.st_mode) or not st.st_mode & 0o111:
+                raise Fail("This isn't an executable file", "invalid")
+            folder = os.path.dirname(path)
+            if terminal:
+                if not shutil.which("kitty"):
+                    raise Fail("kitty isn't installed", "unsupported")
+                argv = ["kitty", "--hold", "--directory", folder, "--", path]
+            else:
+                argv = [path]
+            self._unless(cancelled)
+            subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError as e:
-            raise from_os(e)
-        send({"id": rid, "type": "done"})
+            return {}
+        self.in_pool(rid, work, paths=[path])
 
     @staticmethod
     def _desktop_trusted(path, st):
@@ -959,44 +1191,48 @@ class Server:
             st = os.stat(path)
             return {"type": get("Type"), "name": get("Name", True), "exec": get("Exec"), "url": get("URL"),
                     "comment": get("Comment", True), "trusted": self._desktop_trusted(path, st)}
-        self.in_pool(rid, work)
+        self.in_pool(rid, work, paths=[path])
 
     def op_trust(self, rid, args):
         path = path_arg(args)
-        try:
+
+        def work(cancelled):
             st = os.lstat(path)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
                 raise Fail("Only your own launchers can be trusted", "denied")
+            self._unless(cancelled)
             os.chmod(path, (stat.S_IMODE(st.st_mode) | 0o100) & ~0o022)
-        except OSError as e:
-            raise from_os(e)
-        send({"id": rid, "type": "done"})
+            return {}
+        self.in_pool(rid, work, paths=[path])
 
     def op_launch_desktop(self, rid, args):
         path = path_arg(args)
-        try:
+
+        def work(cancelled):
             st = os.stat(path)
-        except OSError as e:
-            raise from_os(e)
-        if not self._desktop_trusted(path, st):
-            raise Fail("This launcher isn't trusted", "denied")
-        ctx = Gio.AppLaunchContext()
-        for k in PRIVATE_ENV:
-            ctx.unsetenv(k)
-        kf = GLib.KeyFile()
-        try:
-            kf.load_from_file(path, GLib.KeyFileFlags.NONE)
-            kind = kf.get_string("Desktop Entry", "Type")
-            if kind == "Link":
-                Gio.AppInfo.launch_default_for_uri(kf.get_string("Desktop Entry", "URL"), ctx)
-            else:
-                app = Gio.DesktopAppInfo.new_from_filename(path)
-                if app is None:
-                    raise Fail("Not a valid app launcher", "invalid")
-                app.launch([], ctx)
-        except GLib.Error as e:
-            raise Fail(e.message.split("\n")[0], "unsupported")
-        send({"id": rid, "type": "done"})
+            if not self._desktop_trusted(path, st):
+                raise Fail("This launcher isn't trusted", "denied")
+            ctx = Gio.AppLaunchContext()
+            for k in PRIVATE_ENV:
+                ctx.unsetenv(k)
+            kf = GLib.KeyFile()
+            try:
+                kf.load_from_file(path, GLib.KeyFileFlags.NONE)
+                kind = kf.get_string("Desktop Entry", "Type")
+                if kind == "Link":
+                    url = kf.get_string("Desktop Entry", "URL")
+                    self._unless(cancelled)
+                    Gio.AppInfo.launch_default_for_uri(url, ctx)
+                else:
+                    app = Gio.DesktopAppInfo.new_from_filename(path)
+                    if app is None:
+                        raise Fail("Not a valid app launcher", "invalid")
+                    self._unless(cancelled)
+                    app.launch([], ctx)
+            except GLib.Error as e:
+                raise Fail(e.message.split("\n")[0], "unsupported")
+            return {}
+        self.in_pool(rid, work, paths=[path])
 
 
 def main():
@@ -1006,5 +1242,11 @@ def main():
         os.makedirs(state, mode=0o700, exist_ok=True)
     except OSError:
         pass
+    test = os.environ.get("FILESD_TEST_DEADSHARE")
+    if test:
+        # the dead-share test double (tests/files only; never reachable through the protocol)
+        from . import deadshare
+        deadshare.install(json.loads(test))
     Server().run()
-    return 0
+    sys.stdout.flush()
+    os._exit(0)                   # threads stuck on a share that doesn't answer can't hold the exit

@@ -684,17 +684,28 @@ Rectangle {
     EmptyState {
         anchors.centerIn: parent
         width: Math.min(parent.width - 2 * Tokens.space.s24, Tokens.size.row * 9)
-        visible: root.folder.error !== "" || (root.folder.loading ? !slow.running && root.folder.count === 0 : root.folder.count === 0)
+        // (a share that isn't answering: the folder, who it's on, why, and Try again — spec 005;
+        // a search keeps what it found, its status line says the rest)
+        readonly property bool offline: root.folder.errorCode === "offline" && !(root.searching && root.folder.count > 0)
+        visible: root.folder.error !== "" && (!root.searching || root.folder.count === 0)
+                 || (root.folder.loading ? !slow.running && root.folder.count === 0 : root.folder.count === 0)
         loading: root.folder.loading && root.folder.error === ""
         tone: root.folder.error !== "" ? "error" : "normal"
-        icon: root.folder.error === "" ? FmIcons.g.folderOpen
+        icon: offline ? FmIcons.g.offline : root.folder.error === "" ? FmIcons.g.folderOpen
             : root.folder.errorCode === "denied" ? FmIcons.g.lock : FmIcons.g.alert
         text: root.folder.loading ? (root.searching ? "Searching…" : "Loading…")
+            : offline ? (root.folder.kind === "network" ? "The network isn't answering"
+                : "“" + FmFormat.shown(FmPath.base(root.folder.path)) + "”" + (root.folder.server && root.folder.server !== FmPath.base(root.folder.path) ? " on " + FmFormat.shown(root.folder.server) : "")
+                + " isn't answering")
             : root.folder.error === "" ? (root.searching ? "Nothing found for “" + FmFormat.shown(root.folder.query) + "”"
                 : ({ starred: "Nothing starred yet", recent: "Nothing opened lately", trash: "The trash is empty",
                      network: "Nothing found on the network" })[root.folder.kind ?? ""] ?? "This folder is empty")
             : ({ denied: "No permission to open this folder", missing: "This folder doesn't exist" })[root.folder.errorCode] ?? root.folder.error
-        hint: root.folder.error !== "" || root.folder.loading ? ""
+        actionText: offline && !root.folder.loading ? "Try again" : ""
+        onAction: root.folder.retry ? root.folder.retry() : root.folder.reload()
+        hint: offline && !root.folder.loading ? "The server isn't answering. A VPN or the network may be in the way."
+                                              + (root.folder.why ? " (" + root.folder.why + ")" : "")
+            : root.folder.error !== "" || root.folder.loading ? ""
             : root.searching ? "Try fewer letters, or the filter button (kind, date)"
             : root.folder.kind === "starred" ? "Right-click a file or folder → Star"
             : root.folder.kind === "network" ? "Or: Connect to server… (smb://, sftp://, …)"

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import qs.services
+import qs.services.lib
 
 // NetworkManager for the settings app's Network page (modules/settings/network).
 // Everything goes through `nmcli` (system connections can be changed by the
@@ -14,6 +15,8 @@ import qs.services
 //   load(uuid)   every setting of a profile (key → value, nmcli's names)
 //   modify(...)  change settings; on an active connection they're re-applied
 //   applySafely  the same, but reverted after 20s unless keep() is called
+//   dnsStatus    what systemd-resolved uses per link (split DNS, SplitDns.js)
+//   joinLogin …  Wi-Fi with a login (802.1X, spec 007, EapLogin.js)
 //
 // While a page watches (`watchers` > 0), `nmcli monitor` triggers refreshes.
 Singleton {
@@ -47,18 +50,7 @@ Singleton {
 
     // ── Reading ──────────────────────────────────────────────────────────────
     // terse output: fields split at ':' except "\:"
-    function splitTerse(line) {
-        const out = []
-        let cur = ""
-        for (let i = 0; i < line.length; i++) {
-            const c = line[i]
-            if (c === "\\" && i + 1 < line.length) { cur += line[++i]; continue }
-            if (c === ":") { out.push(cur); cur = ""; continue }
-            cur += c
-        }
-        out.push(cur)
-        return out
-    }
+    function splitTerse(line) { return EapLogin.splitTerse(line) }
 
     function unescapeTerse(s) { return String(s).replace(/\\(.)/g, "$1") }
 
@@ -236,7 +228,10 @@ Singleton {
     // ── Changing ─────────────────────────────────────────────────────────────
     // changes: { key: value }. With `device` (the connection is active there)
     // the change is re-applied right away: `device reapply` keeps the link up
-    // when it can, otherwise the connection is brought up again.
+    // when it can, otherwise the connection is brought up again. Device
+    // "@reconnect" (plugin VPNs: their device is the parent link, reapply
+    // there wouldn't touch the VPN) skips reapply and reconnects directly.
+    // A reconnect prints @@RECONNECTED, so cb can tell the user.
     // $1 uuid, $2 device ("" = don't reapply), then key value pairs; secrets
     // come on stdin as "key value" lines (never argv: /proc/*/cmdline is
     // readable by every user) and go in through `nmcli connection edit`
@@ -249,26 +244,64 @@ Singleton {
         + '  if printf "%s" "$out" | grep -qi "^error"; then printf "%s\\n" "$out" | grep -i "^error" | head -3 >&2; exit 1; fi\n'
         + 'fi\n'
         + 'if [ -n "$dev" ]; then\n'
-        + '  nmcli device reapply "$dev" >/dev/null 2>&1 && exit 0\n'
+        + '  if [ "$dev" != @reconnect ]; then nmcli device reapply "$dev" >/dev/null 2>&1 && exit 0; fi\n'
         + '  out=$(nmcli --wait 20 connection up "$uuid" 2>&1) || { printf "Saved, but activating failed: %s\\n" "$out" >&2; exit 2; }\n'
+        + '  echo @@RECONNECTED\n'
         + 'fi'
 
     // keys whose value is a secret: PSK, passwords, WEP keys, WireGuard private keys, PINs
-    function isSecretKey(k) { return /(^|[.-])(psk|password|wep-key\d|private-key|preshared-key|secrets?|pin)$/i.test(k) }
+    // (one rule with the profile editor: EapLogin.isSecretKey)
+    function isSecretKey(k) { return EapLogin.isSecretKey(k) }
+    // cb(ok, error, how): how = "reapplied" | "reconnected" | "saved" ("" on failure)
+    // A change that touches 802.1X goes whole through one `connection edit`
+    // session on stdin (editScript): NetworkManager refuses wpa-eap without its
+    // 802-1x block, and the username must not go on argv.
     function modify(uuid, changes, device, cb) {
+        if (EapLogin.needsEditSession(changes)) { editSession(uuid, changes, device, cb); return }
         const args = [], secrets = []
         for (const k of Object.keys(changes)) {
             const v = String(changes[k])
-            if (!isSecretKey(k)) { args.push(k, v); continue }
+            if (k === "remove") { for (const r of EapLogin.removeList(v)) args.push("remove", r); continue }
+            if (!EapLogin.isStdinKey(k)) { args.push(k, v); continue }
             if (/[\n\r]/.test(v)) { if (cb) cb(false, "A password can't contain a line break"); return }
             secrets.push(k + " " + v)
         }
-        if (args.length === 0 && secrets.length === 0) { if (cb) cb(true, ""); return }
+        if (args.length === 0 && secrets.length === 0) { if (cb) cb(true, "", "saved"); return }
         root.busy = true
         Jobs.runInput(["sh", "-c", modifyScript, "sh", uuid, device ?? ""].concat(args), secrets.length ? secrets.join("\n") + "\n" : "", (code, out, err) => {
             root.busy = false
             refreshTimer.restart()
-            if (cb) cb(code === 0, code === 0 ? "" : errorText(err))
+            const how = code !== 0 ? "" : !device ? "saved" : /@@RECONNECTED/.test(out) ? "reconnected" : "reapplied"
+            if (cb) cb(code === 0, code === 0 ? "" : errorText(err), how)
+        })
+    }
+
+    // $1 uuid, $2 device ("" = don't reapply); stdin: the whole session
+    // (EapLogin.editLines). Only "successfully updated" counts as saved.
+    readonly property string editScript:
+        'export LC_ALL=C.UTF-8; uuid=$1; dev=$2\n'
+        + 'lines=$(cat)\n'
+        + 'out=$(printf "%s\\n" "$lines" | nmcli connection edit "$uuid" 2>&1); lines=\n'
+        + 'if ! printf "%s" "$out" | grep -qE "successfully (updated|saved)"; then\n'
+        + '  e=$(printf "%s\\n" "$out" | grep -oE "Error: .*" | head -3); printf "%s\\n" "${e:-Could not save the profile}" >&2; exit 1\n'
+        + 'fi\n'
+        + 'if [ -n "$dev" ]; then\n'
+        + '  if [ "$dev" != @reconnect ]; then nmcli device reapply "$dev" >/dev/null 2>&1 && exit 0; fi\n'
+        + '  out=$(nmcli --wait 20 connection up "$uuid" 2>&1) || { printf "Saved, but activating failed: %s\\n" "$out" >&2; exit 2; }\n'
+        + '  echo @@RECONNECTED\n'
+        + 'fi'
+
+    function editSession(uuid, changes, device, cb) {
+        const ed = EapLogin.editLines(changes, false)
+        if (ed.error !== "") { if (cb) cb(false, ed.error); return }
+        const personal = Object.keys(changes).filter(k => EapLogin.isStdinKey(k)).map(k => changes[k])
+        root.busy = true
+        Jobs.runInput(["sh", "-c", editScript, "sh", uuid, device ?? ""], ed.text, (code, out, err) => {
+            root.busy = false
+            refreshTimer.restart()
+            readWifiLogins()
+            const how = code !== 0 ? "" : !device ? "saved" : /@@RECONNECTED/.test(out) ? "reconnected" : "reapplied"
+            if (cb) cb(code === 0, code === 0 ? "" : EapLogin.scrub(errorText(err), personal), how)
         })
     }
 
@@ -292,14 +325,14 @@ Singleton {
     }
 
     function applySafely(uuid, name, device, changes, old, cb) {
-        modify(uuid, changes, device, (ok, err) => {
+        modify(uuid, changes, device, (ok, err, how) => {
             if (ok && device) {
                 root.pending = { uuid: uuid, device: device, name: name, old: old }
                 persist.deadline = Date.now() + 20000
                 root.countdown = 20
                 safeTimer.restart()
             }
-            if (cb) cb(ok, err)
+            if (cb) cb(ok, err, how)
         })
     }
 
@@ -314,8 +347,9 @@ Singleton {
         const p = root.pending
         root.pending = null
         if (!p) return
-        modify(p.uuid, p.old, p.device, (ok, err) =>
-            say(ok ? "Reverted " + p.name : "Reverting failed: " + err, !ok))
+        modify(p.uuid, p.old, p.device, (ok, err, how) =>
+            say(!ok ? "Reverting failed: " + err
+                : how === "reconnected" ? "Reverted: " + p.name + " was reconnected" : "Reverted " + p.name, !ok))
     }
 
     Timer {
@@ -388,8 +422,8 @@ Singleton {
     // profile is removed again. Auto-connect only once it worked.
     //   security: "open" | "wpa-psk" (WPA / WPA2) | "sae" (WPA3)
     readonly property string hiddenScript:
-        'ssid=$1; sec=$2\n'
-        + 'set -- nmcli -t connection add type wifi con-name "$ssid" ssid "$ssid" autoconnect no 802-11-wireless.hidden yes\n'
+        'ssid=$1; sec=$2; hid=${3:-yes}\n'
+        + 'set -- nmcli -t connection add type wifi con-name "$ssid" ssid "$ssid" autoconnect no 802-11-wireless.hidden "$hid"\n'
         + '[ "$sec" = open ] || set -- "$@" wifi-sec.key-mgmt "$sec"\n'
         + 'out=$("$@" 2>&1) || { printf "%s\\n" "$out" >&2; exit 1; }\n'
         + 'uuid=$(printf "%s" "$out" | grep -oE "[0-9a-f-]{36}" | tail -n 1)\n'
@@ -401,9 +435,10 @@ Singleton {
         + 'out=$(nmcli --wait 40 connection up "$uuid" 2>&1) || { nmcli connection delete "$uuid" >/dev/null 2>&1; printf "%s\\n" "$out" >&2; exit 2; }\n'
         + 'nmcli connection modify "$uuid" connection.autoconnect yes\n'
 
-    function joinHidden(ssid, security, password, cb) {
+    // hidden: false for a network in range (the join form's Hidden switch); default true
+    function joinHidden(ssid, security, password, cb, hidden) {
         root.busy = true
-        Jobs.runInput(["sh", "-c", hiddenScript, "sh", ssid, security], security === "open" ? "" : password + "\n", (code, out, err) => {
+        Jobs.runInput(["sh", "-c", hiddenScript, "sh", ssid, security, hidden === false ? "no" : "yes"], security === "open" ? "" : password + "\n", (code, out, err) => {
             root.busy = false
             refreshTimer.restart()
             if (code === 0) say("Connected to " + ssid)
@@ -411,6 +446,144 @@ Singleton {
             if (cb) cb(code === 0)
         })
     }
+
+    // ── Wi-Fi with a login (802.1X, spec 007) ────────────────────────────────
+    // Username and password only on stdin, the whole 802-1x block in one
+    // `nmcli connection edit` session (EapLogin.js, SECURITY.md → Secrets).
+    //   $1 mode: new (a new profile, $2 = its name) | saved ($2 = uuid) | once ($2 = uuid,
+    //      "ask every time": stdin is the passwd-file, nothing stored)
+    //   $3 SSID (only for the messages), $4 1 = save only, don't connect ("Save for later")
+    // stdin: the session's lines; for a new profile whose password isn't saved,
+    // "@@ONCE" and then the passwd-file line follow. stderr: "@@STEP edit|up", then the error.
+    // A new profile that fails to connect is deleted again; auto-connect is
+    // turned on once it worked (or right away for "Save for later").
+    readonly property string loginScript:
+        'export LC_ALL=C.UTF-8; mode=$1; target=$2; only=$4\n'
+        + 'step() { printf "@@STEP %s\\n" "$1" >&2; }\n'
+        + 'if [ "$mode" = once ]; then\n'
+        + '  out=$(nmcli --wait 40 connection up "$target" passwd-file /dev/stdin 2>&1) || { step up; printf "%s\\n" "$out" >&2; exit 2; }\n'
+        + '  exit 0\n'
+        + 'fi\n'
+        + 'lines=; once=; nl=\'\n\'\n'
+        + 'while IFS= read -r l; do [ "$l" = @@ONCE ] && { IFS= read -r once; break; }; lines="$lines$l$nl"; done\n'
+        + 'if [ "$mode" = new ]; then\n'
+        + '  out=$( { printf "set connection.permissions user:%s\\n" "$(id -un)"; printf "%s" "$lines"; } | nmcli connection edit type wifi con-name "$target" 2>&1)\n'
+        + 'else\n'
+        + '  out=$(printf "%s" "$lines" | nmcli connection edit "$target" 2>&1)\n'
+        + 'fi\n'
+        + 'lines=\n'
+        + 'if ! printf "%s" "$out" | grep -qE "successfully (saved|updated)"; then\n'
+        + '  step edit; e=$(printf "%s\\n" "$out" | grep -oE "Error: .*" | head -3); printf "%s\\n" "${e:-Could not save the profile}" >&2; exit 1\n'
+        + 'fi\n'
+        + 'uuid=$target\n'
+        + 'if [ "$mode" = new ]; then\n'
+        + '  uuid=$(printf "%s" "$out" | grep -oE "\\([0-9a-f-]{36}\\) successfully" | grep -oE "[0-9a-f-]{36}" | tail -n 1)\n'
+        + '  [ -n "$uuid" ] || { step edit; echo "Saved, but the new profile could not be found" >&2; exit 1; }\n'
+        + '  echo "@@UUID $uuid"\n'
+        + 'fi\n'
+        + 'if [ "$only" = 1 ]; then nmcli connection modify "$uuid" connection.autoconnect yes >/dev/null 2>&1; exit 0; fi\n'
+        + 'if [ -n "$once" ]; then out=$(printf "%s\\n" "$once" | nmcli --wait 40 connection up "$uuid" passwd-file /dev/stdin 2>&1); ok=$?; once=\n'
+        + 'else out=$(nmcli --wait 40 connection up "$uuid" 2>&1); ok=$?; fi\n'
+        + 'if [ $ok -ne 0 ]; then\n'
+        + '  [ "$mode" = new ] && nmcli connection delete "$uuid" >/dev/null 2>&1\n'
+        + '  step up; printf "%s\\n" "$out" >&2; exit 2\n'
+        + 'fi\n'
+        + '[ "$mode" = new ] && nmcli connection modify "$uuid" connection.autoconnect yes >/dev/null 2>&1\n'
+        + 'exit 0'
+
+    // the run behind joinLogin / setLogin / connectOnce. cb(ok, kind, text, uuid, details)
+    function runLogin(mode, target, ssid, saveOnly, input, personal, cb) {
+        root.busy = true
+        Jobs.runInput(EapLogin.jobArgv(loginScript, mode, target, ssid, saveOnly), input, (code, out, err) => {
+            root.busy = false
+            refreshTimer.restart()
+            readWifiLogins()
+            const uuid = /@@UUID ([0-9a-f-]{36})/.exec(out)?.[1] ?? (mode === "new" ? "" : target)
+            if (code === 0) {
+                say(saveOnly ? "Saved " + ssid + " for later" : "Connected to " + ssid)
+                if (cb) cb(true, "", "", uuid, "")
+                return
+            }
+            const step = /@@STEP (\w+)/.exec(err)?.[1] ?? "edit"
+            const clean = EapLogin.scrub(err, personal)
+            const e = EapLogin.errorKind(step, clean, ssid)
+            const details = EapLogin.firstLine(clean)
+            say(e.text, true)
+            if (cb) cb(false, e.kind, e.text, uuid, details)
+        })
+    }
+
+    // a new network with a login. form: EapLogin form; opts: { ssid, hidden, saveOnly }
+    function joinLogin(form, password, opts, cb) {
+        const ssid = String(opts?.ssid ?? "").trim()
+        const pw = String(password ?? "")
+        const v = EapLogin.validate(form, pw, { needPassword: !(opts?.saveOnly && form.savePassword === false) })
+        if (ssid === "" || v.problem !== "") { if (cb) cb(false, "other", ssid === "" ? "Enter the network name" : v.problem, "", ""); return }
+        const save = form.savePassword !== false
+        const ed = EapLogin.editLines(EapLogin.newProfileChanges(ssid, !!opts?.hidden, form, pw), true)
+        if (ed.error !== "") { if (cb) cb(false, "other", ed.error, "", ""); return }
+        const name = EapLogin.uniqueName(ssid, root.connections.map(c => c.name))
+        const input = ed.text + (!save && !opts?.saveOnly ? "@@ONCE\n802-1x.password:" + pw + "\n" : "")
+        runLogin("new", name, ssid, !!opts?.saveOnly, input, [pw, form.identity, form.outer], cb)
+    }
+
+    // a saved network: a new login (username and / or password), then connect.
+    // changes: extra 802-1x keys (Login tab defaults stay as they are)
+    function setLogin(uuid, ssid, identity, password, cb) {
+        const pw = String(password ?? "")
+        const ch = { "802-1x.identity": String(identity ?? ""), "802-1x.password": pw }
+        const ed = EapLogin.editLines(ch, false)
+        if (ed.error !== "" || pw === "" || ch["802-1x.identity"].trim() === "") {
+            if (cb) cb(false, "other", ed.error || (pw === "" ? "Enter your password" : "Enter your username"), uuid, ""); return
+        }
+        runLogin("saved", uuid, ssid, false, ed.text, [pw, identity], cb)
+    }
+
+    // "ask every time" (password-flags 2): the password only for this connect
+    function connectOnce(uuid, ssid, password, cb) {
+        const pw = String(password ?? "")
+        if (pw === "" || /[\n\r]/.test(pw)) { if (cb) cb(false, "other", pw === "" ? "Enter your password" : "A password can't contain a line break", uuid, ""); return }
+        runLogin("once", uuid, ssid, false, "802-1x.password:" + pw + "\n", [pw], cb)
+    }
+
+    // saved Wi-Fi profiles: { uuid: { ssid, mgmt, identity, flags } } (no secrets:
+    // only these four keys are kept). Re-read when the set of Wi-Fi profiles changes.
+    property var wifiLogins: ({})
+    readonly property string wifiUuids: connections.filter(c => c.type === "802-11-wireless").map(c => c.uuid).join(" ")
+    onWifiUuidsChanged: readWifiLogins()
+    readonly property string wifiLoginsScript:
+        'for u; do printf "@@%s\\n" "$u"; nmcli -t connection show "$u" 2>/dev/null'
+        + ' | grep -E "^(802-11-wireless\\.ssid|802-11-wireless-security\\.key-mgmt|802-1x\\.identity|802-1x\\.password-flags):"; done; true'
+    function readWifiLogins(cb) {
+        const uuids = wifiUuids === "" ? [] : wifiUuids.split(" ")
+        if (uuids.length === 0) { root.wifiLogins = ({}); if (cb) cb(); return }
+        run(["sh", "-c", wifiLoginsScript, "sh"].concat(uuids), (code, out) => {
+            root.wifiLogins = EapLogin.parseWifiLogins(out)
+            if (cb) cb()
+        })
+    }
+    // the profile NetworkManager would use for this SSID (most recently used)
+    function loginFor(ssid) { return EapLogin.loginFor(ssid, root.wifiLogins, root.connections) }
+
+    // networks in range for the join form's suggestions (no rescan: the radio's own scans)
+    property var inRange: []
+    function scanList(cb) {
+        run(["nmcli", "-t", "-f", "SSID,SECURITY,SIGNAL", "device", "wifi", "list", "--rescan", "no"], (code, out) => {
+            root.inRange = code === 0 ? EapLogin.parseWifiList(out) : []
+            if (cb) cb(root.inRange)
+        })
+    }
+
+    // a file the user picked (certificate): cb(readable)
+    function fileReadable(path, cb) {
+        const p = String(path ?? "").replace(/^file:\/\//, "")
+        if (p === "") { cb(false); return }
+        run(["test", "-r", p], code => cb(code === 0))
+    }
+
+    // the control center's "More options": what the join form should show
+    // ({ ssid, security, identity }; never a password). WifiSection takes and clears it.
+    property var joinRequest: null
 
     // VPN / WireGuard file (openvpn .ovpn, wireguard .conf, …)
     function importFile(kind, file, cb) {
@@ -490,6 +663,51 @@ Singleton {
         })
     }
     function flushDns() { act(["resolvectl", "flush-caches"], "DNS cache flushed") }
+
+    // ── Split DNS reads (Settings → a VPN profile → VPN tab) ─────────────────
+    // All read-only. resolvectl missing / resolved down → dnsState.ok false.
+    property var dnsState: null          // SplitDns.parseStatus(): { ok, global, links, error }; replaced only when it changed
+    property int dnsReads: 0             // +1 per finished read (fresh or not)
+    property string dnsMode: ""          // NetworkManager's runtime DNS mode ("systemd-resolved", "default", …)
+    property bool aaaaRefused: false     // resolved.conf: RefuseRecordTypes=AAAA
+    readonly property string needsScript: 'command -v "$1" >/dev/null 2>&1 || { echo "$1 is not installed" >&2; exit 127; }; exec "$@"'
+
+    function setDnsState(st, cb) {
+        if (JSON.stringify(st) !== JSON.stringify(root.dnsState)) root.dnsState = st
+        root.dnsReads++
+        if (cb) cb(root.dnsState)
+    }
+    function dnsStatus(cb) {
+        run(["sh", "-c", needsScript, "sh", "resolvectl", "status", "--json=short"], (code, out, err) => {
+            const st = code === 0 ? SplitDns.parseStatus(out) : null
+            if (st && st.ok) { setDnsState(st, cb); return }
+            if (code === 127) { setDnsState({ ok: false, error: "resolvectl isn't installed", links: [] }, cb); return }
+            // older systemd without --json: the text form
+            run(["resolvectl", "status", "--no-pager"], (c2, o2, e2) => {
+                const t = c2 === 0 ? SplitDns.parseStatusText(o2) : null
+                setDnsState(t && t.ok ? t : { ok: false, error: errorText(e2 || err, "systemd-resolved isn't running"), links: [] }, cb)
+            })
+        })
+        run(["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager/DnsManager",
+             "org.freedesktop.NetworkManager.DnsManager", "Mode"], (code, out) => root.dnsMode = code === 0 ? (/"(.*)"/.exec(out)?.[1] ?? "") : "")
+        run(["sh", "-c", "cat /etc/systemd/resolved.conf /etc/systemd/resolved.conf.d/*.conf /run/systemd/resolved.conf.d/*.conf 2>/dev/null; true"],
+            (code, out) => root.aaaaRefused = SplitDns.refusesAaaa(out))
+    }
+
+    // which link (and that link's current server) answers `name`:
+    // cb(SplitDns.parseQuery() + { servers: { link: its current server } })
+    function testName(name, cb) {
+        run(["sh", "-c", needsScript, "sh", "resolvectl", "query", "--no-pager", name], (code, out, err) => {
+            const q = SplitDns.parseQuery(code, out, err, root.aaaaRefused)
+            if (code === 127) q.error = "resolvectl isn't installed"
+            dnsStatus(st => {
+                const servers = {}
+                for (const l of q.links) servers[l] = SplitDns.findLink(st, l)?.current ?? ""
+                q.servers = servers
+                cb(q)
+            })
+        })
+    }
 
     // ── Helpers for the page ─────────────────────────────────────────────────
     readonly property var typeInfo: ({

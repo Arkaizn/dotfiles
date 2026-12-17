@@ -13,12 +13,13 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-from . import listing, ops
+from . import listing, ops, reach
 from .proto import Fail
 
 XBEL_NS = {"bookmark": "http://www.freedesktop.org/standards/desktop-bookmarks",
            "mime": "http://www.freedesktop.org/standards/shared-mime-info"}
 RECENT_MAX = 200
+EXTRA_TOPS = []           # more drive tops for the trash (the test double only)
 XBEL_MAX = 8 << 20
 
 
@@ -41,6 +42,7 @@ def recent():
     except (OSError, ET.ParseError):
         return {"items": []}
     seen, out = set(), []
+    shares = reach.Budget(1.0)        # files on a share that doesn't answer: {name, offline}
     entries = []
     for b in root.findall("bookmark"):
         href = b.get("href") or ""
@@ -52,7 +54,7 @@ def recent():
         if not p or p in seen:
             continue
         seen.add(p)
-        it = listing.item_for(p)
+        it = listing.item_for(p, shares)
         if it is None:
             continue
         it["path"] = p
@@ -111,52 +113,78 @@ def add_recent(path, mime):
 
 # ── Trash ─────────────────────────────────────────────────────────────────────
 
-def _trash_dirs(Gio):
-    """every trash folder: home, and .Trash-<uid> / .Trash/<uid> on mounted drives"""
+def _trash_dirs(Gio, shares=None, tops=None):
+    """every trash folder: home, and .Trash-<uid> / .Trash/<uid> on mounted drives (a drive
+    on a share that doesn't answer is left out)"""
     out = [(os.path.join(data_home(), "Trash"), None)]
     uid = os.getuid()
-    for m in Gio.VolumeMonitor.get().get_mounts():
-        top = m.get_root().get_path()
+    shares = shares or reach.Budget(1.0)
+    if tops is None:
+        tops = mount_tops(Gio)
+    for top in tops:
         if not top:
             continue
-        for t in (os.path.join(top, ".Trash-%d" % uid), os.path.join(top, ".Trash", str(uid))):
-            if os.path.isdir(os.path.join(t, "files")):
-                out.append((t, top))
+
+        def look(top=top):
+            return [(t, top) for t in (os.path.join(top, ".Trash-%d" % uid), os.path.join(top, ".Trash", str(uid)))
+                    if os.path.isdir(os.path.join(t, "files"))]
+        root = reach.guard(top)
+        try:
+            out.extend(shares.call(root, look) if root else look())
+        except reach.Offline:
+            continue
     return out
 
 
-def trash_list(Gio):
+def mount_tops(Gio):
+    """the mounted drives' top folders (no I/O; the volume monitor wants the main thread)"""
+    return [m.get_root().get_path() for m in Gio.VolumeMonitor.get().get_mounts()] + list(EXTRA_TOPS)
+
+
+def _trash_entries(t, top):
     items = []
-    for t, top in _trash_dirs(Gio):
-        info_dir, files_dir = os.path.join(t, "info"), os.path.join(t, "files")
+    info_dir, files_dir = os.path.join(t, "info"), os.path.join(t, "files")
+    try:
+        names = os.listdir(info_dir)
+    except OSError:
+        return items
+    for n in names:
+        if not n.endswith(".trashinfo"):
+            continue
+        fp = os.path.join(files_dir, n[:-10])
         try:
-            names = os.listdir(info_dir)
+            lst = os.lstat(fp)
         except OSError:
             continue
-        for n in names:
-            if not n.endswith(".trashinfo"):
-                continue
-            fp = os.path.join(files_dir, n[:-10])
-            try:
-                lst = os.lstat(fp)
-            except OSError:
-                continue
-            orig, when = "", ""
-            try:
-                with open(os.path.join(info_dir, n), "rb") as f:
-                    for line in f.read(65536).decode("utf-8", "replace").splitlines():
-                        if line.startswith("Path="):
-                            orig = os.fsdecode(urllib.parse.unquote_to_bytes(line[5:].strip()))
-                        elif line.startswith("DeletionDate="):
-                            when = line[13:].strip()
-            except OSError:
-                pass
-            if top and orig and not orig.startswith("/"):
-                orig = os.path.join(top, orig)
-            it = listing.make_item(files_dir, n[:-10], lst)
-            it.update({"name": os.path.basename(orig) or it["name"], "path": fp, "info": os.path.join(info_dir, n),
-                       "orig": orig, "loc": os.path.dirname(orig), "deleted": when})
-            items.append(it)
+        orig, when = "", ""
+        try:
+            with open(os.path.join(info_dir, n), "rb") as f:
+                for line in f.read(65536).decode("utf-8", "replace").splitlines():
+                    if line.startswith("Path="):
+                        orig = os.fsdecode(urllib.parse.unquote_to_bytes(line[5:].strip()))
+                    elif line.startswith("DeletionDate="):
+                        when = line[13:].strip()
+        except OSError:
+            pass
+        if top and orig and not orig.startswith("/"):
+            orig = os.path.join(top, orig)
+        it = listing.make_item(files_dir, n[:-10], lst)
+        it.update({"name": os.path.basename(orig) or it["name"], "path": fp, "info": os.path.join(info_dir, n),
+                   "orig": orig, "loc": os.path.dirname(orig), "deleted": when})
+        items.append(it)
+    return items
+
+
+def trash_list(Gio, tops=None):
+    """(worker thread) a trash folder on a share is read through its lane, 1 s for all of them"""
+    shares = reach.Budget(1.0)
+    items = []
+    for t, top in _trash_dirs(Gio, shares, tops):
+        root = reach.guard(t) if top else None
+        try:
+            items.extend(shares.call(root, lambda: _trash_entries(t, top)) if root else _trash_entries(t, top))
+        except reach.Offline:
+            continue
     return {"items": items}
 
 

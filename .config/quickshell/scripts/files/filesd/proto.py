@@ -24,9 +24,10 @@ def send(obj):
 
 class Fail(Exception):
     """a request that can't be done: the message is shown in the UI"""
-    def __init__(self, message, code="io"):
+    def __init__(self, message, code="io", **extra):
         super().__init__(message)
         self.code = code
+        self.extra = extra        # more fields for the error line (offline: share, why)
 
 
 _CODES = {
@@ -40,11 +41,18 @@ _TEXT = {
     "notdir": "This isn't a folder",
     "nospace": "There's no space left on this drive",
     "readonly": "This drive is read-only",
+    "offline": "The server isn't answering",
 }
+# the server / network isn't there (spec 005): "offline", with the system's words as `why`
+_NET = frozenset(e for e in (getattr(errno, n, None) for n in (
+    "EHOSTDOWN", "EHOSTUNREACH", "ENETUNREACH", "ENETDOWN", "ETIMEDOUT", "ECONNREFUSED", "ECONNRESET",
+    "ECONNABORTED", "ENOTCONN", "ESTALE", "ENOLINK", "ECOMM")) if e is not None)
 
 
 def from_os(e):
     """an OSError as a Fail with a short message (no paths: the UI knows where)"""
+    if e.errno in _NET:
+        return Fail(_TEXT["offline"], "offline", why=e.strerror or "")
     code = _CODES.get(e.errno, "io")
     return Fail(_TEXT.get(code) or (e.strerror or "Input / output error"), code)
 
@@ -53,7 +61,7 @@ def error_reply(rid, e):
     if isinstance(e, OSError):
         e = from_os(e)
     if isinstance(e, Fail):
-        return {"id": rid, "type": "error", "error": str(e), "code": e.code}
+        return {"id": rid, **getattr(e, "extra", {}), "type": "error", "error": str(e), "code": e.code}
     return {"id": rid, "type": "error", "error": "Internal error: " + type(e).__name__, "code": "io"}
 
 

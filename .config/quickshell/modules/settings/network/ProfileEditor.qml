@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.components
 import qs.services
+import qs.services.lib
 import ".."
 import "Net.js" as Net
 
@@ -10,13 +11,17 @@ import "Net.js" as Net
 // until Apply in the bar at the bottom of the window; on an active profile it
 // goes through the page's safe apply (reverted after 20s unless kept).
 // "All settings" lists every property nmcli knows, so nothing that
-// nm-connection-editor can set is out of reach.
+// nm-connection-editor can set is out of reach. VPN and WireGuard profiles
+// get a "VPN" tab first (split DNS, status, test: VpnPane.qml), Wi-Fi with a
+// login (802.1X) a "Login" tab (LoginPane.qml, spec 007).
 ColumnLayout {
     id: ed
 
     required property string uuid
     property var page
-    property string tab: "general"
+    readonly property var self: ed        // for children that have an `ed` of their own (VpnPane)
+    property string startTab: ""          // "vpn" / "login": open on that tab (set by the page)
+    property string tab: startTab !== "" ? startTab : "general"
     signal back()
 
     // tabs slide in from the side they sit on
@@ -38,21 +43,62 @@ ColumnLayout {
     readonly property string type: orig["connection.type"] ?? ""
     readonly property string device: (active["GENERAL.DEVICES"] ?? "").split(",")[0] ?? ""
     readonly property bool isActive: device !== ""
+    readonly property bool isVpn: type === "vpn" || type === "wireguard"
+    // plugin VPN (OpenVPN, …): its device is the parent link, so a change is
+    // applied by reconnecting (Network.modify "@reconnect"), never by reapply there
+    readonly property bool isPlugin: type === "vpn"
+    // the tunnel's own link in resolved
+    readonly property string tunnelIf: active["GENERAL.IP-IFACE"] || (type === "wireguard" ? (raw("connection.interface-name") || device) : "")
+    readonly property string applyDevice: !isActive ? "" : isPlugin ? "@reconnect" : device
     readonly property int changeCount: Object.keys(edits).length
+    // Wi-Fi with a login (802.1X): key-mgmt wpa-eap, also as a draft
+    readonly property string kmKey: "802-11-wireless-security.key-mgmt"
+    readonly property bool isLogin: type === "802-11-wireless" && val(kmKey) === "wpa-eap" && !removes("802-11-wireless-security")
+    // switching into or out of Enterprise: the timer couldn't bring back a cleared
+    // PSK or a removed 802-1x block, so no safe apply then (2026-12-14)
+    readonly property bool eapSwitch: changed(kmKey) && (raw(kmKey) === "wpa-eap") !== (val(kmKey) === "wpa-eap")
 
     spacing: Tokens.space.s14
 
     function load() {
         Network.load(uuid, (p, err) => {
             if (!p) { ed.loadError = err; return }
+            const first = !ed.loaded
             ed.orig = p.settings
             ed.active = p.active
             ed.edits = {}
             ed.secrets = {}
             ed.loaded = true
+            // a login profile opens on its Login tab (unless the page asked for one)
+            if (first && ed.startTab === "" && ed.tab === "general" && ed.isLogin) ed.tab = "login"
         })
     }
     Component.onCompleted: load()
+    // the Login tab went away (Discard, another security picked): back to the Wi-Fi tab
+    onIsLoginChanged: if (!isLogin && tab === "login") setTab("link")
+    // another profile opened while the editor shows (search, a row): start over
+    onUuidChanged: {
+        ed.loaded = false
+        ed.loadError = ""
+        ed.orig = {}
+        ed.active = {}
+        ed.edits = {}
+        ed.tab = ed.startTab !== "" ? ed.startTab : "general"
+        load()
+    }
+
+    // safe apply of this profile ended (kept, or reverted by the timer): read it
+    // again, so a revert shows the old values (Network.say comes once it's done)
+    property bool safePending: false
+    Connections {
+        target: Network
+        function onPendingChanged() { if (Network.pending?.uuid === ed.uuid) ed.safePending = true }
+        function onMessageChanged() {
+            if (!ed.safePending || Network.pending !== null) return
+            ed.safePending = false
+            if (ed.changeCount === 0) ed.load()
+        }
+    }
 
     // ── Values ──────────────────────────────────────────────────────────────
     function raw(k) { const v = orig[k]; return v === undefined || v === "--" ? "" : v }
@@ -77,32 +123,77 @@ ColumnLayout {
         const i = (words ?? ["no", "yes"]).indexOf(v)
         return i >= 0 ? String(i) : "-1"
     }
-    function isSecret(k) { return raw(k) === "<hidden>" || /(psk|password|private-key|secret|wep-key\d)$/.test(k) }
+    function isSecret(k) { return raw(k) === "<hidden>" || EapLogin.isSecretKey(k) }
+    // `remove` drafts: a space-separated list of whole settings to drop
+    function removes(name) { return EapLogin.removeList(edits.remove).includes(name) }
 
     // problems that block Apply
     readonly property var problems: {
         const p = []
         const chk = (k, fn, what) => { for (const x of list(k)) { const e = fn(x); if (e) { p.push(what + " " + x + ": " + e); break } } }
         chk("ipv4.addresses", Net.ipv4Cidr, "IPv4 address")
-        chk("ipv4.dns", Net.ipv4, "IPv4 DNS")
+        chk("ipv4.dns", EncryptedDns.dnsServer4, "IPv4 DNS")
         chk("ipv6.addresses", Net.ipv6Cidr, "IPv6 address")
-        chk("ipv6.dns", Net.ipv6, "IPv6 DNS")
+        chk("ipv6.dns", EncryptedDns.dnsServer6, "IPv6 DNS")
         chk("ipv4.routes", Net.route4, "IPv4 route")
         chk("ipv6.routes", Net.route6, "IPv6 route")
         if (val("ipv4.gateway") !== "" && Net.ipv4(val("ipv4.gateway"))) p.push("IPv4 gateway: " + Net.ipv4(val("ipv4.gateway")))
         if (val("ipv6.gateway") !== "" && Net.ipv6(val("ipv6.gateway"))) p.push("IPv6 gateway: " + Net.ipv6(val("ipv6.gateway")))
         if (val("ipv4.method") === "manual" && list("ipv4.addresses").length === 0) p.push("Manual IPv4 needs an address")
         if (val("ipv6.method") === "manual" && list("ipv6.addresses").length === 0) p.push("Manual IPv6 needs an address")
+        // only when drafted: a stored value this check refuses mustn't block unrelated edits
+        if (changed("ipv4.dns-search")) chk("ipv4.dns-search", SplitDns.domainOk, "Search domain")
+        if (changed("ipv6.dns-search")) chk("ipv6.dns-search", SplitDns.domainOk, "IPv6 search domain")
         if (val("connection.id").trim() === "") p.push("The profile needs a name")
+        if (isLogin) {
+            const f = EapLogin.formFromSettings(Object.assign({}, orig, edits))
+            const v = EapLogin.validate(f, "", { fileOk: loginFileOk })
+            if (v.problem !== "") p.push(v.problem)
+            // switching to Enterprise with "Save password" on: the password comes along
+            // (nmcli shows every secret as <hidden>, so a stored one can't be told apart)
+            else if (eapSwitch && f.savePassword && !changed("802-1x.password")) p.push("Enter the password on the Login tab")
+        }
         return p
     }
 
     function apply() {
         const old = {}
-        for (const k of Object.keys(edits)) if (k !== "remove" && !isSecret(k)) old[k] = raw(k)
-        // removing a whole setting can't be undone by the timer: no safe apply then
-        page.applyChanges(uuid, val("connection.id"), isActive ? device : "", edits, old,
-                          ok => { if (ok) ed.load() }, !("remove" in edits))
+        // flags as the plain number nmcli takes back ("0 (none)" → "0")
+        for (const k of Object.keys(edits)) if (k !== "remove" && !isSecret(k))
+            old[k] = /-flags$/.test(k) && !isNaN(parseInt(raw(k))) ? String(parseInt(raw(k))) : raw(k)
+        // removing a whole setting or switching to / from Enterprise can't be
+        // undone by the timer: no safe apply then
+        page.applyChanges(uuid, val("connection.id"), applyDevice, edits, old,
+                          ok => { if (ok) ed.load() }, !("remove" in edits) && !eapSwitch)
+    }
+    // the Login tab's certificate file: readable? (undefined = not checked yet)
+    property var loginFileOk: undefined
+
+    // Security segment: one choice, the drafts of the others dropped
+    function pickSecurity(v) {
+        const e = Object.assign({}, edits)
+        delete e.remove
+        delete e[kmKey]
+        const rm = []
+        if (v === "none") { if (has("802-11-wireless-security")) rm.push("802-11-wireless-security") }
+        else if (v !== raw(kmKey)) e[kmKey] = v
+        if (v !== "wpa-eap") {
+            for (const k of Object.keys(e)) if (k.startsWith("802-1x.")) delete e[k]
+            // the PSK cleared for Enterprise: no empty PSK draft left behind
+            if (e["802-11-wireless-security.psk"] === "") delete e["802-11-wireless-security.psk"]
+            if (has("802-1x")) rm.push("802-1x")
+        }
+        if (rm.length > 0) e.remove = rm.join(" ")
+        edits = e
+        if (v === "wpa-eap" && raw(kmKey) !== "wpa-eap") {
+            // the whole block in the same apply (NetworkManager refuses wpa-eap
+            // without it), the PSK cleared so no stale secret stays
+            // a profile that never had a login starts from the defaults (PEAP, system certificates)
+            for (const kv of EapLogin.loginKeys(has("802-1x") ? EapLogin.formFromSettings(orig) : EapLogin.defaults()))
+                if (kv[0] !== kmKey && kv[0] !== "802-1x.identity") set(kv[0], kv[1])
+            if (raw("802-11-wireless-security.psk") !== "") set("802-11-wireless-security.psk", "")
+            setTab("login")
+        }
     }
 
     // IPv4/IPv6 method switch with the "simple switch" rules
@@ -140,7 +231,9 @@ ColumnLayout {
         "vlan": { label: "VLAN", icon: "󰛳" }, "wireguard": { label: "WireGuard", icon: "󰒃" }
     })[type] ?? null
 
-    readonly property var tabs: [{ label: "General", value: "general", icon: "󰒓" }]
+    readonly property var tabs: (isVpn ? [{ label: "VPN", value: "vpn", icon: "󰒃" }] : [])
+        .concat(isLogin ? [{ label: "Login", value: "login", icon: "󰍂" }] : [])
+        .concat([{ label: "General", value: "general", icon: "󰒓" }])
         .concat(has("ipv4") ? [{ label: "IPv4", value: "ipv4", icon: "󰩟" }] : [])
         .concat(has("ipv6") ? [{ label: "IPv6", value: "ipv6", icon: "󰩠" }] : [])
         .concat(linkTab ? [{ label: linkTab.label, value: "link", icon: linkTab.icon }] : [])
@@ -231,7 +324,7 @@ ColumnLayout {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: [Network.typeLabel(ed.type), ed.isActive ? "active on " + ed.device : "not active",
+                    text: [Network.typeLabel(ed.type), ed.isActive ? "active on " + (ed.isPlugin && ed.tunnelIf ? ed.tunnelIf : ed.device) : "not active",
                            ed.raw("connection.interface-name") ? "for " + ed.raw("connection.interface-name") : null]
                           .filter(x => x).join("  ·  ")
                     color: Colors.fade(0.5)
@@ -281,6 +374,29 @@ ColumnLayout {
         options: ed.tabs
         value: ed.tab
         onEdited: v => ed.setTab(v)
+    }
+
+    // ── VPN (VPN / WireGuard profiles) ──────────────────────────────────────
+    Pane {
+        key: "vpn"
+        Loader {
+            Layout.fillWidth: true
+            active: ed.loaded && ed.isVpn
+            visible: active
+            // (`self`, not `ed`: inside VpnPane `ed` is its own property)
+            sourceComponent: VpnPane { editor: self }
+        }
+    }
+
+    // ── Login (Wi-Fi with 802.1X) ───────────────────────────────────────────
+    Pane {
+        key: "login"
+        Loader {
+            Layout.fillWidth: true
+            active: ed.loaded && ed.isLogin
+            visible: active
+            sourceComponent: LoginPane { editor: self }
+        }
     }
 
     // ── General ─────────────────────────────────────────────────────────────
@@ -350,7 +466,17 @@ ColumnLayout {
             SettingRow {
                 first: true
                 label: "DNS over TLS"
+                desc: "Needs servers that speak it. The DNS tab sets up both in one switch."
                 changed: ed.changed("connection.dns-over-tls")
+                ActionButton {
+                    icon: "󰌾"
+                    objectName: "edEncDns"
+                    text: "Encrypted DNS"
+                    // leaving the editor drops its drafts, like Back: only without any
+                    interactive: ed.changeCount === 0
+                    tooltip: ed.changeCount === 0 ? "Open DNS → Encrypted DNS" : "Apply or discard your changes first"
+                    onClicked: { ed.back(); ed.page.setTab("dns") }
+                }
                 Segmented {
                     small: true
                     options: [{ label: "Default", value: "-1" }, { label: "Off", value: "0" }, { label: "Opportunistic", value: "1" }, { label: "Strict", value: "2" }]
@@ -552,7 +678,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     values: ed.list(ip.fam + ".dns")
                     placeholder: ip.v4 ? "Add a DNS server" : "Add an IPv6 DNS server"
-                    validate: ip.v4 ? Net.ipv4 : Net.ipv6
+                    // an address, or address#name for DNS over TLS (1.1.1.1#cloudflare-dns.com)
+                    validate: ip.v4 ? EncryptedDns.dnsServer4 : EncryptedDns.dnsServer6
                     presets: ip.v4 ? ed.dnsPresets4 : ed.dnsPresets6
                     onEdited: l => ed.setList(ip.fam + ".dns", l)
                 }
@@ -567,13 +694,15 @@ ColumnLayout {
             SettingRow {
                 wide: true
                 label: "Search domains"
-                desc: "Short names like \"nas\" are tried with these"
+                desc: "Short names like \"nas\" are tried with these. ~name only sends that domain's lookups here"
+                      + (ed.isVpn ? " (Split DNS on the VPN tab)" : "")
                 changed: ed.changed(ip.fam + ".dns-search")
                 ListField {
                     Layout.fillWidth: true
                     values: ed.list(ip.fam + ".dns-search")
                     placeholder: "corp.example.com"
-                    validate: s => Net.domain(s.replace(/^~/, ""))
+                    validate: SplitDns.domainOk
+                    normalize: s => s.trim() === "." ? "~." : s
                     onEdited: l => ed.setList(ip.fam + ".dns-search", l)
                 }
             }
@@ -808,7 +937,7 @@ ColumnLayout {
             visible: ed.type === "802-11-wireless"
             title: "Security"
             icon: "󰌾"
-            readonly property string mgmt: "remove" in ed.edits ? "none" : ed.val("802-11-wireless-security.key-mgmt") || "none"
+            readonly property string mgmt: ed.removes("802-11-wireless-security") ? "none" : ed.val("802-11-wireless-security.key-mgmt") || "none"
             SettingRow {
                 first: true
                 wide: true
@@ -818,18 +947,11 @@ ColumnLayout {
                     options: [{ label: "Open", value: "none" }, { label: "WPA/WPA2", value: "wpa-psk" }, { label: "WPA3", value: "sae" },
                               { label: "Enhanced Open", value: "owe" }, { label: "Enterprise", value: "wpa-eap" }]
                     value: secCard.mgmt
-                    onEdited: v => {
-                        const e = Object.assign({}, ed.edits)
-                        delete e.remove
-                        ed.edits = e
-                        if (v === "none") {
-                            if (ed.has("802-11-wireless-security")) { const e2 = Object.assign({}, ed.edits); e2.remove = "802-11-wireless-security"; delete e2["802-11-wireless-security.key-mgmt"]; ed.edits = e2 }
-                        } else ed.set("802-11-wireless-security.key-mgmt", v)
-                    }
+                    onEdited: v => ed.pickSecurity(v)
                 }
             }
             SettingRow {
-                visible: ["wpa-psk", "sae"].includes(ed.val("802-11-wireless-security.key-mgmt")) && !("remove" in ed.edits)
+                visible: ["wpa-psk", "sae"].includes(ed.val("802-11-wireless-security.key-mgmt")) && !ed.removes("802-11-wireless-security")
                 label: "Password"
                 changed: ed.changed("802-11-wireless-security.psk")
                 SearchField {
@@ -858,10 +980,10 @@ ColumnLayout {
                 }
             }
             SettingRow {
-                visible: ed.val("802-11-wireless-security.key-mgmt") === "wpa-eap"
-                label: "802.1X"
-                desc: "EAP method, identity and certificates are in All settings (802-1x.*)"
-                ActionButton { icon: "󰒓"; text: "All settings"; onClicked: ed.setTab("all") }
+                visible: ed.isLogin
+                label: "Login"
+                desc: "Username, password, method and certificate"
+                ActionButton { icon: "󰍂"; text: "Login settings"; onClicked: ed.setTab("login") }
             }
         }
 
@@ -1143,7 +1265,10 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: ed.problems.length > 0 ? "󰀦  " + ed.problems[0]
-                        : ed.isActive && ed.page?.safeApply ? "Applied live, reverted after 20s unless you keep it"
+                        : ed.eapSwitch ? (ed.isActive ? "Applied live. " : "") + "Switching to or from Enterprise can't be undone automatically"
+                        : ed.isActive && ed.page?.safeApply && ed.changed("802-1x.password") ? "Applied live, reverted after 20s unless you keep it (a new password stays)"
+                        : ed.isActive && ed.isPlugin ? "Applying reconnects this VPN (it drops for a moment)" + (ed.page?.safeApply ? ", reverted after 20s unless you keep it" : "")
+                    : ed.isActive && ed.page?.safeApply ? "Applied live, reverted after 20s unless you keep it"
                         : ed.isActive ? "Applied live to " + ed.device
                         : "Saved to the profile, used next time it connects"
                     color: ed.problems.length > 0 ? Colors.red : Colors.fade(0.55)

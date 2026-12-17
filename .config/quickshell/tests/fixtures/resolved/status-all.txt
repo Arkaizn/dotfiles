@@ -1,0 +1,21 @@
+Global
+           Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
+    resolv.conf mode: uplink
+  Current DNS Server: 9.9.9.9#dns.quad9.net
+Fallback DNS Servers: 9.9.9.9#dns.quad9.net 2620:fe::9#dns.quad9.net
+                      1.1.1.1#cloudflare-dns.com
+                      2606:4700:4700::1111#cloudflare-dns.com 8.8.8.8#dns.google
+                      2001:4860:4860::8888#dns.google
+
+Link 2 (eno1)
+    Current Scopes: DNS LLMNR/IPv4 mDNS/IPv4
+         Protocols: +DefaultRoute +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
+Current DNS Server: 192.0.2.53
+       DNS Servers: 192.0.2.53
+        DNS Domain: example.com
+     Default Route: yes
+
+Link 4 (wlan0)
+    Current Scopes: none
+         Protocols: -DefaultRoute +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
+     Default Route: no

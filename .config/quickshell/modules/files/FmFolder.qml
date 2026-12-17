@@ -13,7 +13,11 @@ import "lib/FmPath.js" as FmPath
 //   at(i)                 the item of a row (a plain object; `key` = its name — FmSearch's are paths)
 //   pathOf(item)          its full path
 //   counts                { folder name: items in it } (countItems: asked after each listing)
+//   retry()               load it again from scratch (watch, list, free space): Try again
 //   path · loading · error ("" or the message) · errorCode · count · hiddenCount
+//   share · server · why  errorCode "offline": the share that isn't answering (its root, who it's on) and the
+//                         system's reason if one came; a "reach" event saying it's back retries
+//                         by itself (spec 005)
 //   canWrite · fs (its file system type: name rules) · free / size (bytes of its drive, -1 = unknown)
 //   sortBy · reverse · dirsFirst   (through load / setSort) · showHidden (filters here)
 //   only                  item => bool, or null: what a file dialog's type filter lets show (FmChooser.matcher)
@@ -42,6 +46,9 @@ Item {
     property bool loading: false
     property string error: ""
     property string errorCode: ""
+    property string share: ""
+    property string server: ""
+    property string why: ""
     property int count: 0
     property int hiddenCount: 0
     property bool canWrite: true
@@ -89,6 +96,9 @@ Item {
         path = p
         error = ""
         errorCode = ""
+        share = ""
+        server = ""
+        why = ""
         free = -1
         size = -1
         const gen = ++_gen
@@ -108,6 +118,8 @@ Item {
         if (_listId) backend.cancel(_listId)
         _list(_gen)
     }
+
+    function retry() { if (path !== "") load(path) }
 
     function _list(gen) {
         loading = true
@@ -146,7 +158,7 @@ Item {
                 for (const m of early) root._apply(m)
                 root.loaded()
             },
-            error: (msg, code) => {
+            error: (msg, code, m) => {
                 if (gen !== root._gen || code === "cancelled") return
                 root._listId = 0
                 root.streaming = false
@@ -154,6 +166,9 @@ Item {
                 if (code === "notdir") { root.notFolder(); return }
                 root._all = []
                 root._refill()
+                root.share = code === "offline" ? (m?.share ?? "") : ""
+                root.why = code === "offline" ? (m?.why ?? "") : ""
+                root.server = code === "offline" ? (m?.server ?? "") : ""
                 root.error = msg
                 root.errorCode = code
                 root.loaded()
@@ -185,7 +200,7 @@ Item {
     function _norm(r) {
         return { name: r.name, key: r.name, dir: !!r.dir, size: r.size ?? 0, mtime: r.mtime ?? 0, type: r.type ?? "",
                  hidden: !!r.hidden, link: !!r.link, mode: r.mode ?? 0, exec: !!r.exec, ro: !!r.ro, owner: r.owner ?? "", group: r.group ?? "",
-                 target: r.target ?? "", broken: !!r.broken, loc: "" }
+                 target: r.target ?? "", broken: !!r.broken, offline: !!r.offline, loc: "" }
     }
 
     function _refill() {
@@ -200,6 +215,11 @@ Item {
     Connections {
         target: root.backend
         function onEvent(m) {
+            // the share it couldn't reach answers again: everything comes back by itself
+            if (m.event === "reach") {
+                if (m.state === "ok" && root.errorCode === "offline" && m.share === root.share && !root.loading) root.retry()
+                return
+            }
             if (m.watch === undefined || m.watch !== root._watch) return
             if (root.loading) { root._early.push(m); return }
             root._apply(m)

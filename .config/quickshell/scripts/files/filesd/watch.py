@@ -11,12 +11,14 @@ notification (or only for what this computer does). So two more sources:
 - poke(names): an operation of ours names what it touched (Server.touch);
 - such a folder is looked at every POLL_S seconds (its own mtime, in the pool:
   a dead server must not hold the loop): moved without us → "rescan".
+A folder on a share (reach.py) does all of that in the share's own lane, and
+its polling pauses while the share isn't answering (spec 005).
 """
 import os
 
 from gi.repository import Gio, GLib
 
-from . import listing
+from . import listing, reach
 from .proto import send
 
 FLUSH_MS = 150
@@ -24,19 +26,30 @@ RESCAN_AT = 1000
 POLL_S = 4
 
 
+def _monitor(folder):
+    """a Gio directory monitor (a share's watch makes it in the share's lane: it can block)"""
+    try:
+        return Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+    except GLib.Error:
+        return None                       # (GVfs: "Operation not supported")
+
+
+NO_MONITOR = object()
+
+
 class Watch:
-    def __init__(self, wid, folder, on_gone, remote=False, pool=None):
+    """monitor: made beforehand (NO_MONITOR: make it here; None: there is none).
+    share: the reach.Share it's on — its lane does the polling, paused while it's offline"""
+    def __init__(self, wid, folder, on_gone, remote=False, pool=None, monitor=NO_MONITOR, share=None):
         self.wid, self.folder, self.on_gone = wid, folder, on_gone
-        self.pool = pool
+        self.share = share
+        self.pool = share.lane if share is not None and share.lane is not None else pool
         self.dir = Gio.File.new_for_path(folder)
         self.names = set()
         self.timer = 0
         self.rescan = False
         self.closed = False
-        try:
-            self.monitor = self.dir.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
-        except GLib.Error:
-            self.monitor = None           # (GVfs: "Operation not supported")
+        self.monitor = _monitor(folder) if monitor is NO_MONITOR else monitor
         if self.monitor is not None:
             self.monitor.set_rate_limit(FLUSH_MS)
             self.monitor.connect("changed", self._on_changed)
@@ -47,8 +60,14 @@ class Watch:
         self.poll_timer = 0
         self.polling = False
         if self.polled:
-            self.pool.submit(self._look, True)
+            self._submit(self._look, True)
             self.poll_timer = GLib.timeout_add_seconds(POLL_S, self._poll)
+
+    def _submit(self, fn, *args):
+        if self.share is not None:
+            self.share.submit(lambda: fn(*args))       # counted there: a stuck look makes it offline
+        else:
+            self.pool.submit(fn, *args)
 
     def _on_changed(self, _monitor, f, other, event):
         E = Gio.FileMonitorEvent
@@ -90,7 +109,9 @@ class Watch:
         if not names:
             return False
         if self.remote:
-            self.pool.submit(self._gather, names)     # a round trip per name: not on the loop
+            self._submit(self._gather, names)         # a round trip per name: not on the loop
+        elif self.pool is not None and any(reach.guard(os.path.join(self.folder, n)) for n in names):
+            self.pool.submit(self._gather, names)     # a link / mount point into a share: never on the loop
         else:
             self._gather(names)
         return False
@@ -119,9 +140,11 @@ class Watch:
         if self.closed:
             self.poll_timer = 0
             return False
+        if self.share is not None and self.share.state == "offline":
+            return True                   # paused while it isn't answering (one probe brings it back)
         if not self.polling and not self.timer:
             self.polling = True
-            self.pool.submit(self._look, False)
+            self._submit(self._look, False)
         return True
 
     def _look(self, quiet):

@@ -312,12 +312,32 @@ Scope {
         function onReadyChanged() { if (backendObj.ready) { root.refreshPlaces(); root.syncFm1(); root.syncChooser(); root.loadScripts() } }
         function onEvent(m) {
             if (m.event === "places") root.refreshPlaces()
+            else if (m.event === "reach") root.reached(m)
             else if (m.event === "fm1") root.fm1(m)
             else if (m.event === "chooser") root.choose(m)
             else if (m.event === "chooserClosed") root.chooserGone(m.chooser)
         }
         // the backend came back after a crash: the requests it held are gone with it
         function onRestarted() { for (const w of root.choosers.slice()) root.chooserGone(w.chooser.chooser) }
+    }
+
+    // Shares that aren't answering (spec 005; the backend decides, with its 5 s limit, and says
+    // so in "reach" events). While a window is open, each is looked at again every 15 s (one
+    // look per share at a time, in the backend); when one answers, its places and tabs fill in
+    // by themselves (a "places" event, FmFolder.retry).
+    property var offlineShares: ({})          // share root → true
+    function reached(m) {
+        const o = Object.assign({}, offlineShares)
+        if (m.state === "offline") o[m.share] = true
+        else delete o[m.share]
+        offlineShares = o
+    }
+    function recheck(path) { if (path) backendObj.request("recheck", { path: path }, { done: () => {}, error: () => {} }) }
+    Timer {
+        interval: 15000
+        repeat: true
+        running: root.windows.length > 0 && Object.keys(root.offlineShares).length > 0
+        onTriggered: { for (const share in root.offlineShares) root.recheck(share) }
     }
 
     // org.freedesktop.FileManager1: other apps' "Show in folder" (Settings.files.fileManager1)

@@ -48,7 +48,8 @@ Singleton {
         "yay": "yay (AUR)", "Hyprland": "hyprland", "wpctl": "wireplumber", "bluetoothctl": "bluez-utils",
         "rsync": "rsync", "gdu": "gdu", "smartctl": "smartmontools", "reflector": "reflector", "paccache": "pacman-contrib", "pw-play": "pipewire", "pactl": "libpulse",
         "ffmpegthumbnailer": "ffmpegthumbnailer", "udisksctl": "udisks2", "7z": "7zip", "unzip": "unzip", "zip": "zip",
-        "pdftoppm": "poppler", "gio": "glib2"
+        "pdftoppm": "poppler", "gio": "glib2",
+        "dig": "bind", "openssl": "openssl", "dnscrypt-proxy": "dnscrypt-proxy", "ss": "iproute2"
     })
     function installHint(bin) {
         const p = packages[bin] ?? bin

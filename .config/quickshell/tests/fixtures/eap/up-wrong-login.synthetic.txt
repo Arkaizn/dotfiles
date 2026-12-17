@@ -1,0 +1,2 @@
+Error: Connection activation failed: Secrets were required, but not provided.
+Hint: use 'journalctl -xe NM_CONNECTION=x' to get more details.

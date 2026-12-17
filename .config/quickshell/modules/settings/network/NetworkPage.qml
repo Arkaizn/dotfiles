@@ -15,7 +15,7 @@ import "Net.js" as Net
 //   Profiles    saved connections: new, import (VPN / WireGuard), duplicate,
 //               delete, and the full editor (ProfileEditor)
 //   VPN         Tailscale, NetBird, NetworkManager VPN / WireGuard (VpnSection)
-//   DNS         global DNS override, resolvers in use, lookup test, hostname
+//   DNS         encrypted DNS per network (EncryptedDnsSection), global DNS override, resolvers in use, lookup test, hostname
 //   Hosts       own /etc/hosts entries (remap a name to an IP on this computer)
 // Changes to an active connection are applied live and reverted after 20s
 // unless kept ("safe apply", can be turned off), so a typo can't lock you out.
@@ -23,7 +23,8 @@ ColumnLayout {
     id: netPage
 
     property Item footerHost: null       // the settings window's footer (apply bars)
-    // where to open, from search: a tab ("hosts", "dns", …), "profiles:new" or "profile:<uuid>"
+    // where to open, from search: a tab ("hosts", "dns", …), "profiles:new", "profile:<uuid>"
+    // or "wifi:join-login" (the join form set to Enterprise)
     property string anchor: ""
     signal anchorConsumed()
     onAnchorChanged: applyAnchor()
@@ -32,10 +33,13 @@ ColumnLayout {
         if (tabOrder.includes(anchor)) setTab(anchor)
         else if (anchor === "profiles:new") { setTab("profiles"); netPage.editing = ""; newPanel.open = true }
         else if (anchor.startsWith("profile:")) openEditor(anchor.slice(8))
+        else if (anchor === "wifi:join-login") { netPage.editing = ""; setTab("wifi"); Network.joinRequest = { security: "wpa-eap" } }
         anchorConsumed()
     }
     property string tab: "interfaces"
     property string editing: ""          // uuid open in the editor
+    property string editorFrom: ""       // tab to return to from the editor ("" = the Profiles list)
+    property string editorTab: ""        // the editor's first tab ("vpn" for VPN / WireGuard, "login" for Wi-Fi with a login)
     property bool showHidden: false
 
     spacing: Tokens.space.s14
@@ -80,22 +84,37 @@ ColumnLayout {
         tab = t
     }
 
-    function openEditor(uuid) {
+    // from: the tab Back returns to ("vpn" from the VPN tab, "" = Profiles)
+    function openEditor(uuid, from) {
+        const t = Network.connections.find(c => c.uuid === uuid)?.type ?? ""
+        netPage.editorTab = t === "vpn" || t === "wireguard" ? "vpn"
+            : t === "802-11-wireless" && Network.wifiLogins[uuid]?.mgmt === "wpa-eap" ? "login" : ""
+        netPage.editorFrom = from ?? ""
         setTab("profiles")
         netPage.editing = uuid
+    }
+    function closeEditor() {
+        const from = netPage.editorFrom
+        netPage.editorFrom = ""
+        netPage.editing = ""
+        if (from !== "") setTab(from)
     }
 
     // with `device` the change goes live there; safe apply reverts it after 20s
     function applyChanges(uuid, name, device, changes, old, cb, allowSafe) {
         if (device !== "" && safeApply && allowSafe !== false && Network.pending === null) {
-            Network.applySafely(uuid, name, device, changes, old, (ok, err) => {
-                Network.say(ok ? "Applied to " + name + " — keep it below, or it's reverted" : err, !ok)
-                if (cb) cb(ok)
+            Network.applySafely(uuid, name, device, changes, old, (ok, err, how) => {
+                Network.say(!ok ? err
+                    : how === "reconnected" ? "Applied: " + name + " was reconnected (the tunnel dropped for a moment) — keep it below, or it's reverted"
+                    : "Applied to " + name + " — keep it below, or it's reverted", !ok)
+                if (cb) cb(ok, how)
             })
         } else {
-            Network.modify(uuid, changes, device, (ok, err) => {
-                Network.say(ok ? (device !== "" ? "Applied to " + name : "Saved " + name) : err, !ok)
-                if (cb) cb(ok)
+            Network.modify(uuid, changes, device, (ok, err, how) => {
+                Network.say(!ok ? err
+                    : how === "reconnected" ? "Applied: " + name + " was reconnected (the tunnel dropped for a moment)"
+                    : device !== "" ? "Applied to " + name : "Saved " + name, !ok)
+                if (cb) cb(ok, how)
             })
         }
     }
@@ -142,7 +161,7 @@ ColumnLayout {
                       { label: "DNS", value: "dns", icon: "󰇖" },
                       { label: "Hosts", value: "hosts", icon: "󰒋" }]
             value: netPage.tab
-            onEdited: v => { netPage.setTab(v); if (v !== "profiles") netPage.editing = "" }
+            onEdited: v => { netPage.setTab(v); if (v !== "profiles") { netPage.editing = ""; netPage.editorFrom = "" } }
         }
         Item { Layout.fillWidth: true }
         // connectivity at a glance
@@ -723,7 +742,8 @@ ColumnLayout {
             sourceComponent: ProfileEditor {
                 uuid: netPage.editing
                 page: netPage
-                onBack: netPage.editing = ""
+                startTab: netPage.editorTab
+                onBack: netPage.closeEditor()
             }
         }
     }
@@ -752,6 +772,7 @@ ColumnLayout {
         VpnSection {
             Layout.fillWidth: true
             onOpenProfiles: netPage.setTab("profiles")
+            onOpenProfile: uuid => netPage.openEditor(uuid, "vpn")
         }
     }
 
@@ -759,6 +780,8 @@ ColumnLayout {
 
     TabView {
         key: "dns"
+
+        EncryptedDnsSection { page: netPage }
 
         Section {
             id: globalCard

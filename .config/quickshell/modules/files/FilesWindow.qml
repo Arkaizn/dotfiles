@@ -675,6 +675,7 @@ FloatingWindow {
                                 if (f.query !== undefined)
                                     return f.loading ? "Searching…  ·  " + f.count + " so far"
                                          : f.count + (f.count === 1 ? " result" : " results") + (f.more ? " (stopped at " + f.count + ")" : "")
+                                           + ((f.offline ?? []).length ? "  ·  " + f.offline.join(", ") + " stopped answering" : "")
                                 const parts = []
                                 if (!f.loading && f.error === "")
                                     parts.push(f.count + (f.count === 1 ? " item" : " items")
@@ -1260,7 +1261,15 @@ FloatingWindow {
     }
     function properties() {
         const ps = selPaths()
-        props.start(ps.length ? ps : (tab ? [tab.path] : []))
+        // (what the view knows of one item: shown if its share doesn't answer — spec 005)
+        const t = tab
+        let known = null
+        if (t && ps.length === 1) {
+            const sel = t.view.selectedItems()
+            known = sel.length === 1 ? sel[0] : t.view.currentIndex >= 0 ? t.folder.at(t.view.currentIndex) : null
+            if (known && t.folder.pathOf(known) !== ps[0]) known = null
+        }
+        props.start(ps.length ? ps : (tab ? [tab.path] : []), known)
     }
 
     // ── Operations ──

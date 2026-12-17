@@ -7,7 +7,9 @@ import "lib/FmSort.js" as FmSort
 //   starred:  the starred paths (FilesApp.starred), as they are now
 //   trash:    every trash folder; `orig` / `deleted` per item, `loc` = where it was
 //   network:  what GVfs sees on the network (items carry `uri`; opening one connects)
-// An item's `key` is its path (its URI on the network).
+// An item's `key` is its path (its URI on the network). An item on a share that
+// isn't answering (Recent, Starred) comes as {name, path, offline}: shown, dimmed.
+// The network view that doesn't answer in time ends "offline", with Try again.
 //   load(kind) · reload()
 Item {
     id: root
@@ -28,6 +30,8 @@ Item {
     property bool loading: false
     property string error: ""
     property string errorCode: ""
+    readonly property string server: ""
+    property string why: ""
     property int count: 0
     property string sortBy: "name"
     property bool reverse: false
@@ -48,7 +52,8 @@ Item {
         return { name: r.name, key: r.path || r.uri, path: r.path ?? "", uri: r.uri ?? "", loc: r.loc ?? "",
                  dir: !!r.dir, size: r.size ?? 0, mtime: r.mtime ?? 0, type: r.type ?? "", hidden: false, link: !!r.link,
                  mode: r.mode ?? 0, exec: !!r.exec, ro: !!r.ro, owner: r.owner ?? "", group: r.group ?? "", target: r.target ?? "", broken: !!r.broken,
-                 orig: r.orig ?? "", info: r.info ?? "", deleted: r.deleted ?? "", icon: r.icon ?? "" }
+                 orig: r.orig ?? "", info: r.info ?? "", deleted: r.deleted ?? "", icon: r.icon ?? "",
+                 offline: !!r.offline }
     }
     function _fill(items) {
         // recent: newest first (as they come); the rest: like a folder
@@ -60,6 +65,7 @@ Item {
     }
 
     function load(k) { kind = k; reload() }
+    function retry() { reload() }
     function reload() {
         const gen = ++_gen
         loading = true
@@ -72,9 +78,10 @@ Item {
                 root._fill((res.items ?? []).filter(x => x).map(root._norm))
                 root.loaded()
             },
-            error: (msg, code) => {
+            error: (msg, code, m) => {
                 if (gen !== root._gen) return
                 root.loading = false
+                root.why = m?.why ?? ""
                 root.error = msg
                 root.errorCode = code
                 root._fill([])

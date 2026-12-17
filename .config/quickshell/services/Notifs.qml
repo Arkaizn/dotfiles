@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Notifications
+import qs.services.lib
 
 // ── Notification store ──
 // Single source of truth for both the popups (NotifPopup.qml) and the
@@ -66,43 +67,49 @@ Singleton {
 
     // Per-app rules: [{ app, action: "normal" | "silent" | "hide" }]. app is the
     // app name, case-insensitive, "*" = any text. silent = center only (no
-    // popup), hide = dropped. First matching rule wins.
-    function ruleFor(appName) {
-        const rules = Array.isArray(cfg.rules) ? cfg.rules : []
-        const name = String(appName || "").toLowerCase()
-        for (const r of rules) {
-            if (!r || typeof r.app !== "string" || r.app.trim() === "") continue
-            const pat = r.app.trim().toLowerCase().split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")
-            if (new RegExp("^" + pat + "$").test(name)) return ["silent", "hide"].includes(r.action) ? r.action : "normal"
-        }
-        return "normal"
-    }
+    // popup), hide = dropped. First matching rule wins. The logic: lib/NotifRules.js.
+    function ruleFor(appName) { return NotifRules.ruleFor(cfg.rules, appName) }
 
-    // Quick mute from a notification or the center: an exact-name rule. Muted =
+    // Quick mute from a notification, the center or IPC: an exact-name rule. Muted =
     // silent (no popups, still in the center); "hide" is picked on the settings page.
-    // Unmute removes exact-name rules only (wildcard rules are the settings page's).
+    // Mute is put where it wins; unmute drops the exact-name rules and, if a wildcard
+    // still mutes the app, adds an exact "normal" rule in front of it (this app only).
+    // A name with "*" is a rule as written: unmute removes just that rule.
     function isMuted(appName) { return ruleFor(appName) !== "normal" }
-    function muteApp(appName) {
-        const name = String(appName || "").trim()
-        if (name === "" || name === "Unknown") return
-        const rules = Array.isArray(cfg.rules) ? cfg.rules : []
-        const same = r => r && typeof r.app === "string" && r.app.trim().toLowerCase() === name.toLowerCase()
-        if (rules.some(same)) Settings.set("notifications", "rules", rules.map(r => same(r) ? { app: r.app, action: r.action === "hide" ? "hide" : "silent" } : r))
-        else Settings.set("notifications", "rules", rules.concat([{ app: name, action: "silent" }]))
+    function _setRules(r) {
+        if (JSON.stringify(r) !== JSON.stringify(Array.isArray(cfg.rules) ? cfg.rules : [])) Settings.set("notifications", "rules", r)
     }
-    function unmuteApp(appName) {
-        const name = String(appName || "").trim().toLowerCase()
-        const rules = Array.isArray(cfg.rules) ? cfg.rules : []
-        Settings.set("notifications", "rules", rules.filter(r => !(r && typeof r.app === "string" && r.app.trim().toLowerCase() === name)))
-    }
+    function muteApp(appName) { _setRules(NotifRules.mute(cfg.rules, appName)) }
+    function unmuteApp(appName) { _setRules(NotifRules.unmute(cfg.rules, appName)) }
+    // the muting rules (silent / hide) for the center's muted list: [{ app, action }]
+    readonly property var mutedRules: NotifRules.muted(cfg.rules)
+    // the center's muted list is open (closes with the control center, collapseAll)
+    property bool mutedOpen: false
+    onMutedRulesChanged: if (mutedRules.length === 0) mutedOpen = false
+
     // from a popup: mute and take this popup away (it stays in the center); the
     // popups show "<app> muted · Undo" for a few seconds (NotifMuteToast)
-    property var muteNote: null            // { app, at } while that note shows
+    property var muteNote: null            // { app, at, before, after } while that note shows
     function mutePopup(uid, appName) {
+        const before = JSON.parse(JSON.stringify(Array.isArray(cfg.rules) ? cfg.rules : []))
         muteApp(appName)
         hidePopup(uid)
         if (!isMuted(appName)) return
-        muteNote = { app: String(appName), at: Date.now() }
+        const after = JSON.parse(JSON.stringify(Array.isArray(cfg.rules) ? cfg.rules : []))
+        // a second popup of an app muted a moment ago: keep that note's rules, so
+        // Undo still goes back to before the first mute
+        if (JSON.stringify(before) === JSON.stringify(after) && muteNote && muteNote.app === String(appName) && muteNote.before) {
+            muteNote = Object.assign({}, muteNote, { at: Date.now() })
+            return
+        }
+        muteNote = { app: String(appName), at: Date.now(), before, after }
+    }
+    // Undo on the pill: the rules from before the mute, exactly (or, if they were
+    // changed elsewhere meanwhile, only the mute taken out)
+    function undoMute(note) {
+        if (!note || !note.app) return
+        if (!note.before || !note.after) { unmuteApp(note.app); return }
+        _setRules(NotifRules.undo(cfg.rules, note.before, note.after, note.app))
     }
 
     // ── Secrets in a notification (a login code from Mail) ──
@@ -184,6 +191,23 @@ Singleton {
             return n
         }
         function toggleDnd(): string { root.setDnd(!root.dndManual); return root.dndManual ? "on" : "off" }
+        // per-app mute, like the bell on a popup / group, e.g. qs ipc call notifs mute Discord
+        function mute(app: string): string {
+            const bad = NotifRules.validName(app)
+            if (bad !== "") return bad
+            if (app.trim() === "Unknown") return "can't mute Unknown"
+            root.muteApp(app)
+            return root.isMuted(app) ? "muted" : "not muted"
+        }
+        // an app name, or a rule as written ("*discord*") to remove just that rule
+        function unmute(app: string): string {
+            const bad = NotifRules.validName(app)
+            if (bad !== "") return bad
+            root.unmuteApp(app)
+            return app.includes("*") || !root.isMuted(app) ? "unmuted" : "still muted"
+        }
+        // the muting rules, one per line: app<TAB>silent|hide
+        function muted(): string { return root.mutedRules.map(r => r.app + "\t" + r.action).join("\n") }
     }
 
     // ── Public API ────────────────────────────────────────────
@@ -240,6 +264,7 @@ Singleton {
     }
 
     function collapseAll() {
+        mutedOpen = false
         for (let i = 0; i < groupModel.count; i++)
             if (groupModel.get(i).expanded) groupModel.setProperty(i, "expanded", false)
     }

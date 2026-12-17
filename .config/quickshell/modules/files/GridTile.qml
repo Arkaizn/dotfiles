@@ -17,6 +17,7 @@ Item {
     required property bool link
     required property bool exec
     required property bool broken
+    required property bool offline       // on a share that isn't answering: name only, dimmed (spec 005)
     property string glyph: ""            // a special folder's own glyph (Downloads, Desktop …), "" = by type
     required property string key
     required property real size
@@ -60,7 +61,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 2 * Tokens.space.s6
         spacing: Tokens.space.s4
-        opacity: tile.faded ? Tokens.alpha.dragged : tile.hidden ? 0.6 : 1
+        opacity: tile.faded ? Tokens.alpha.dragged : tile.offline ? 0.45 : tile.hidden ? 0.6 : 1
         Behavior on opacity { NumberAnimation { duration: Anim.normal } }
 
         Item {
@@ -120,10 +121,11 @@ Item {
             elide: Text.ElideRight            // (the only elide Qt does over several lines)
         }
         Text {
-            visible: tile.caption !== "none"
+            visible: tile.caption !== "none" || tile.offline
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: tile.caption === "size" ? (tile.dir ? (tile.count >= 0 ? FmFormat.items(tile.count) : "") : Format.bytes(tile.size))
+            text: tile.offline ? "Not reachable"
+                : tile.caption === "size" ? (tile.dir ? (tile.count >= 0 ? FmFormat.items(tile.count) : "") : Format.bytes(tile.size))
                 : tile.caption === "date" ? FmFormat.when(tile.mtime, Date.now())
                 : tile.caption === "type" ? FmFormat.typeLabel(tile.item) : ""
             color: Colors.fade(0.45)
