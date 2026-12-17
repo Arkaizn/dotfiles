@@ -4,7 +4,7 @@ import qs.components
 import qs.services
 
 // A group in the Servers app: a header (chevron, icon, name, count, what needs
-// attention, its menu) and its servers as cards (a grid) or rows (list view).
+// attention, its one menu button) and its servers as cards (a grid; the list view is ServerList).
 // Clicking the header folds it; folding animates the height. In the window the groups
 // are columns placed by hand (ServersWindow: sections.relayout): `glide` lets a move
 // to a new place animate, `maxColumns: 1` lists the servers downwards.
@@ -19,7 +19,6 @@ ColumnLayout {
     property var servers: []                // every server of the group
     property var shown: s => true           // the search / filter
     property bool editable: false           // a real group: has a menu
-    property bool compact: ServerStore.view === "list"
     // off while the details pane is being resized: the cards follow the width directly
     property bool animateMoves: true
     // its place (set by the window): animated while the window says so
@@ -96,6 +95,8 @@ ColumnLayout {
            reboot ? reboot + " reboot needed" : "", pending ? pending + " with updates" : ""].filter(x => x).join("  ·  ")
     readonly property color statusColor: hot ? Colors.accent : failing ? Colors.red : reboot ? Colors.warning : pending ? Colors.orange : offline ? Colors.fade(0.5) : Colors.textMuted
     readonly property bool statusBelow: width < 560
+    // a real group, or one whose servers can be updated / scanned together (not the archive)
+    readonly property bool hasMenu: editable || (gid !== "__archived" && visibleServers.length > 0)
 
     // ── header ──
     Pressable {
@@ -105,7 +106,7 @@ ColumnLayout {
         accessibleName: root.title + (root.collapsed ? ", folded" : "")
         onClicked: ServerStore.setCollapsed(root.gid, !root.collapsed)
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onRightClicked: if (root.editable) root.groupMenu(head, 40, head.height)
+        onRightClicked: if (root.hasMenu) root.groupMenu(head, 40, head.height)
 
         Rectangle {
             anchors.fill: parent
@@ -159,25 +160,13 @@ ColumnLayout {
                 font.family: Properties.fontFamily
                 elide: Text.ElideRight
             }
+            // the one button: update this group, scan it, and for a real group rename, order, delete
+            // (the window builds the menu)
             IconButton {
-                visible: root.gid !== "__archived" && root.pending > 0
-                implicitWidth: 28; implicitHeight: 28; iconSize: Tokens.icon.sm
-                icon: "󰚰"
-                tooltip: "Update this group…"
-                onClicked: root.updateRequested(root.visibleServers.map(s => s.name), this)
-            }
-            IconButton {
-                visible: root.gid !== "__archived" && root.visibleServers.length > 0
-                implicitWidth: 28; implicitHeight: 28; iconSize: Tokens.icon.sm
-                icon: "󰑓"
-                tooltip: "Scan this group (+ health checks)"
-                onClicked: ServerRuns.scanAll(root.visibleServers.map(s => s.name))
-            }
-            IconButton {
-                visible: root.editable
-                implicitWidth: 28; implicitHeight: 28; iconSize: Tokens.icon.sm
+                visible: root.hasMenu
+                implicitWidth: Tokens.size.controlSmall + Tokens.space.s2; implicitHeight: implicitWidth; iconSize: Tokens.icon.sm
                 icon: "󰇘"
-                tooltip: "Group: rename, icon, order, delete"
+                tooltip: root.editable ? "Group: update, scan, rename, order, delete" : "Group: update, scan"
                 onClicked: root.groupMenu(this, width / 2, height)
             }
         }
@@ -229,7 +218,7 @@ ColumnLayout {
             }
 
             // cards: as many columns as fit (at least 270 px wide), filling the width
-            readonly property int columns: root.compact || root.maxColumns === 1 ? 1
+            readonly property int columns: root.maxColumns === 1 ? 1
                 : Math.max(1, Math.min(root.maxColumns > 0 ? root.maxColumns : 99, Math.floor((width + flow.spacing) / (270 + flow.spacing))))
             // floored: a fraction of a pixel too wide would push the last card of a row onto the next one
             readonly property real cardWidth: Math.floor((width - (columns - 1) * flow.spacing) / columns) - 1
@@ -237,34 +226,45 @@ ColumnLayout {
             Flow {
                 id: flow
                 width: parent.width
-                spacing: root.compact ? Tokens.space.s4 : Tokens.space.s10
+                // (a card's corner rectangle stands s10 above its top edge: the gap keeps it off the card above)
+                spacing: Tokens.space.s12
                 // moving (filter, the details pane opening, the window resizing): each card glides
                 // there itself (the Behaviors on its cell), so a width change animates too
-                // appearing (first show, a filter letting it back in): fade + rise, one after the other
-                add: Transition {
-                    id: addT
-                    SequentialAnimation {
-                        PropertyAction { property: "opacity"; value: 0 }
-                        PauseAnimation { duration: Math.min(addT.ViewTransition.index, 10) * Anim.ms(25) }
-                        ParallelAnimation {
-                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.medium; easing.type: Anim.standard }
-                            NumberAnimation { property: "y"; from: addT.ViewTransition.destination.y + 8; to: addT.ViewTransition.destination.y
-                                              duration: Anim.medium; easing.type: Anim.standard }
-                        }
-                    }
-                }
+                // (the corner rectangles of the first row stand above the cards: room below the header)
+                topPadding: Tokens.space.s6
+                // appearing (first show, a filter letting it back in): fade + rise, one after the
+                // other. Each cell runs it itself: a Flow `add` transition is cancelled by the next
+                // relayout (cards change height as their task band / tags grow in) and left cards
+                // at opacity 0.
                 Repeater {
                     model: root.servers
                     // a wrapper, so the entrance animation never touches the card's own opacity
                     Item {
                         id: cell
                         required property var modelData
+                        required property int index
                         width: content.cardWidth
                         height: card.implicitHeight
                         visible: root.shown(modelData)
+                        opacity: 0
+                        transform: Translate { id: rise; y: Tokens.space.s8 }
+                        onVisibleChanged: if (visible) entrance.restart()
+                        SequentialAnimation {
+                            id: entrance
+                            PropertyAction { target: cell; property: "opacity"; value: 0 }
+                            PropertyAction { target: rise; property: "y"; value: Tokens.space.s8 }
+                            PauseAnimation { duration: Math.min(cell.index, 10) * Anim.ms(25) }
+                            ParallelAnimation {
+                                NumberAnimation { target: cell; property: "opacity"; to: 1; duration: Anim.medium; easing.type: Anim.standard }
+                                NumberAnimation { target: rise; property: "y"; to: 0; duration: Anim.medium; easing.type: Anim.standard }
+                            }
+                        }
                         // only after the first layout: opening the window doesn't fly them in from the corner
                         property bool settled: false
-                        Component.onCompleted: Qt.callLater(() => cell.settled = true)
+                        Component.onCompleted: {
+                            Qt.callLater(() => cell.settled = true)
+                            if (visible) entrance.restart()
+                        }
                         readonly property bool glide: settled && root.animateMoves
                         Behavior on x { enabled: cell.glide; NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
                         Behavior on y { enabled: cell.glide; NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
@@ -291,7 +291,6 @@ ColumnLayout {
                             id: card
                             anchors.fill: parent
                             server: cell.modelData
-                            compact: root.compact
                             onEdit: root.edit(cell.modelData)
                             onMenu: (item, x, y) => root.cardMenu(cell.modelData, item, x, y)
                             onUpdateRequested: item => root.updateRequested([cell.modelData.name], item)

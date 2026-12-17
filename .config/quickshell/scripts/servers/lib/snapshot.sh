@@ -193,7 +193,7 @@ declare -A NODE_UP
 DOWN_NODES=()
 probe_nodes() {
   local node dir
-  dir=$(mktemp -d)
+  dir=$(mktemp -d -p "$RUN_DIR" nodes.XXXXXX)
   for node in $(snap_nodes); do
     ( node_up "$node" && touch "$dir/$node" ) &
   done

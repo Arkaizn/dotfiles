@@ -1,7 +1,7 @@
 # Run report: summary table, Markdown + JSON export and webhook notification.
 #
 # Per-server results, filled in by manage-svs.sh:
-#   R_STATUS  ok | busy (another run is updating that server right now) | needs-look | failed | rolled-back | skipped | aborted | up-to-date | unreachable | pending | healthy | unhealthy
+#   R_STATUS  ok | held (not started: a server of an earlier wave group failed) | needs-look | failed | rolled-back | skipped | aborted | up-to-date | unreachable | pending | healthy | unhealthy
 #             (needs-look: updated, something isn't healthy yet, but nothing the update changed)
 #   R_PKGS    package lines ("name old -> new"), R_CT container lines ("name old -> new")
 #   R_REBOOT  rebooted | pending | -, R_SNAP snapshot name or why there is none
@@ -29,7 +29,7 @@ status_icon() {
     rolled-back) echo "↺" ;;
     needs-look) echo "⚠" ;;
     aborted) echo "⊘" ;;
-    busy) echo "⧗" ;;
+    held) echo "⧗" ;;
     pending) echo "…" ;;
     *) echo "·" ;;
   esac
@@ -43,7 +43,7 @@ overall_status() {
   done
   # updated, but something that the update didn't touch isn't healthy yet
   for s in "${R_ORDER[@]}"; do
-    [ "${R_STATUS[$s]}" = needs-look ] && { echo ATTENTION; return; }
+    case "${R_STATUS[$s]}" in needs-look|held) echo ATTENTION; return ;; esac
   done
   echo OK
 }
@@ -132,7 +132,7 @@ server_json() {
     --arg snapshot "${R_SNAP[$s]}" --arg pkgs "${R_PKGS[$s]}" --arg cts "${R_CT[$s]}" \
     --arg issues "${R_ISSUES[$s]}" --arg notes "${R_NOTES[$s]}" '
     def lines: split("\n") | map(select(length > 0));
-    def clean: sub("^(after update|after rollback|needs a look|not updated|skipped): "; "");
+    def clean: sub("^(after update|after rollback|needs a look|not updated|not checked|skipped): "; "");
     def n($k; $one; $many): if $k == 0 then empty elif $k == 1 then "1 \($one)" else "\($k) \($many)" end;
     def few: map(clean) | unique | (.[0:2] | join("; ")) + (if length > 2 then " (and \(length - 2) more)" else "" end);
     ($pkgs | lines) as $p | ($cts | lines) as $c | ($issues | lines) as $i | ($notes | lines) as $no |
@@ -148,9 +148,10 @@ server_json() {
      elif $status == "rolled-back" then "Broke after the update: \($i | map(select(startswith("after update: "))) | few). "
           + (if ($no | any(test("rolled back to snapshot"))) then "The whole server was rolled back to its snapshot and works again." else "The containers were put back on their previous images and it works again." end)
      elif $status == "failed" then "Failed: \($i | few)." + (if ($no | any(test("rolled back"))) then " A rollback was tried and did not fix it." else "" end)
+     elif $status == "skipped" and ($no | any(startswith("not checked: "))) then "Not checked: \($no | map(select(startswith("not checked: "))) | few)."
      elif $status == "skipped" then "Not updated: \(($i + $no) | few)."
      elif $status == "aborted" then "Aborted: \($no | few)."
-     elif $status == "busy" then "Left alone: another run was updating it."
+     elif $status == "held" then ($no | map(select(startswith("Not started: "))) | .[0] // "Not started.")
      elif $status == "unreachable" then "Could not be reached: \($i | few)."
      elif $status == "healthy" then "All checks pass."
      elif $status == "unhealthy" then "Not healthy: \($i | few)."

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import qs.components
 import qs.services
 import qs.services.lib
+import "../../services/lib/ServerLogic.js" as ServerLogic
 
 // The details pane of the Servers app (a card's click), a column on the right of
 // the window like the file manager's info pane (the cards make room): everything about one
@@ -21,6 +22,9 @@ Item {
     readonly property var info: ServerStore.info[name] ?? ({})
     readonly property var scan: ServerStore.scans[name] ?? null
     readonly property var check: ServerStore.checks[name] ?? null
+    // while an update runs on it, its checks are grey: "updating", then "rechecking in m:ss"
+    readonly property var checkView: ServerStore.checkView(name)
+    readonly property bool checksPaused: checkView.state === "updating" || checkView.state === "rechecking"
     readonly property var guests: ServerStore.guestsOf(name)
 
     signal edit(var server)
@@ -362,8 +366,13 @@ Item {
 
                 // ── health ──
                 SectionTitle {
-                    visible: (root.check?.checks ?? []).length + (root.check?.containers ?? []).length > 0
-                    text: "Health  ·  checked " + (root.check ? Format.ago(root.info.lastCheck) : "never")
+                    visible: (root.check?.checks ?? []).length + (root.check?.containers ?? []).length > 0 || root.checksPaused
+                    // the countdown ticks: tabular numbers, like the other counts
+                    font.features: Tokens.font.tnum
+                    text: "Health  ·  " + (root.checkView.state === "updating" ? "updating: checked again when it is done"
+                        : root.checkView.state === "rechecking" ? "rechecking in " + ServerLogic.countdown(root.checkView.until, ServerRuns.now)
+                              + (root.checkView.total > 0 ? "  ·  " + root.checkView.ok + " of " + root.checkView.total + " ok so far" : "")
+                        : "checked " + (root.check ? Format.ago(root.info.lastCheck) : "never"))
                 }
                 Repeater {
                     model: root.check?.checks ?? []
@@ -379,10 +388,11 @@ Item {
                         RowLayout {
                             anchors.fill: parent
                             spacing: Tokens.space.s8
-                            Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: ck.modelData.ok ? Colors.green : Colors.red }
+                            Rectangle { implicitWidth: Tokens.space.s8; implicitHeight: Tokens.space.s8; radius: height / 2; color: root.checksPaused ? Colors.fade(0.38) : ck.modelData.ok ? Colors.green : Colors.red
+                                        Behavior on color { ColorAnimation { duration: Anim.normal } } }
                             Text { Layout.preferredWidth: 140; text: ck.modelData.name; color: ck.hovered ? Colors.accent : Colors.ink; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideRight }
-                            Text { Layout.fillWidth: true; text: ck.modelData.ok ? ck.modelData.type + "  " + ck.modelData.target : ck.modelData.detail
-                                   color: ck.modelData.ok ? Colors.textMuted : Colors.red; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideMiddle }
+                            Text { Layout.fillWidth: true; text: ck.modelData.ok || root.checksPaused ? ck.modelData.type + "  " + ck.modelData.target : ck.modelData.detail
+                                   color: ck.modelData.ok || root.checksPaused ? Colors.textMuted : Colors.red; font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideMiddle }
                         }
                     }
                 }
@@ -549,7 +559,7 @@ Item {
                         result: parent.r
                         logPath: root.report ? ServerStore.serverLogOf(root.report.log, root.name) : ""
                         onLogRequested: (t, f) => root.logRequested(t, f)
-                        onCheckRequested: n => ServerRuns.start("check", [n], {}, "alongside")
+                        onCheckRequested: n => ServerRuns.scanAll([n])
                         onContainerLogRequested: (n, c) => root.containerLogRequested(n, c)
                         onDetailsRequested: n => {}
                     }

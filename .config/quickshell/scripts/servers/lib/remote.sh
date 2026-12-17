@@ -160,9 +160,13 @@ cmd_scan() {
   is_proxmox && echo "PROXMOX|1"
   # a Backup Server is a Proxmox machine (never rebooted here), but not a host of guests
   command -v proxmox-backup-manager &>/dev/null && ! command -v pveversion &>/dev/null && echo "PBS|1"
+  # STEP|<n>[|skip]: how far it is (the Servers app shows it live): 2 packages, 3 reboot, 4 containers
+  echo "STEP|2"
   os_pending
+  echo "STEP|3"
   if reboot_needed; then echo "REBOOT|1"; else echo "REBOOT|0"; fi
-  has_docker || return 0
+  has_docker || { echo "STEP|4|skip"; return 0; }
+  echo "STEP|4"
 
   local rows name status health imgid ref project service workdir files tagid key dig loc dir n=0
   declare -A pulled warned

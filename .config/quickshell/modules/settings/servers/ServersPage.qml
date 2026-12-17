@@ -82,7 +82,7 @@ ColumnLayout {
         }
         SettingRow {
             label: "Ask me when something goes wrong"
-            desc: ServerRuns.askOnFailure ? "a failed check after an update, a snapshot that can't be taken, a failed server before the next wave: the update waits and asks (panel + notification), with the reason and the choices (roll back / keep / skip)"
+            desc: ServerRuns.askOnFailure ? "a failed check after an update, a snapshot that can't be taken, a failed server before the next wave: the update waits and asks (Activity page + notification), with the reason and the choices (roll back / keep / skip)"
                                           : "nobody is asked: svs.conf decides (AUTO_ROLLBACK, SNAPSHOT_REQUIRED, STOP_ON_FAILURE), like the nightly cron run"
             ToggleSwitch { checked: ServerRuns.askOnFailure; onToggled: v => ServerStore.setPref("askOnFailure", v) }
         }
@@ -138,7 +138,8 @@ ColumnLayout {
         }
         SettingRow {
             label: "A server failed"
-            desc: ServerStore.policy.stopOnFailure ? "the servers of the next waves aren't started (the ones running finish)" : "the next waves go on anyway"
+            desc: ServerStore.policy.stopOnFailure ? "the servers of the next waves aren't started (the ones running finish)"
+                                                   : "the next waves of the same group go on anyway; a later group still isn't started after a failed or rolled-back server"
             Segmented {
                 small: true
                 options: [{ label: "Stop before the next wave", value: "stop" }, { label: "Go on", value: "go" }]
@@ -147,9 +148,18 @@ ColumnLayout {
             }
         }
         SettingRow {
+            label: "One changing task per server"
+            desc: "On: an update, a reboot or a command waits while another one is still working on the same server, so a reboot clicked during an update runs once the update has finished. Off: it runs at once and can land in the middle of an update (for a stuck update you want to reboot anyway). Scans never wait for this"
+            ToggleSwitch { checked: ServerStore.policy.oneTaskPerServer !== false; onToggled: v => ServerStore.setPolicy("oneTaskPerServer", v) }
+        }
+        SettingRow {
             label: "Servers at once"
-            desc: "over all runs that are going, not per run"
-            NumberField { from: 1; to: 16; value: ServerStore.policy.maxParallel; onEdited: v => ServerStore.setPolicy("maxParallel", Math.round(v)) }
+            desc: "every server of a wave starts at once, in every task that is running. What still makes a server wait: an earlier wave or group that isn't done, a Proxmox host is never updated together with its guests, and snapshots are taken one at a time per Proxmox node"
+            Text {
+                text: "No limit"
+                color: Colors.textSecondary
+                font { pixelSize: Tokens.font.body; family: Properties.fontFamily }
+            }
         }
         SettingRow {
             label: "Keep update snapshots"

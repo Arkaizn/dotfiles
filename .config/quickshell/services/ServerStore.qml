@@ -4,6 +4,7 @@ import Quickshell.Io
 import QtQuick
 import qs.services
 import qs.services.lib
+import "lib/ServerLogic.js" as Logic
 
 // The Servers app (modules/servers): the homelab servers managed by
 // manage-svs.sh (scripts/servers in this config). Everything here is local to this device
@@ -17,9 +18,14 @@ import qs.services.lib
 //
 //   servers / groups / active / archived     from servers.json
 //   info[name]   { online, reachable, lastScan, stale, pm, proxmox, reboot, packages,
-//                  security, containers, critical, checks, checksFailed, containersBad, aioNew }
+//                  security, containers, critical, checks, checksFailed, failedChecks, checksOk,
+//                  checksTotal, containersBad, aioNew, oldScan, tags }
 //                 critical (security updates or a reboot) only picks servers for the update kind
 //                 "critical"; the colours: statusColor
+//   badges(name) · checkView(name) · stateWords(name) · statusColor(name) · severity(name)
+//                 what a card / a list row says (the rules: lib/ServerLogic.js)
+//   listSort · setListSort(key) · sorted(list, gid)      the list's own sorting
+//   waveGroups · groupOfServer(name)                     the waves, as the groups an update runs them in
 //   put(server, oldName) · remove(name) · archive(name, on) · setGroups(name, ids)
 //   addGroup(name, icon) · renameGroup · setGroupIcon · moveGroup · deleteGroup
 //   ssh(name) · sftp(name) · copyKey(name) · openUrl(url) · probe()
@@ -115,6 +121,9 @@ Singleton {
             groups: Array.isArray(s.groups) ? s.groups.map(String) : [], tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
             notes: String(s.notes ?? ""), archived: s.archived === true, sftp: s.sftp !== false, noReboot: s.noReboot === true,
             noSnapshot: s.noSnapshot === true,
+            // "Other tasks wait while this server updates": its update waits for every running
+            // task to end, and nothing else starts on any server until it is through
+            holdOthers: s.holdOthers === true,
             // what an update does with its containers: "" = automatic (only download on a server
             // that never reboots, else update) | update | pull | never; plainContainers: also
             // update the ones started with docker run (through Watchtower, run once)
@@ -179,7 +188,7 @@ Singleton {
         if (i >= 0) d.servers[i] = Object.assign({}, d.servers[i], n)
         else d.servers.push(n)
         if (oldName && oldName !== n.name) {
-            d.waves = (d.waves ?? []).map(w => w.map(x => x === oldName ? n.name : x))
+            if (Array.isArray(d.waves)) d.waves = d.waves.map(w => w.map(x => x === oldName ? n.name : x))
             for (const x of d.servers) if (x.guest && x.guest.node === oldName) x.guest.node = n.name
             const lu = Object.assign({}, prefs.lastUsed ?? {})
             if (lu[oldName]) { lu[n.name] = lu[oldName]; delete lu[oldName]; setPref("lastUsed", lu) }
@@ -207,7 +216,7 @@ Singleton {
     function remove(name) {
         const d = copy()
         d.servers = (d.servers ?? []).filter(x => x.name !== name)
-        d.waves = (d.waves ?? []).map(w => w.filter(x => x !== name)).filter(w => w.length > 0)
+        putWaves(d, (d.waves ?? []).map(w => w.filter(x => x !== name)))
         save(d)
         tidyState("", "")
         if (updatePerOf(name)) setUpdatePer(name, "")
@@ -235,7 +244,10 @@ Singleton {
     // ── Policy and waves (servers.json; the script reads both) ──────────────
     // What happens when nobody decides: set in Settings → Servers, it wins over svs.conf.
     // A key that isn't set leaves the decision to svs.conf (its defaults are these).
-    readonly property var policyDefaults: ({ maxParallel: 4, stopOnFailure: true, autoRollback: "containers", snapshotKeepDays: 3, rollbackKeepDays: 7 })
+    // oneTaskPerServer: a second changing task on a server (a reboot during its update) waits
+    // for the first; off, it runs at once. (maxParallel is gone: the script has no limit any
+    // more and ignores the key; a value in the file is left alone.)
+    readonly property var policyDefaults: ({ oneTaskPerServer: true, stopOnFailure: true, autoRollback: "containers", snapshotKeepDays: 3, rollbackKeepDays: 7 })
     readonly property var policy: Object.assign({}, policyDefaults, data.policy ?? {})
     function policySet(key) { return (data.policy ?? {})[key] !== undefined }
     function setPolicy(key, value) {
@@ -251,8 +263,22 @@ Singleton {
         const d = copy()
         let w = (d.waves ?? []).map(x => x.filter(n => n !== name))
         if (index >= 0) { while (w.length <= index) w.push([]); w[index].push(name) }
-        d.waves = w.filter(x => x.length > 0)
+        putWaves(d, w)
         save(d)
+    }
+    // The waves run in groups, one group after the other (servers.json "waveGroups": how many
+    // consecutive waves each group has; missing or not fitting = one group with every wave).
+    // When a server of a group failed or was rolled back, the later groups are not started.
+    //   waveGroups: [[wave, …], …] (a wave is [names]) · groupOfServer: 1-based, 0 = in no wave
+    readonly property var waveGroups: Logic.groupsOfWaves(waves, data.waveGroups)
+    function groupOfServer(name) { return Logic.groupOf(waveGroups, name) }
+    // new waves into a copy of the data (emptied ones may still be in the list: they go, and
+    // the groups' counts follow, so the groups stay what they were)
+    function putWaves(d, w) {
+        const had = Array.isArray(d.waveGroups) && Logic.groupCounts(d.waves ?? [], d.waveGroups).join(",") === d.waveGroups.join(",")
+        if (had) d.waveGroups = Logic.countsAfter(w, d.waveGroups)
+        else if (d.waveGroups !== undefined) delete d.waveGroups
+        d.waves = w.filter(x => x.length > 0)
     }
     // how a server is updated, in words (Settings → Servers lists every one)
     function howItUpdates(s) {
@@ -273,6 +299,22 @@ Singleton {
     // script doesn't read it). Dragging a card inside its group switches to "mine".
     readonly property string sortMode: prefs.sort === "mine" ? "mine" : "worst"
     readonly property var order: data.order ?? ({})
+    // the list view's own sorting, inside each group: listSort { key, desc }, key "" = the
+    // cards' order (ordered). Keys and their natural order: ServerLogic.sortServers.
+    readonly property var listSort: {
+        const s = prefs.listSort
+        return s && typeof s.key === "string" && listSortKeys.includes(s.key) ? { key: s.key, desc: s.desc === true } : { key: "", desc: false }
+    }
+    readonly property var listSortKeys: ["name", "os", "packages", "security", "containers", "restart", "checks", "state"]
+    // a label was clicked: sort by it; again: the other way round; a third time: the cards' order
+    function setListSort(key) {
+        key = listSortKeys.includes(key) ? key : ""
+        if (key === "" || (listSort.key === key && listSort.desc)) setPref("listSort", { key: "", desc: false })
+        else setPref("listSort", { key: key, desc: listSort.key === key })
+    }
+    function sorted(list, gid) {
+        return listSort.key === "" ? ordered(list, gid) : Logic.sortServers(list, info, listSort.key, listSort.desc)
+    }
     function ordered(list, gid) {
         const bySeverity = list.slice().sort((a, b) => severity(b.name) - severity(a.name))
         if (sortMode !== "mine") return bySeverity
@@ -386,9 +428,17 @@ Singleton {
         })
     }
 
+    // a scan older than this many hours is "old" (two automatic scans missed, at 6 hours)
+    readonly property int oldScanHours: 12
+    // the time, for "old": moves every five minutes (and whenever a scan lands)
+    property real clock: Date.now()
+    Timer { interval: 300000; repeat: true; running: true; onTriggered: root.clock = Date.now() }
+    onScansChanged: clock = Date.now()
+
     // what the cards show
     readonly property var info: {
         const m = {}
+        const now = clock
         for (const s of servers) {
             const sc = scans[s.name] ?? null, ck = checks[s.name] ?? null
             const pk = sc?.packages ?? [], allCts = sc?.containers ?? []
@@ -405,9 +455,11 @@ Singleton {
             const security = pk.filter(p => p.security).length
             const failed = (ck?.checks ?? []).filter(c => !c.ok)
             const bad = (ck?.containers ?? []).filter(c => c.status === "restarting" || c.health === "unhealthy")
+            const lastScan = sc ? Date.parse(sc.time) || 0 : 0
             m[s.name] = {
                 reachable: reachable, live: r === "up" || r === "down", checking: r === "checking",
-                scanned: !!sc, lastScan: sc ? Date.parse(sc.time) || 0 : 0, stale: sc?.stale === true,
+                scanned: !!sc, lastScan: lastScan, stale: sc?.stale === true,
+                oldScan: lastScan > 0 && now - lastScan > oldScanHours * 3600000, tags: s.tags,
                 // the last scan got through (being online — port open — isn't enough: ssh can still fail)
                 scanOk: sc?.reachable === true, scanError: sc && sc.reachable !== true ? (sc.error ?? "unreachable") : "",
                 error: sc?.error ?? "", pm: sc?.pm ?? "", proxmox: sc?.proxmox === true, pbs: sc?.pbs === true, reboot: sc?.reboot === true,
@@ -415,6 +467,8 @@ Singleton {
                 packages: pk.length, security: security, normal: pk.length - security, containers: cts.length,
                 critical: security > 0 || sc?.reboot === true,
                 checks: ck?.checks ?? [], checksFailed: failed.length, containersBad: bad.length,
+                failedChecks: failed.map(c => String(c.name)), checksTotal: (ck?.checks ?? []).length,
+                checksOk: (ck?.checks ?? []).length - failed.length,
                 ctTotal: (ck?.containers ?? []).length, lastCheck: ck ? Date.parse(ck.time) || 0 : 0,
                 warnings: (sc?.warnings ?? []).length,
                 restartPending: waiting.length, ctMode: ctMode(s),
@@ -455,34 +509,46 @@ Singleton {
     }
     function setIcon(name, icon) { patch(name, { icon: icon }) }
 
-    // one colour per state, everywhere in the app:
+    // one colour per state, everywhere in the app (the rules: ServerLogic.tone):
     //   grey    offline / not reachable / not scanned yet / the last scan failed (e.g. ssh refused)
-    //   red     something is broken: failing health checks, unhealthy containers
+    //   red     important: failing health checks, unhealthy containers, security updates
     //   amber   a reboot is needed (Colors.warning: its own state, not an error)
-    //   orange  updates waiting (packages, security ones included, containers)
+    //   orange  updates waiting (packages, containers), containers waiting for a restart
     //   green   nothing to do
-    // Security updates alone aren't red: nearly all of them are services and libraries that
-    // don't need a reboot (the scans here: none did), and the ones that do (kernel, glibc,
-    // microcode) turn the server amber after they are installed.
-    function statusColor(name) {
-        const i = info[name]
-        // grey: offline, or nothing known yet (never scanned: online alone isn't "up to date")
-        if (!i || !i.scanOk || i.reachable === false || i.reachable === null || i.reachable === undefined) return Colors.fade(0.38)
-        if (i.checksFailed > 0 || i.containersBad > 0) return Colors.red
-        if (i.reboot) return Colors.warning
-        if (i.packages + i.containers + (i.aioNew ?? 0) > 0) return Colors.orange
-        return Colors.green
+    // While a server is being updated its checks do not count (ServerRuns.checkTask).
+    function toneColor(tone) {
+        switch (tone) {
+        case "red": return Colors.red
+        case "warning": return Colors.warning
+        case "orange": return Colors.orange
+        case "green": return Colors.green
+        case "purple": return Colors.info          // no purple role: the tags take the theme's "info" colour
+        case "accent": return Colors.accent
+        }
+        return Colors.fade(0.38)
     }
-    // worst first: offline, failing checks, reboot needed, updates, fine
-    function severity(name) {
-        const i = info[name]
-        if (!i) return 0
-        if (i.reachable === false) return 4
-        if (i.checksFailed > 0 || i.containersBad > 0) return 3
-        if (i.reboot) return 2
-        if (i.packages + i.containers + (i.aioNew ?? 0) > 0) return 1
-        return 0
+    function statusColor(name) { return toneColor(Logic.tone(info[name], ServerRuns.checkTask(name))) }
+    // worst first: offline, important (checks, security), reboot needed, updates, fine
+    function severity(name) { return Logic.severity(info[name], ServerRuns.checkTask(name)) }
+
+    // the badges of a server, worst first: [{ key, text, tone, color, tip }] (the card's corner
+    // shows the first and "+N"; a grey badge is a little stronger than the grey status dot)
+    function badgeOpts(name) { return { now: clock, oldScanHours: oldScanHours, check: ServerRuns.checkTask(name) } }
+    function badges(name) {
+        return Logic.badges(info[name], get(name), badgeOpts(name))
+                    .map(b => Object.assign(b, { color: b.tone === "grey" ? Colors.fade(0.6) : toneColor(b.tone) }))
     }
+    // the health checks line: { state: "updating" | "rechecking" | "ok" | "failed" | "none", ok, total, until }
+    function checkView(name) { return Logic.checkView(info[name], ServerRuns.checkTask(name)) }
+    // the list's State column: { text, tone, color, more, tip }
+    function stateWords(name) {
+        const w = Logic.stateWords(info[name], get(name), ServerRuns.taskOf(name), badgeOpts(name))
+        return Object.assign(w, { color: w.tone === "grey" ? Colors.fade(0.6) : toneColor(w.tone) })
+    }
+    // "3 min ago" · "1:20" until a time (ms) · the steps of a mode: [{ key, name }]
+    function ago(ms) { return Logic.ago(ms, Date.now()) }
+    function countdown(untilMs, now) { return Logic.countdown(untilMs, now ?? Date.now()) }
+    function steps(mode, withChecks) { return Logic.steps(mode, withChecks) }
 
     // ── Actions ─────────────────────────────────────────────────────────────
     function touch(name) {
@@ -582,7 +648,7 @@ Singleton {
         + 'if [ -n "$S" ] && ! sudo -n true 2>/dev/null; then echo "sudo needs a password here: reboot it in a terminal"; exit 1; fi\n'
         + 'nohup sh -c "sleep 2; $S systemctl reboot" >/dev/null 2>&1 &\n'
         + 'echo "rebooting in 2 seconds"'
-    function reboot(name) { ServerRuns.start("command", [name], { title: "Reboot", script: rebootScript, then: [] }) }
+    function reboot(name) { ServerRuns.start("command", [name], { title: "Reboot", script: rebootScript }) }
 
     // ── Ping / Wake-on-LAN ──────────────────────────────────────────────────
     // cb(avg ms or -1, text): 3 pings to the real host (HostName from ~/.ssh/config)
@@ -791,7 +857,8 @@ Singleton {
     function exportDoc() {
         const d = copy()
         return { format: "quickshell-servers", version: 1, exported: new Date().toISOString(),
-                 groups: d.groups ?? [], servers: d.servers ?? [], waves: d.waves ?? [], commands: d.commands ?? [] }
+                 groups: d.groups ?? [], servers: d.servers ?? [], waves: d.waves ?? [],
+                 waveGroups: Logic.groupCounts(d.waves ?? [], d.waveGroups), commands: d.commands ?? [] }
     }
     // a file / svs.conf / ~/.ssh/config → candidates: { doc, list: [{ server, exists }], error }
     function candidates(doc) {
@@ -821,6 +888,8 @@ Singleton {
     // groups / commands / waves of the file come along (merged by id)
     function importDoc(doc, names, how) {
         const d = how === "replace" ? { version: 1, groups: [], servers: [], waves: [], commands: [] } : copy()
+        // replace swaps the servers, not this device's rules ("When nobody decides", the order): they stay
+        if (how === "replace") { const own = copy(); if (own.policy) d.policy = own.policy; if (own.order) d.order = own.order }
         d.groups = d.groups ?? []; d.servers = d.servers ?? []; d.waves = d.waves ?? []; d.commands = d.commands ?? []
         const chosen = (doc.servers ?? []).filter(x => names.includes(x.name))
         let added = 0, replaced = 0
@@ -835,7 +904,13 @@ Singleton {
         for (const x of chosen) for (const g of x.groups ?? []) used.add(g)
         for (const g of doc.groups ?? []) if (used.has(g.id) && !d.groups.some(x => x.id === g.id)) d.groups.push(g)
         for (const c of doc.commands ?? []) if (c && c.id && !d.commands.some(x => x.id === c.id)) d.commands.push(c)
-        if (how === "replace") d.waves = (doc.waves ?? []).map(w => w.filter(n => names.includes(n))).filter(w => w.length)
+        if (how === "replace") {
+            d.waves = (Array.isArray(doc.waves) ? doc.waves : []).filter(w => Array.isArray(w)).map(w => w.map(String).filter(n => names.includes(n))).filter(w => w.length)
+            // the file's wave groups come along when they still fit the waves that are left
+            const g = Logic.groupCounts(d.waves, doc.waveGroups)
+            if (g.length && Array.isArray(doc.waveGroups) && g.join(",") === doc.waveGroups.join(",")) d.waveGroups = g
+            else delete d.waveGroups
+        }
         save(d)
         return { added: added, replaced: replaced }
     }

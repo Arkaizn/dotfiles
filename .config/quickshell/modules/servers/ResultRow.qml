@@ -4,8 +4,9 @@ import qs.services
 import qs.components
 
 // How one server came out of a run: its status, the one sentence the script wrote about
-// it (`summary`), and the ways to the place to look. Used by the activity panel (a run
-// that just ended) and by the list of past updates.
+// it (`summary`), and the ways to the place to look. Used by the Activity page (a task
+// that just ended) and by the list of past updates. "Scan again" asks its owner for a scan
+// of that server (signal checkRequested: updates and health checks, the one Scan action).
 //
 //   ResultRow { name: "svs-docker02"; result: r; logPath: "…"; onLogRequested: … }
 //   result: { status, summary, look: [{ kind, name }], problems, notes, reboot, packages, containers }
@@ -24,7 +25,9 @@ ColumnLayout {
 
     readonly property string st: result?.status ?? ""
     readonly property bool good: ["ok", "up-to-date", "healthy"].includes(st)
-    readonly property color tone: st === "" ? Colors.textMuted : good ? Colors.green
+    // (held: its group was not started because a server before it failed; nothing happened to it)
+    readonly property bool held: st === "held"
+    readonly property color tone: st === "" || held ? Colors.textMuted : good ? Colors.green
         : ["rolled-back", "skipped", "pending", "aborted", "needs-look", "busy"].includes(st) ? Colors.orange : Colors.red
     readonly property var look: result?.look ?? []
     // older reports have no summary: the status and the first problem
@@ -45,7 +48,7 @@ ColumnLayout {
     }
     Flow {
         Layout.fillWidth: true
-        visible: root.actions && root.st !== "" && (!root.good || (root.logPath !== "" && !root.quietWhenGood))
+        visible: root.actions && root.st !== "" && (root.held ? root.logPath !== "" : !root.good || (root.logPath !== "" && !root.quietWhenGood))
         spacing: Tokens.space.s4
         ActionButton {
             visible: root.logPath !== ""
@@ -54,9 +57,9 @@ ColumnLayout {
             onClicked: root.logRequested(root.name, root.logPath)
         }
         ActionButton {
-            visible: !root.good && !["busy", "unreachable", "skipped"].includes(root.st)
-            implicitHeight: Tokens.size.controlSmall; variant: "ghost"; icon: "󰓙"; text: "Check again"
-            tooltip: "Run its health checks now: changes nothing"
+            visible: !root.good && !["busy", "unreachable", "skipped", "held"].includes(root.st)
+            implicitHeight: Tokens.size.controlSmall; variant: "ghost"; icon: "󰓙"; text: "Scan again"
+            tooltip: "Look at it again and run its health checks now: changes nothing"
             onClicked: root.checkRequested(root.name)
         }
         Repeater {

@@ -28,6 +28,7 @@ Modal {
     property string fTags: ""
     property bool fSftp: true
     property bool fNoReboot: false
+    property bool fHoldOthers: false         // other tasks wait while this server updates
     property bool fNoSnapshot: false
     property string fKind: ""               // "" a server | pve | pbs
     property string fWhy: ""                // why it can't be snapshotted
@@ -57,6 +58,7 @@ Modal {
         fTags = (s?.tags ?? []).join(", ")
         fSftp = s ? s.sftp : true
         fNoReboot = s?.noReboot ?? false
+        fHoldOthers = s?.holdOthers ?? false
         fNoSnapshot = s?.noSnapshot ?? false
         fCt = s?.containers ?? ""
         fWave = s ? ServerStore.waveOf(s.name) : -1
@@ -118,7 +120,7 @@ Modal {
         if (fNode !== "" && fVmid < 100) { error = "Proxmox guest: the ID is 100 or higher"; return }
         const s = Object.assign({}, base ?? {}, {
             name: name, host: fHost.trim(), port: fPort, user: fUser.trim(), groups: fGroups,
-            tags: csv(fTags), sftp: fSftp, noReboot: fNoReboot, noSnapshot: fNoSnapshot, containers: fCt, plainContainers: fPlain, aioUpdates: fAio, kind: fKind, noSnapshotReason: fNoSnapshot ? fWhy.trim() : "", icon: fIcon,
+            tags: csv(fTags), sftp: fSftp, noReboot: fNoReboot, holdOthers: fHoldOthers, noSnapshot: fNoSnapshot, containers: fCt, plainContainers: fPlain, aioUpdates: fAio, kind: fKind, noSnapshotReason: fNoSnapshot ? fWhy.trim() : "", icon: fIcon,
             guest: fNode !== "" ? { node: fNode, type: fType, vmid: fVmid } : null,
             checks: ck.list, links: parseLinks(fLinks), excludeContainers: csv(fExclude),
             wol: fWol.trim(), notes: fNotes, archived: base?.archived ?? false
@@ -325,6 +327,11 @@ Modal {
                             value: root.fWave
                             onEdited: v => root.fWave = v
                         }
+                    }
+                    SettingRow {
+                        label: "Other tasks wait while this server updates"
+                        desc: "when on, its update first waits until the tasks that are running have finished; then every other task, scans included, waits until it is done. For a server the others depend on"
+                        ToggleSwitch { checked: root.fHoldOthers; onToggled: v => root.fHoldOthers = v }
                     }
                     SettingRow {
                         label: "Containers on an update"

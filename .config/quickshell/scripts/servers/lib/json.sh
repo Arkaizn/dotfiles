@@ -2,30 +2,49 @@
 #
 # stdout carries only JSON lines (one object per line, each with an "event" key);
 # everything a person would read goes to the run log instead. Events:
-#   start      { mode, servers, waves?, log, ctl }   ctl: the run's control folder: create
-#                abort.<server> (or abort._all) in it to stop at the next safe point
+#   start      { mode, servers, log, ctl }            ctl: the run's control folder (in
+#                $XDG_RUNTIME_DIR): create abort.<server> (or abort._all) in it to stop at the
+#                next safe point
 #   log        { level: info|ok|warn|error|title, text, server? }
-#   phase      { server, text }                       (update: what a server is doing)
+#   phase      { server, text, log? }                 what a server is doing (the live line)
+#   step       { server, n, of, key, name, state: now|skip, log? }   the server's step; the
+#                first step of a server in a run carries log (its own output file). Keys:
+#                update (of 8): look checks snapshot images containers packages reboot verify
+#                (with a reboot coming, containers is skip and the recreate happens inside
+#                reboot; when no reboot is needed after all, containers comes again as now
+#                after packages) · scan (of 4, of 5 with --checks): connect packages reboot
+#                containers checks · check (of 1): checks
+#   wait       { server, reason: server|wave|host|guests|hold, for: [names], text }
+#                the server waits (ended by its next step)
+#   plan       { waves: [[names]], groups: [[[names]]] }   groups: the configured wave groups
+#                (servers.json waveGroups), each with this run's waves (may be empty)
+#   hold       { group, because: [names] }            later groups are not started: a server
+#                of an earlier group failed or was rolled back
+#   verify     { server, until (epoch seconds), timeout (seconds) }   the update waits until
+#                then for everything to be healthy again
 #   ask        { id, server, question, detail, options: [labels], answer: <file to write the
 #                chosen label into>, timeout }      (--ask: answer by writing that file)
 #   asked      { id, server, answer, timeout }       (the question is settled)
 #   aborted    { server }                            (its scan was cut off by the user)
-#   scan       { server, reachable, error, pm, os: { id, name }, docker, proxmox, reboot, packages: [{ name, old,
-#                new, security }], containers: [{ name, project, service, image,
-#                oldVersion, newVersion, oldId, newId, state: pulled | remote }],
+#   scan       { server, reachable, error, pm, os: { id, name }, docker, proxmox, pbs, reboot,
+#                packages: [{ name, old, new, security }], containers: [{ name, project, service,
+#                image, oldVersion, newVersion, oldId, newId, state: pulled | remote }],
 #                plain: [{ name, image, oldId, oldVersion }] (docker run containers with a newer image),
 #                aio: [{ name, image, oldId, oldVersion }] (Nextcloud AIO containers with a newer image),
 #                skipped: [{ name, kind: plain | aio | missing, reason }], warnings, time }
 #   check      { server, reachable, checks: [{ type, name, target, ok, detail }],
-#                containers: [{ name, status, health }], issues, time }
-#   result     { server, status, summary (one sentence), look: [{ kind, name }], reboot, snapshot, packages, containers, problems,
-#                notes, log }                         (update: one per finished server)
+#                containers: [{ name, status, health }], issues, time, during? }
+#                (during: "verify" = a round of an update's verification; not kept in state/)
+#   result     { server, status, summary (one sentence), look: [{ kind, name }], reboot, snapshot,
+#                packages, containers, problems, notes, log, seconds }   (update: one per
+#                finished server; status held = not started, see hold)
 #   snapshots  { snapshots: [{ id, node, tool, vmid, name, snapshot, ageDays }], pools }
 #   deleted    { id, ok }
 #   error      { error }
-#   done       { mode, result, report?, exit }
+#   done       { mode, result, report?, log, exit }
 # The latest scan / check of every server is also kept in state/last-scan.json and
-# state/last-check.json ({ servers: { <name>: <scan / check event> } }).
+# state/last-check.json ({ servers: { <name>: <scan / check event> } }), merged per server
+# as soon as it is done (under state/.lock), so scans and updates may run side by side.
 
 JSON=0
 STATE_DIR="$DATA_DIR/state"
@@ -75,20 +94,21 @@ scan_json() {
       warnings: f("WARN") }' < "$2"
 }
 
-# check_json <server> <reachable 0|1> — the check event of one server (after run_checks … pre)
+# check_json <server> <reachable 0|1> [phase] [issues] — the check event of one server
+# (after run_checks <server> <phase>; default pre, issues default R_ISSUES)
 check_json() {
-  local s="$1" type name target expect st
+  local s="$1" ph="${3:-pre}" type name target expect st
   {
     while IFS=$'\t' read -r type name target expect; do
       [ -n "$type" ] || continue
-      st=${CHECK[pre|$s|$name]}
+      st=${CHECK[$ph|$s|$name]}
       jq -cn --arg t "$type" --arg n "$name" --arg g "$target" --arg st "$st" \
         '{kind: "check", type: $t, name: $n, target: $g, ok: ($st == "ok"), detail: ($st | sub("^fail: "; ""))}'
     done <<< "$(check_lines "$s")"
-    printf '%s\n' "${CTSTATE[pre|$s]}" | jq -Rc 'select(startswith("STATE|")) | split("|")
+    printf '%s\n' "${CTSTATE[$ph|$s]}" | jq -Rc 'select(startswith("STATE|")) | split("|")
       | {kind: "ct", name: .[1], status: .[2], health: .[3]}'
   } | jq -sc --arg s "$s" --argjson r "$([ "$2" = 1 ] && echo true || echo false)" \
-       --arg issues "${R_ISSUES[$s]}" --arg time "$(date -Iseconds)" '
+       --arg issues "${4-${R_ISSUES[$s]}}" --arg time "$(date -Iseconds)" '
     { event: "check", server: $s, time: $time, reachable: $r,
       checks: [.[] | select(.kind == "check") | del(.kind)],
       containers: [.[] | select(.kind == "ct") | del(.kind)],
@@ -121,3 +141,57 @@ state_mark_stale() {
       "$@" < "$file" > "$tmp" && mv "$tmp" "$file" || rm -f "$tmp"
   ) 8> "$STATE_DIR/.lock"
 }
+
+# ── steps and waits (what the app's Activity page shows per server) ─────────────────
+# STEP_MODE (update | scan | check) picks the step list; the names are the display text.
+STEP_MODE=update
+step_list() {
+  case "$STEP_MODE" in
+    update) printf '%s\n' "look|Look" "checks|Checks before" "snapshot|Snapshot" "images|Images" \
+              "containers|Containers" "packages|Packages" "reboot|Reboot" "verify|Verify" ;;
+    scan)   printf '%s\n' "connect|Connect" "packages|Packages" "reboot|Reboot needed?" "containers|Containers" "checks|Health checks" ;;
+    check)  printf '%s\n' "checks|Health checks" ;;
+  esac
+}
+step_of() {
+  case "$STEP_MODE" in update) echo 8 ;; scan) [ "${WITH_CHECKS:-0}" = 1 ] && echo 5 || echo 4 ;; *) echo 1 ;; esac
+}
+
+# step <server> <n> [now|skip] — the step event. The first one of a server in this run
+# carries its output file. Markers in $RUN_DIR (stepped.<server>, step.<server>.<n>) make
+# this work across the worker processes and pipelines that send them.
+declare -A STEP_SENT
+step() {
+  local s="$1" n="$2" st="${3:-now}" key name log=""
+  STEP_SENT[$s|$n]=1
+  : > "$RUN_DIR/step.$s.$n"
+  IFS='|' read -r key name <<< "$(step_list | sed -n "${n}p")"
+  log "[step] $s $n/$(step_of) $name ($st)"
+  [ "$JSON" = 1 ] || return 0
+  if [ ! -e "$RUN_DIR/stepped.$s" ]; then
+    : > "$RUN_DIR/stepped.$s"
+    log=$(server_log "$s")
+  fi
+  emit --arg s "$s" --argjson n "$n" --argjson of "$(step_of)" --arg k "$key" --arg nm "$name" --arg st "$st" --arg log "$log" \
+    '{event: "step", server: $s, n: $n, of: $of, key: $k, name: $nm, state: $st} + (if $log != "" then {log: $log} else {} end)'
+}
+
+# steps_rest <server> <from> <to> — every step from..to not sent yet goes out as skip
+steps_rest() {
+  local s="$1" n
+  for ((n = $2; n <= $3; n++)); do [ -n "${STEP_SENT[$s|$n]}" ] || [ -e "$RUN_DIR/step.$s.$n" ] || step "$s" "$n" skip; done
+}
+
+# wait_ev <server> <reason> <text> [for…] — the server waits; sent again only when the
+# reason or the list changes (callers poll every 2 s)
+declare -A WAIT_LAST
+wait_ev() {
+  local s="$1" reason="$2" text="$3"
+  shift 3
+  local key="$reason|$*"
+  [ "${WAIT_LAST[$s]}" = "$key" ] && return 0
+  WAIT_LAST[$s]=$key
+  log "[wait] $s: $text"
+  emit --arg s "$s" --arg r "$reason" --arg t "$text" --args '{event: "wait", server: $s, reason: $r, for: $ARGS.positional, text: $t}' "$@"
+}
+wait_done() { unset "WAIT_LAST[$1]"; }

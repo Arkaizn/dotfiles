@@ -704,6 +704,8 @@ Scope {
         { page: "connections", label: "Import connections", desc: "From your scripts and ~/.ssh/config", keywords: "rdp scripts ssh config import", icon: "󰋺" },
         { page: "connections", label: "RDP password in keyring", keywords: "secret-tool password store remote desktop", icon: "󰌋" },
         { page: "connections", label: "Smartcards for RDP", desc: "Pass a card into the session or log in with it and its PIN",
+        { page: "servers", label: "One changing task per server", desc: "A reboot clicked during an update waits until the update has finished", keywords: "servers task wait reboot update same server lock busy stuck when nobody decides", icon: "󰒓" },
+        { page: "servers", label: "Servers at once", desc: "No limit: every server of a wave starts at once", keywords: "servers parallel limit cap max concurrent together wave group at once", icon: "󰒓" },
           keywords: "smartcard smart card yubikey piv pin pcscd ccid opensc certificate remote desktop", icon: "󰌋" },
         { page: "dotfiles", label: "Copy config into the dotfiles repo", desc: "push.sh", keywords: "push backup save rsync", icon: "󰕒" },
         { page: "dotfiles", label: "Pull dotfiles", desc: "pull.sh + update.sh", keywords: "pull update git sync", icon: "󰇚" },

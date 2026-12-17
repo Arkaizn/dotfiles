@@ -12,7 +12,8 @@ BOARD_LINES=0
 STOP_REQUESTED=0
 SPINNER=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 
-server_log() { echo "$LOG_DIR/${RUN_TAG}-update.$1.log"; }
+# a server's own output file in this run (every mode: update, scan, check)
+server_log() { echo "$LOG_DIR/${RUN_TAG}-${RUN_MODE:-update}.$1.log"; }
 
 fmt_dur() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }
 
@@ -27,69 +28,151 @@ save_result() {
 }
 
 # ── Running next to other runs ────────────────────────────────────────────────
-# Several runs can update at the same time. What keeps them out of each other's way
-# are lock files in state/locks, held by the worker of a server for as long as it
-# works on it (they go away by themselves when it ends, also when it is killed):
-#   server.<name>   one run per server, ever. Taken → that server is reported "busy".
-#   slot.<n>        MAX_PARALLEL servers at once over all runs, not per run.
+# Several runs can work at the same time, with no cap on how many servers at once. What
+# keeps them out of each other's way are lock files in state/locks, held by the worker
+# of a server for as long as it works on it (they go away by themselves when it ends,
+# also when it is killed). Taken in this order, waits always poll (2 s) and stop on abort:
+#   server.<name>   one changing task (update, command) per server (policy
+#                   oneTaskPerServer, default on): a second one waits. Off: taken shared,
+#                   so a scan still sees that the server is being changed.
 #   host.<node>     a Proxmox host is not updated while one of its guests is, and the
 #                   other way round (guests share it, the host needs it alone).
+#   intent, world   holdOthers: the update of such a server takes intent, then world
+#                   exclusively; every other worker of every mode (update, scan, check,
+#                   command) waits while intent is taken and holds world shared while it
+#                   works. work.<name> (shared) says which servers are being worked on.
 #   snap.<node>     one snapshot at a time per node (lib/snapshot.sh).
 # And the waves hold across runs: a server waits while a server of an earlier wave is
 # being updated by any run (the proxy still goes after the Docker hosts).
-lock_server() { exec 7> "$LOCK_DIR/server.$1"; flock -n 7; }
 
-# is_locked <lock name> — someone holds it right now
-is_locked() { [ -e "$LOCK_DIR/$1" ] && ! flock -n -s "$LOCK_DIR/$1" true; }
+# is_locked <lock name> — someone holds it right now (shared or exclusive)
+is_locked() { [ -e "$LOCK_DIR/$1" ] && ! flock -n "$LOCK_DIR/$1" true; }
+
+# lock_server <server> — the one-task-per-server lock (fd SERVER_FD); 1 = aborted while waiting
+lock_server() {
+  local s="$1"
+  exec {SERVER_FD}>> "$LOCK_DIR/server.$s"
+  if [ "$ONE_TASK" != 1 ]; then
+    flock -n -s "$SERVER_FD" || true          # best effort: only so scans see it
+    return 0
+  fi
+  until flock -n "$SERVER_FD"; do
+    phase "waiting: another task is changing $s"
+    wait_ev "$s" server "waits for another task on $s to finish" "$s"
+    aborted "$s" && return 1
+    sleep 2
+  done
+  return 0
+}
+
+# busy_servers [except] — the servers some worker of any run is working on right now
+busy_servers() {
+  local f n
+  for f in "$LOCK_DIR"/work.*; do
+    [ -e "$f" ] || continue
+    n=${f##*/work.}
+    [ "$n" = "$1" ] && continue
+    flock -n "$f" true || echo "$n"
+  done
+}
+
+# hold_enter <server> [update] — the holdOthers gate, right before the work starts.
+# An update of a holdOthers server takes intent + world exclusively (waits for everyone
+# else to finish); every other worker waits while intent is taken, then holds world
+# shared. Also marks the server as being worked on (work.<name>). 1 = aborted.
+hold_enter() {
+  local s="$1" who list
+  if [ "$2" = update ] && in_list "$s" "${HOLD_OTHERS[@]}"; then
+    exec {INTENT_FD}>> "$LOCK_DIR/intent"
+    until flock -n "$INTENT_FD"; do
+      who=$(cat "$LOCK_DIR/intent.name" 2>/dev/null)
+      phase "waiting: ${who:-another server} makes every other task wait"
+      wait_ev "$s" hold "waits for ${who:-another server}" ${who:+"$who"}
+      aborted "$s" && return 1
+      sleep 2
+    done
+    printf '%s\n' "$s" > "$LOCK_DIR/intent.name"
+    exec {WORLD_FD}>> "$LOCK_DIR/world"
+    until flock -n "$WORLD_FD"; do
+      mapfile -t list < <(busy_servers "$s")
+      phase "waiting until the other tasks are done (it makes them wait)"
+      wait_ev "$s" hold "waits until the other tasks are done$([ ${#list[@]} -gt 0 ] && echo ": $(join_names "${list[@]}")")" "${list[@]}"
+      if aborted "$s"; then
+        flock -u "$INTENT_FD"
+        return 1
+      fi
+      sleep 2
+    done
+  else
+    while :; do
+      if is_locked intent; then
+        who=$(cat "$LOCK_DIR/intent.name" 2>/dev/null)
+        phase "waiting: ${who:-another server} is updated, everything else waits"
+        wait_ev "$s" hold "waits for ${who:-another server}" ${who:+"$who"}
+      else
+        exec {WORLD_FD}>> "$LOCK_DIR/world"
+        flock -n -s "$WORLD_FD" && break
+        exec {WORLD_FD}>&-
+      fi
+      aborted "$s" && return 1
+      sleep 2
+    done
+  fi
+  exec {WORK_FD}>> "$LOCK_DIR/work.$s"
+  flock -n -s "$WORK_FD" || true
+  return 0
+}
 
 # wait_turn <server> — returns 1 when the user aborted the wait
 wait_turn() {
-  local s="$1" w e i mine=-1 node type vmid waited="" g
+  local s="$1" w e i mine=-1 node type vmid waited g gs=()
   # 1. servers of earlier waves that another run is updating
   for i in "${!WAVES[@]}"; do [[ " ${WAVES[$i]} " == *" $s "* ]] && mine=$i; done
   while :; do
-    waited=""
+    waited=()
     if [ "$mine" -gt 0 ]; then
       for ((i = 0; i < mine; i++)); do
-        for e in ${WAVES[$i]}; do is_locked "server.$e" && waited+="$e "; done
+        for e in ${WAVES[$i]}; do is_locked "server.$e" && waited+=("$e"); done
       done
     fi
-    [ -z "$waited" ] && break
-    phase "waiting for ${waited% } (an earlier wave, in another run)"
+    [ ${#waited[@]} -eq 0 ] && break
+    phase "waiting for ${waited[*]} (an earlier wave, in another run)"
+    # its own guests (a Proxmox host after them): say so
+    g=guests
+    for e in "${waited[@]}"; do [ "${GUESTS[$e]%% *}" = "$s" ] || g=wave; done
+    if [ "$g" = guests ]; then
+      wait_ev "$s" guests "waits for its guests: $(join_names "${waited[@]}")" "${waited[@]}"
+    else
+      wait_ev "$s" wave "waits for $(join_names "${waited[@]}") (an earlier wave)" "${waited[@]}"
+    fi
     aborted "$s" && return 1
     sleep 2
   done
   # 2. its Proxmox host / its guests
   read -r node type vmid <<< "${GUESTS[$s]}"
   if [ -n "$node" ]; then
-    exec 5> "$LOCK_DIR/host.$node"
-    until flock -n -s 5; do
+    exec {HOST_FD}>> "$LOCK_DIR/host.$node"
+    until flock -n -s "$HOST_FD"; do
       phase "waiting: its Proxmox host $node is being updated"
+      wait_ev "$s" host "waits for its Proxmox host $node" "$node"
       aborted "$s" && return 1
       sleep 2
     done
   else
-    for g in "${GUESTS[@]}"; do
-      [ "${g%% *}" = "$s" ] || continue
-      exec 5> "$LOCK_DIR/host.$s"
-      until flock -n 5; do
+    for g in "${!GUESTS[@]}"; do [ "${GUESTS[$g]%% *}" = "$s" ] && gs+=("$g"); done
+    if [ ${#gs[@]} -gt 0 ]; then
+      exec {HOST_FD}>> "$LOCK_DIR/host.$s"
+      until flock -n "$HOST_FD"; do
+        waited=()
+        for g in "${gs[@]}"; do is_locked "server.$g" && waited+=("$g"); done
         phase "waiting for its guests' updates to finish"
+        wait_ev "$s" guests "waits for its guests$([ ${#waited[@]} -gt 0 ] && echo ": $(join_names "${waited[@]}")")" "${waited[@]}"
         aborted "$s" && return 1
         sleep 2
       done
-      break
-    done
+    fi
   fi
-  # 3. a free slot
-  while :; do
-    for ((i = 1; i <= MAX_PARALLEL; i++)); do
-      exec 6> "$LOCK_DIR/slot.$i"
-      flock -n 6 && return 0
-    done
-    phase "waiting for a free slot (other updates are running)"
-    aborted "$s" && return 1
-    sleep 2
-  done
+  return 0
 }
 
 start_worker() {
@@ -104,21 +187,56 @@ start_worker() {
     INTERACTIVE=0
     LOG_FILE=$(server_log "$s")
     exec < /dev/null > /dev/null 2>> "$LOG_FILE"
-    if ! lock_server "$s"; then
-      say 3 "⧗ $s is being updated by another run right now: left alone."
-      R_STATUS[$s]=busy
-      r_add R_NOTES "$s" "not touched: another run is updating it right now"
-    elif wait_turn "$s"; then
-      update_server "$s"
+    STEP_SENT[$s|1]=1                       # look: sent by the scan
+    WAIT_LAST=()                            # its own waits from here on
+    local waited=0
+    [ "$ONE_TASK" = 1 ] && is_locked "server.$s" && waited=1
+    if lock_server "$s" && wait_turn "$s" && hold_enter "$s" update; then
+      if [ "$waited" = 1 ] && ! refresh_after_wait "$s"; then
+        :                                   # another task already did it all
+      else
+        update_server "$s"
+      fi
     else
       R_STATUS[$s]=aborted
-      r_add R_NOTES "$s" "aborted while it waited for other updates to finish"
+      r_add R_NOTES "$s" "aborted while it waited for other tasks to finish"
     fi
+    steps_rest "$s" 2 8
     phase "done"
     save_result "$s" > "$RUN_DIR/result.$s.tmp" && mv "$RUN_DIR/result.$s.tmp" "$RUN_DIR/result.$s"
   ) &
   WORKER_PID[$s]=$!
   STARTED[$s]=$SECONDS
+}
+
+# refresh_after_wait <server> — it waited for another task on the same server: look at
+# it again and keep only what is still to do. 1 = nothing is left (result up-to-date).
+refresh_after_wait() {
+  local s="$1" out p name keep="" left=0
+  phase "looking again (another task changed it meanwhile)"
+  say 8 "$s: another task worked on it meanwhile, looking again..."
+  out=$(remote "$s" scan 2>> "$LOG_FILE") || return 0     # can't tell: go on as planned
+  if [ "${SEL_OS[$s]}" = 1 ] && ! grep -q '^PKG|' <<< "$out"; then SEL_OS[$s]=""; fi
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    name=$(ct_name "$p")
+    grep -q "^CTUPD|$name|" <<< "$out" && keep+="$p"$'\n'
+  done <<< "${SEL_CT[$s]}"
+  SEL_CT[$s]=${keep%$'\n'}
+  keep=""
+  while IFS= read -r p; do
+    [ -n "$p" ] && grep -q "^PLAINUPD|$p|" <<< "$out" && keep+="$p"$'\n'
+  done <<< "${SEL_PLAIN[$s]}"
+  SEL_PLAIN[$s]=$keep
+  grep -q '^AIOUPD|' <<< "$out" || SEL_AIO[$s]=""
+  grep -qx 'REBOOT|1' <<< "$out" && REBOOT_PENDING[$s]=1 || REBOOT_PENDING[$s]=0
+  [ -n "${SEL_CT[$s]}${SEL_OS[$s]}${SEL_PLAIN[$s]}${SEL_AIO[$s]}" ] && left=1
+  [ "${REBOOT_PENDING[$s]}" = 1 ] && reboot_allowed "$s" && left=1
+  [ "$left" = 1 ] && return 0
+  R_STATUS[$s]=up-to-date
+  r_add R_NOTES "$s" "nothing left to do: another task already updated it"
+  say 2 "$s: nothing left to do, another task already updated it."
+  return 1
 }
 
 # collect_worker <server> — pick up a finished worker's results and print its summary
@@ -144,7 +262,7 @@ collect_worker() {
   local color=2
   case "${R_STATUS[$s]}" in
     failed) color=1 ;;
-    rolled-back|skipped|aborted|needs-look|busy) color=3 ;;
+    rolled-back|skipped|aborted|needs-look|held) color=3 ;;
   esac
   say "$color" "$(status_icon "${R_STATUS[$s]}") $s finished in $took — ${R_STATUS[$s]}$(printf ' · %s' "${parts[@]}")"
   emit --argjson r "$(server_json "$s")" --arg log "$(server_log "$s")" --argjson took "$((SECONDS - STARTED[$s]))" \
@@ -212,7 +330,7 @@ board_log() {
   done
 }
 
-# run_wave <header> <server>... — update the servers, at most MAX_PARALLEL at a time
+# run_wave <header> <server>... — update the servers, all at once
 run_wave() {
   local header="$1" s
   shift
@@ -230,11 +348,11 @@ run_wave() {
       done
       queue=()
     fi
-    while [ ${#running[@]} -lt "$MAX_PARALLEL" ] && [ ${#queue[@]} -gt 0 ]; do
-      start_worker "${queue[0]}"
-      running+=("${queue[0]}")
-      queue=("${queue[@]:1}")
+    for s in "${queue[@]}"; do
+      start_worker "$s"
+      running+=("$s")
     done
+    queue=()
 
     still=()
     for s in "${running[@]}"; do
@@ -252,8 +370,7 @@ run_wave() {
 
     if [ ${#running[@]} -gt 0 ]; then
       if use_gum; then
-        board_draw "$header · ${#running[@]} running$([ ${#queue[@]} -gt 0 ] && echo ", ${#queue[@]} queued")" \
-          "${running[@]}" "${queue[@]}"
+        board_draw "$header · ${#running[@]} running" "${running[@]}"
       else
         [ "$JSON" = 1 ] || board_log "${running[@]}"
       fi
@@ -265,33 +382,80 @@ run_wave() {
 }
 
 # build_waves <server>... — WAVE_LIST: one space-separated server list per wave, in
-# WAVES order, holding only the given servers. Unlisted servers form a final wave.
+# WAVES order, holding only the given servers; WAVE_LIST_GRP: the group of each. Unlisted
+# servers form a final wave, in the last group.
 build_waves() {
-  local wave s rest=() listed=() members
-  WAVE_LIST=()
-  for wave in "${WAVES[@]}"; do
+  local i wave s rest=() listed=() members
+  WAVE_LIST=() WAVE_LIST_GRP=()
+  for i in "${!WAVES[@]}"; do
     members=()
-    for s in $wave; do
+    for s in ${WAVES[$i]}; do
       listed+=("$s")
       in_list "$s" "$@" && members+=("$s")
     done
-    [ ${#members[@]} -gt 0 ] && WAVE_LIST+=("${members[*]}")
+    if [ ${#members[@]} -gt 0 ]; then
+      WAVE_LIST+=("${members[*]}")
+      WAVE_LIST_GRP+=("${WAVE_GRP[$i]:-1}")
+    fi
   done
   for s in "$@"; do
     in_list "$s" "${listed[@]}" || rest+=("$s")
   done
-  [ ${#rest[@]} -gt 0 ] && WAVE_LIST+=("${rest[*]}")
+  if [ ${#rest[@]} -gt 0 ]; then
+    WAVE_LIST+=("${rest[*]}")
+    WAVE_LIST_GRP+=("$GROUP_COUNT")
+  fi
   return 0
 }
 
-# run_parallel <server>... — all waves, stopping (or asking) after a wave with failures
+# plan_json — the plan event: the waves, and the configured groups with this run's waves
+plan_json() {
+  local i g lines=()
+  for i in "${!WAVE_LIST[@]}"; do lines+=("${WAVE_LIST_GRP[$i]}|${WAVE_LIST[$i]}"); done
+  emit --argjson n "$GROUP_COUNT" --args '
+    ($ARGS.positional | map(split("|") | {g: (.[0] | tonumber), w: (.[1] | split(" "))})) as $l |
+    {event: "plan", waves: ($l | map(.w)), groups: [range(1; $n + 1) as $g | $l | map(select(.g == $g) | .w)]}' "${lines[@]}"
+}
+
+join_names() { local IFS=,; sed 's/,/, /g' <<< "$*"; }
+
+# hold_later <wave index> <group> <name…> — a server of <group> failed or was rolled back:
+# the later groups are not started; their servers end "held"
+hold_later() {
+  local from="$1" g="$2" i s text bad=() rb=()
+  shift 2
+  for s in "$@"; do
+    if [ "${R_STATUS[$s]}" = rolled-back ]; then rb+=("$s"); else bad+=("$s"); fi
+  done
+  text="Not started: "
+  [ ${#bad[@]} -gt 0 ] && text+="$(join_names "${bad[@]}") failed"
+  [ ${#bad[@]} -gt 0 ] && [ ${#rb[@]} -gt 0 ] && text+=", "
+  [ ${#rb[@]} -gt 0 ] && text+="$(join_names "${rb[@]}") rolled back"
+  text+=" in group $g"
+  say 1 "Group $g: $(printf '%s ' "$@")— the later groups are not started."
+  emit --argjson g "$((g + 1))" --args '{event: "hold", group: $g, because: $ARGS.positional}' "$@"
+  for ((i = from; i < ${#WAVE_LIST[@]}; i++)); do
+    for s in ${WAVE_LIST[$i]}; do
+      R_STATUS[$s]=held
+      r_add R_NOTES "$s" "$text"
+      emit --argjson r "$(server_json "$s")" '{event: "result"} + $r + {log: "", seconds: 0}'
+    done
+  done
+}
+
+# run_parallel <server>... — the groups one after another, inside a group the waves,
+# stopping (or asking) after a wave with failures; a group that ended with a failed or
+# rolled-back server holds the later groups
 run_parallel() {
-  local i s failed=() servers
+  local i j s failed=() servers g next bad ran
   build_waves "$@"
   trap 'STOP_REQUESTED=1; say 3 "Ctrl-C: running servers will finish, nothing new is started."' INT
 
   for i in "${!WAVE_LIST[@]}"; do
     read -ra servers <<< "${WAVE_LIST[$i]}"
+    g=${WAVE_LIST_GRP[$i]}
+    next=${WAVE_LIST_GRP[$((i + 1))]:-}
+    ran=0
     if [ "$STOP_REQUESTED" = 1 ] || [ ${#failed[@]} -gt 0 ]; then
       for s in "${servers[@]}"; do
         R_STATUS[$s]=skipped
@@ -301,16 +465,40 @@ run_parallel() {
           r_add R_ISSUES "$s" "not updated: stopped after failures on ${failed[*]}"
         fi
       done
+    else
+      # the servers of the later waves wait for this one
+      for ((j = i + 1; j < ${#WAVE_LIST[@]}; j++)); do
+        for s in ${WAVE_LIST[$j]}; do
+          wait_ev "$s" wave "waits for wave $((i + 1)): $(join_names "${servers[@]}")" "${servers[@]}"
+        done
+      done
+      title "Wave $((i + 1))/${#WAVE_LIST[@]}: ${servers[*]}"
+      run_wave "Wave $((i + 1))/${#WAVE_LIST[@]}" "${servers[@]}"
+      ran=1
+      for s in "${servers[@]}"; do
+        [ "${R_STATUS[$s]}" = failed ] && failed+=("$s")
+      done
+    fi
+
+    # the end of a group: a failed or rolled-back server holds the later groups (no ask)
+    if [ -n "$next" ] && [ "$next" != "$g" ]; then
+      [ "$STOP_REQUESTED" = 1 ] && continue
+      bad=()
+      for ((j = 0; j <= i; j++)); do
+        [ "${WAVE_LIST_GRP[$j]}" = "$g" ] || continue
+        for s in ${WAVE_LIST[$j]}; do
+          case "${R_STATUS[$s]}" in failed|rolled-back) bad+=("$s") ;; esac
+        done
+      done
+      if [ ${#bad[@]} -gt 0 ]; then
+        hold_later "$((i + 1))" "$g" "${bad[@]}"
+        break
+      fi
+      failed=()
       continue
     fi
 
-    title "Wave $((i + 1))/${#WAVE_LIST[@]}: ${servers[*]}"
-    run_wave "Wave $((i + 1))/${#WAVE_LIST[@]}" "${servers[@]}"
-
-    for s in "${servers[@]}"; do
-      [ "${R_STATUS[$s]}" = failed ] && failed+=("$s")
-    done
-    if [ ${#failed[@]} -gt 0 ] && [ $((i + 1)) -lt ${#WAVE_LIST[@]} ]; then
+    if [ "$ran" = 1 ] && [ ${#failed[@]} -gt 0 ] && [ $((i + 1)) -lt ${#WAVE_LIST[@]} ]; then
       if use_gum; then
         ask "Failures on ${failed[*]}. Continue with the remaining waves anyway?" && failed=()
       elif [ "$ASK_JSON" = 1 ]; then

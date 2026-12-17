@@ -165,17 +165,25 @@ split_problems() {
   done <<< "$2"
 }
 
-# verify <server> — re-run the checks until nothing regressed or VERIFY_TIMEOUT runs
-# out. Prints the remaining regressions and returns 1 if there are any (2: the user
+# verify <server> — re-run the checks until nothing regressed or VERIFY_TIMEOUT
+# (VERIFY_TIMEOUT_REBOOT after a reboot) runs out; emits verify, then a check event
+# (during: verify) per round. Prints the remaining regressions and returns 1 if there are any (2: the user
 # aborted the wait, see aborted()).
 verify() {
   # after a reboot everything starts at once (and a VPN has to connect first): wait longer
   local server="$1" limit=$VERIFY_TIMEOUT problems
   [ "${R_REBOOT[$server]}" = rebooted ] && limit=$VERIFY_TIMEOUT_REBOOT
   local deadline=$((SECONDS + limit))
+  # the deadline the app counts down to (and one check event per round, during: verify)
+  emit --arg s "$server" --argjson u "$(($(date +%s) + limit))" --argjson t "$limit" \
+    '{event: "verify", server: $s, until: $u, timeout: $t}'
   while :; do
     run_checks "$server" post
     problems=$(regressions "$server")
+    if [ "$JSON" = 1 ]; then
+      check_json "$server" 1 post "$({ failed_checks "$server" post; unhealthy_containers "$server" post; })" \
+        | jq -c '. + {during: "verify"}' >&3
+    fi
     [ -z "$problems" ] && return 0
     if aborted "$server"; then
       printf '%s\n' "$problems"

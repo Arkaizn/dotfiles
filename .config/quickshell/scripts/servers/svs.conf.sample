@@ -10,10 +10,11 @@
 
 # --- How updates run ---
 # Servers are updated in waves (servers.json "waves"): all servers of a wave run at the
-# same time, at most MAX_PARALLEL at once; the next wave starts when the previous one
-# is done. Put a server that others depend on (DNS, reverse proxy) in a later wave of
-# its own, and the nodes of a small Proxmox cluster one after the other.
-MAX_PARALLEL=4
+# same time (there is no cap); the next wave starts when the previous one is done. Put a
+# server that others depend on (DNS, reverse proxy) in a later wave of its own, and the
+# nodes of a small Proxmox cluster one after the other. servers.json "waveGroups" splits
+# the waves into groups: a later group only starts when no server of the earlier ones
+# failed or was rolled back. (MAX_PARALLEL of older versions is ignored.)
 STOP_ON_FAILURE=yes         # --auto: don't start the next wave when a server failed
 CHECK_TIMEOUT=10            # seconds per single check
 VERIFY_TIMEOUT=300          # how long to wait for everything to come back after an update

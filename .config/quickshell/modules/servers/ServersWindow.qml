@@ -8,14 +8,15 @@ import qs.services
 import qs.services.lib
 
 // Servers app: your homelab servers (services/ServerStore.qml, the engine is
-// scripts/servers/manage-svs.sh). Groups as foldable sections of cards (or a
-// compact list), search + quick filters, terminal / files / web links per
-// server, add / edit / archive, groups.
+// scripts/servers/manage-svs.sh). Groups as foldable sections of cards (or one
+// grouped list with sortable labels), search + filters, terminal / files / web
+// links per server, add / edit / archive, groups.
 //
 // Open it with:  qs ipc call servers open   (or the "Servers" launcher entry)
-// Scans / updates: ServerRuns (detached manage-svs.sh --json); the bottom panel shows them.
+// Two pages: Servers (cards or the list) and Activity (every running task, live).
+// Scans / updates: ServerRuns (detached manage-svs.sh --json); every start is immediate.
 // Keys: Ctrl+F or / search · Ctrl+N new server · Ctrl+G new group · F5 check who's online
-//       Ctrl+R scan all · Ctrl+L the activity panel · Esc clear the search
+//       Ctrl+R scan all · Ctrl+L Servers / Activity · Esc clear the search
 Scope {
     id: root
 
@@ -95,15 +96,12 @@ Scope {
 
             property string query: ""
             property string filter: "all"          // all | updates | critical | offline | reboot | failing
-            // the activity panel: opens by itself when something starts
-            property bool showRun: ServerRuns.anyBusy
+            // the two pages. Tasks show on the cards while they run, so a start doesn't
+            // change the page; a question from the script does (it waits for an answer)
+            property string page: "servers"        // servers | activity
             Connections {
                 target: ServerRuns
-                function onAnyBusyChanged() { if (ServerRuns.anyBusy) win.showRun = true }
-                // another run started next to one that is going: it is the one shown now
-                function onCurIdChanged() { if (ServerRuns.busy) win.showRun = true }
-                // the script asks something: open the panel on it
-                function onAsksChanged() { if (ServerRuns.asks.length) win.showRun = true }
+                function onAsksChanged() { if (ServerRuns.asks.length) win.page = "activity" }
             }
             // a reboot by hand: says what goes down with it
             function askReboot(s) {
@@ -115,17 +113,18 @@ Scope {
                     + (i.reboot ? "The last scan says it needs one." : "The last scan doesn't say it needs one."),
                     "Reboot", () => ServerStore.reboot(s.name))
             }
-            // Abort in the panel: an update asks first (and offers the hard kill once it's aborting)
-            function abortRun() {
-                const r = ServerRuns.run
-                if (!r || !ServerRuns.busy) return
+            // Stop on a task of the Activity page: an update asks first (and offers the hard
+            // kill once it's stopping)
+            function abortRun(id) {
+                const r = ServerRuns.runOf(id)
+                if (!r || !r.busy) return
                 if (r.aborting) confirm.ask("Kill the update now?",
                     "It's already stopping at the next safe point. Killing it cuts it off right now: a package install or a container that is being recreated can be left half done, and you'd have to repair that server by hand.",
-                    "Kill now", () => ServerRuns.killRun())
-                else if (r.mode === "update") confirm.ask("Abort the update?",
+                    "Kill now", () => ServerRuns.killRun(id))
+                else if (r.mode === "update") confirm.ask("Stop the update?",
                     "Every server stops at its next safe point: waiting and verifying end right away, a package install or container update that is running finishes first. Servers that haven't started aren't touched. Nothing is rolled back.",
-                    "Abort", () => ServerRuns.abortRun())
-                else ServerRuns.abortRun()
+                    "Stop", () => ServerRuns.abortRun(id))
+                else ServerRuns.abortRun(id)
             }
             // ── dragging a card onto a group ──
             property string dragName: ""
@@ -146,6 +145,15 @@ Scope {
             }
             function dragMove(scenePos) {
                 dragAt = bg.mapFromItem(null, scenePos.x, scenePos.y)
+                if (ServerStore.view === "list") {
+                    const t = list.dropTarget(scenePos)
+                    dragOver = t ? t.gid : ""
+                    if (t && t.gid === dragFrom) {
+                        dragBefore = t.before
+                        dragShown = (win.listGroups.find(g => g.gid === t.gid)?.servers ?? []).map(s => s.name)
+                    }
+                    return
+                }
                 const q = bg.mapToItem(sections, dragAt.x, dragAt.y)
                 const it = sections.groupAt(q.x, q.y)
                 dragOver = it && it.gid !== undefined && it.visible ? it.gid : ""
@@ -155,7 +163,8 @@ Scope {
                 const to = dragOver, name = dragName, from = dragFrom
                 const move = name !== "" && to !== "" && to !== from
                 // dropped among the cards of its own group: that's its place from now on
-                const place = reordering && dragBefore !== name
+                // (in the list only while no label sorts it)
+                const place = reordering && dragBefore !== name && (ServerStore.view !== "list" || ServerStore.listSort.key === "")
                 ghost.finish(move || place)
                 if (move) ServerStore.dropOn(name, from, to)
                 else if (place) ServerStore.placeIn(to, name, dragBefore, dragShown)
@@ -178,6 +187,8 @@ Scope {
                 if (ServerStore.selecting && !ServerStore.get(name)?.archived) { ServerStore.toggleSelected(name); return }
                 if (drawer.open && drawer.name === name) drawer.hide(); else drawer.show(name)
             }
+            // "Update group 2 now" on a held task, Retry: the confirmation again for those
+            function updateNames(names) { updateDialog.start("all", names) }
             // ── Select mode ──
             readonly property var shownActive: ServerStore.active.filter(s => win.shown(s))
             function startSelecting(name) {
@@ -267,27 +278,39 @@ Scope {
             function count(f) { return ServerStore.active.filter(s => passes(s, f)).length }
             // what needs attention, worst first, in words: the chips under the header (each one
             // filters) and the header's line
-            readonly property var needs: [
-                { id: "offline", icon: "󰅛", one: "offline", many: "offline", tone: Colors.textSecondary },
-                { id: "failing", icon: "󰀦", one: "failing check", many: "with failing checks", tone: Colors.red },
-                { id: "reboot", icon: "󰜉", one: "needs a reboot", many: "need a reboot", tone: Colors.warning, tip: "Updated, waiting for a reboot (nothing is broken)" },
-                { id: "updates", icon: "󰚰", one: "has updates", many: "have updates", tone: Colors.orange },
-                { id: "restart", icon: "󰜉", one: "waits for a restart", many: "wait for a restart", tone: Colors.orange, tip: "New images are downloaded, the containers still run the old ones" }
-            ].map(x => Object.assign({ n: win.count(x.id) }, x)).filter(x => x.n > 0)
+            readonly property var needDefs: [
+                { id: "offline", icon: "󰅛", menu: "Offline" },
+                { id: "failing", icon: "󰀦", menu: "Failing checks" },
+                { id: "critical", icon: "󰒃", menu: "Security or reboot", tip: "Security updates waiting, or a reboot needed" },
+                { id: "reboot", icon: "󰜉", menu: "Need a reboot", tip: "Updated, waiting for a reboot (nothing is broken)" },
+                { id: "updates", icon: "󰚰", menu: "Have updates" },
+                { id: "restart", icon: "󰜉", menu: "Wait for a restart", tip: "New images are downloaded, the containers still run the old ones" }
+            ]
+            readonly property var needs: needDefs.map(x => Object.assign({ n: win.count(x.id) }, x)).filter(x => x.n > 0)
             readonly property int nUpdates: count("updates")
-            readonly property string statusLine: {
-                const n = ServerStore.active.length
-                if (n === 0) return ""
-                const when = ServerStore.lastScan ? "last scan " + Format.hm(ServerStore.lastScan) + " (" + Format.ago(ServerStore.lastScan) + ")" : ""
-                if (!ServerStore.lastScan) return n + (n === 1 ? " server" : " servers") + ", not scanned yet"
-                if (needs.length === 0) return (n === 1 ? "It is" : "All " + n + " are") + " up to date and healthy  ·  " + when
-                return needs.slice(0, 3).map(x => x.n + " " + (x.n === 1 ? x.one : x.many)).join("  ·  ") + (needs.length > 3 ? "  ·  …" : "") + "  ·  " + when
+            // the header's filter menu: All, then what needs attention (with how many); a filter
+            // that is on although nothing matches any more stays listed with 0
+            readonly property var filters: {
+                const out = [{ key: "all", label: "All", icon: "󰒋", count: ServerStore.active.length, tip: "" }]
+                for (const x of needs) out.push({ key: x.id, label: x.menu, icon: x.icon, count: x.n, tip: x.tip ?? "" })
+                if (filter !== "all" && !needs.some(x => x.id === filter)) {
+                    const d = needDefs.find(x => x.id === filter)
+                    out.push({ key: filter, label: d ? d.menu : filter, icon: d ? d.icon : "󰅖", count: 0, tip: "Nothing left here" })
+                }
+                return out
             }
-            // one primary action: update when something is waiting, else scan
-            readonly property bool wantsUpdate: (ServerStore.selecting && ServerStore.selection.length > 0) || nUpdates > 0
-            // a narrow window: the header keeps what is needed most, the rest is in its menu
-            readonly property bool compact: width / zoomArea.zoom < 1060
+            readonly property var updateTargets: ServerStore.active.filter(s => passes(s, "updates")).map(s => s.name)
             readonly property bool searching: query.trim() !== "" || filter !== "all"
+            // the list: the same groups, filtered, as one table
+            readonly property var listGroups: {
+                const keep = s => win.shown(s)
+                const out = ServerStore.groups.map(g => ({ gid: g.id, title: g.name, icon: g.icon, editable: true,
+                    servers: ServerStore.sorted(ServerStore.active.filter(s => s.groups.includes(g.id)), g.id).filter(keep) }))
+                out.push({ gid: "__ungrouped", title: ServerStore.groups.length ? "Ungrouped" : "Servers", icon: "󰒋", editable: false,
+                    servers: ServerStore.sorted(ServerStore.active.filter(s => !s.groups.some(g => ServerStore.groupMap[g])), "__ungrouped").filter(keep) })
+                out.push({ gid: "__archived", title: "Archived", icon: "󰀼", editable: false, servers: ServerStore.archived.filter(keep) })
+                return out.filter(g => g.servers.length > 0 || (g.editable && !win.searching))
+            }
             readonly property int matches: ServerStore.servers.filter(s => shown(s)).length
 
             // ── menus ──
@@ -301,8 +324,7 @@ Scope {
                     e.push({ icon: "󰖟", label: "Open " + l.name, run: () => ServerStore.openUrl(l.url) })
                 e.push({ sep: true })
                 if (!s.archived) {
-                    e.push({ icon: "󰑓", label: "Scan + health checks", run: () => ServerRuns.scanAll([s.name]) })
-                    e.push({ icon: "󰓙", label: "Health checks only", run: () => ServerRuns.start("check", [s.name], {}, "alongside") })
+                    e.push({ icon: "󰑓", label: "Scan", run: () => ServerRuns.scanAll([s.name]) })
                     e.push({ icon: "󰚰", label: "Update…", run: () => updateDialog.start("all", [s.name]) })
                     e.push({ icon: "󰆍", label: "Run command…", run: () => commandDialog.start([s.name]) })
                     e.push({ icon: "󰜉", label: "Reboot…", run: () => win.askReboot(s) })
@@ -321,14 +343,28 @@ Scope {
                     "Delete", () => { drawer.hide(); ServerStore.removeAnimated(s.name) }) })
                 menu.show(item, x, y, s.name, e)
             }
+            // a group's one menu: its servers' actions first, then the group itself
+            // (Ungrouped has only the first part)
+            function groupNames(gid) {
+                const all = gid === "__ungrouped" ? ServerStore.active.filter(s => !s.groups.some(x => ServerStore.groupMap[x]))
+                                                  : ServerStore.active.filter(s => s.groups.includes(gid))
+                return all.filter(s => win.shown(s)).map(s => s.name)
+            }
             function groupMenu(g, item, x, y) {
                 const i = ServerStore.groups.findIndex(x => x.id === g.id)
+                const names = groupNames(g.id)
+                const waiting = names.filter(n => updateDialog.needs(n, "all"))
+                const real = i >= 0
                 menu.show(item, x, y, g.name, [
-                    { icon: "󰏫", label: "Rename / icon…", run: () => groupDialog.start(g) },
-                    { icon: "󰁝", label: "Move up", run: () => ServerStore.moveGroup(g.id, -1), disabled: i === 0 },
-                    { icon: "󰁅", label: "Move down", run: () => ServerStore.moveGroup(g.id, 1), disabled: i === ServerStore.groups.length - 1 },
-                    { sep: true },
-                    { icon: "󰆴", label: "Delete group…", danger: true, run: () => confirm.ask("Delete the group " + g.name + "?",
+                    { icon: "󰚰", label: waiting.length ? "Update this group…  ·  " + waiting.length + (waiting.length === 1 ? " server" : " servers") : "Update this group…  ·  nothing waits",
+                      run: () => updateDialog.start("all", names), disabled: names.length === 0 || waiting.length === 0 },
+                    { icon: "󰑓", label: "Scan this group", run: () => ServerRuns.scanAll(names), disabled: names.length === 0 },
+                    { sep: true, disabled: !real },
+                    { icon: "󰏫", label: "Rename / icon…", run: () => groupDialog.start(g), disabled: !real },
+                    { icon: "󰁝", label: "Move up", run: () => ServerStore.moveGroup(g.id, -1), disabled: !real || i === 0 },
+                    { icon: "󰁅", label: "Move down", run: () => ServerStore.moveGroup(g.id, 1), disabled: !real || i === ServerStore.groups.length - 1 },
+                    { sep: true, disabled: !real },
+                    { icon: "󰆴", label: "Delete group…", danger: true, disabled: !real, run: () => confirm.ask("Delete the group " + g.name + "?",
                         "Its servers stay; they just aren't in this group anymore.", "Delete group", () => ServerStore.deleteGroup(g.id)) }
                 ].filter(x => !x.disabled))
             }
@@ -352,13 +388,13 @@ Scope {
                             if (event.key === Qt.Key_Escape && ServerStore.selecting) { ServerStore.selecting = false; event.accepted = true; return }
                             const ctrl = event.modifiers & Qt.ControlModifier
                             if (ctrl && event.key === Qt.Key_A) { ServerStore.selecting = true; ServerStore.selectOnly(win.shownActive.map(s => s.name)); event.accepted = true; return }
-                            if (ctrl && event.key === Qt.Key_F || event.key === Qt.Key_Slash) search.forceActiveFocus()
+                            if (ctrl && event.key === Qt.Key_F || event.key === Qt.Key_Slash) { win.page = "servers"; header.focusSearch() }
                             else if (ctrl && event.key === Qt.Key_N) editor.start(null)
                             else if (ctrl && event.key === Qt.Key_G) groupDialog.start(null)
                             else if (event.key === Qt.Key_F5) ServerStore.probe()
                             else if (ctrl && event.key === Qt.Key_R) ServerRuns.scanAll()
-                            else if (ctrl && event.key === Qt.Key_L) win.showRun = !win.showRun
-                            else if (event.key === Qt.Key_Escape && win.searching) { search.text = ""; win.filter = "all" }
+                            else if (ctrl && event.key === Qt.Key_L) win.page = win.page === "activity" ? "servers" : "activity"
+                            else if (event.key === Qt.Key_Escape && win.searching) { win.query = ""; win.filter = "all" }
                             else return
                             event.accepted = true
                         }
@@ -369,135 +405,59 @@ Scope {
                         anchors.margins: Tokens.space.s16
                         spacing: Tokens.space.s12
 
-                        AppHeader {
+                        // header C: one line (search, Servers / Activity, the filter menu, cards / list,
+                        // Scan, Update, +, More)
+                        ServersHeader {
+                            id: header
                             Layout.fillWidth: true
-                            title: "Servers"
-                            // what needs attention, in words (never wrapped: it shortens when the window is narrow)
-                            subtitle: win.statusLine
-                            wrapSubtitle: false
-                            Segmented {
-                                small: true
-                                accessibleName: "View"
-                                options: [{ label: "", icon: "󰕰", value: "cards" }, { label: "", icon: "󰕲", value: "list" }]
-                                value: ServerStore.view
-                                onEdited: v => ServerStore.setPref("view", v)
-                            }
-                            IconButton {
-                                icon: "󰑓"
-                                tooltip: "Check who's online  (F5)"
-                                busy: ServerStore.probing
-                                onClicked: ServerStore.probe()
-                            }
-                            IconButton {
-                                icon: "󰦪"
-                                tooltip: ServerRuns.busyRuns.length > 1 ? ServerRuns.busyRuns.length + " runs going: show them  (Ctrl+L)" : ServerRuns.anyBusy ? "Running: show what it does  (Ctrl+L)" : "Last run  (Ctrl+L)"
-                                interactive: ServerRuns.run !== null
-                                active: win.showRun && !ServerRuns.dismissed
-                                busy: ServerRuns.anyBusy && !win.showRun
-                                // (a finished run that went away by itself comes back with this)
-                                onClicked: { if (ServerRuns.dismissed) { ServerRuns.dismissed = false; win.showRun = true } else win.showRun = !win.showRun }
-                            }
-                            ActionButton {
-                                icon: "󰑓"
-                                text: ServerRuns.running("scan") ? "Scanning…" : ServerRuns.running("check") ? "Checking…" : "Scan"
-                                variant: !win.wantsUpdate && !ServerRuns.anyBusy && ServerStore.active.length > 0 ? "primary" : "default"
-                                busy: ServerRuns.running("scan") || ServerRuns.running("check")
-                                tooltip: "Scan every server for updates, then run the health checks  (Ctrl+R)"
-                                onClicked: ServerRuns.scanAll()
-                            }
-                            IconButton {
-                                icon: "󰄲"
-                                tooltip: ServerStore.selecting ? "Done selecting  (Esc)" : "Select servers: then update, scan or run a command on just those  (Ctrl+A: all shown)"
-                                active: ServerStore.selecting
-                                onClicked: ServerStore.selecting = !ServerStore.selecting
-                            }
-                            ActionButton {
-                                icon: "󰚰"
-                                // says what it will take: "Update 3 servers…"; nothing waiting: it rests
-                                text: ServerStore.selecting && ServerStore.selection.length ? "Update " + ServerStore.selection.length + " selected…"
-                                    : win.nUpdates > 0 ? "Update " + win.nUpdates + (win.nUpdates === 1 ? " server…" : " servers…")
-                                    : ServerRuns.running("update") ? "Updating…" : "Update"
-                                variant: win.wantsUpdate ? "primary" : "default"
-                                interactive: win.wantsUpdate
-                                tooltip: win.wantsUpdate ? "Choose what gets updated and see what it does, before anything starts" : "Nothing to update at the last scan"
-                                onClicked: win.updateButton(this)
-                            }
-                            ActionButton { visible: !win.compact; icon: "󰉋"; text: "New group"; onClicked: groupDialog.start(null) }
-                            IconButton {
-                                icon: "󰇘"
-                                tooltip: "Run command, import, export, settings"
-                                onClicked: menu.show(this, width / 2, height, "Servers", [
-                                    { icon: "󰆍", label: "Run a command…", run: () => commandDialog.start([]) },
-                                    { icon: "󰉋", label: "New group…", run: () => groupDialog.start(null), hide: !win.compact },
-                                    { sep: true },
-                                    { icon: "󰋚", label: "Past updates…", run: () => historyDialog.start("") },
-                                    { sep: true },
-                                    { icon: "󰋺", label: "Import…", run: () => transfer.start("import") },
-                                    { icon: "󰈝", label: "Export…", run: () => transfer.start("export") },
-                                    { sep: true },
-                                    { icon: "󰒓", label: "Settings", run: () => Panels.call("settings", "openPage", "servers") }
-                                ].filter(x => !x.hide))
-                            }
-                            ActionButton { visible: !win.compact; icon: "󰐕"; text: "Add server"; tooltip: "Ctrl+N"; onClicked: editor.start(null) }
-                            IconButton { visible: win.compact; icon: "󰐕"; tooltip: "Add server  (Ctrl+N)"; onClicked: editor.start(null) }
-                        }
-
-                        // search + quick filters
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.space.s10
-                            SearchField {
-                                id: search
-                                Layout.preferredWidth: win.compact ? 220 : 340
-                                placeholderText: win.compact ? "Search  (Ctrl+F)" : "Search servers, groups, tags, notes  (Ctrl+F)"
-                                onTextChanged: win.query = text
-                                Keys.onEscapePressed: { text = ""; keys.forceActiveFocus() }
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: Tokens.space.s6
-                                FilterChip {
-                                    icon: "󰒋"
-                                    text: "All " + ServerStore.active.length
-                                    checked: win.filter === "all"
-                                    onToggled: win.filter = "all"
+                            menu: menu
+                            page: win.page
+                            query: win.query
+                            filter: win.filter
+                            filters: win.filters
+                            view: ServerStore.view
+                            sortMode: ServerStore.sortMode
+                            activeCount: ServerRuns.activeCount
+                            updateCount: win.nUpdates
+                            updateNames: ServerStore.selecting && ServerStore.selection.length ? ServerStore.selection : win.updateTargets
+                            selecting: ServerStore.selecting
+                            selectedCount: ServerStore.selecting ? ServerStore.selection.length : 0
+                            scanning: ServerRuns.running("scan")
+                            probing: ServerStore.probing
+                            lastScan: ServerStore.lastScan > 0 ? "last scan " + ServerStore.ago(ServerStore.lastScan) : ""
+                            onSearchClosed: keys.forceActiveFocus()
+                            onPageRequested: p => win.page = p
+                            onQueryEdited: t => { win.query = t; if (t !== "") win.page = "servers" }
+                            onFilterPicked: k => { win.filter = k; win.page = "servers" }
+                            onSortPicked: m => ServerStore.setPref("sort", m)
+                            onViewPicked: v => { ServerStore.setPref("view", v); win.page = "servers" }
+                            onScanRequested: ServerRuns.scanAll()
+                            onUpdateRequested: item => win.updateButton(item)
+                            onAddRequested: editor.start(null)
+                            onMoreRequested: key => {
+                                switch (key) {
+                                case "probe": ServerStore.probe(); break
+                                case "select": ServerStore.selecting = !ServerStore.selecting; if (ServerStore.selecting) win.page = "servers"; break
+                                case "newGroup": groupDialog.start(null); break
+                                case "command": commandDialog.start([]); break
+                                case "history": historyDialog.start(""); break
+                                case "import": transfer.start("import"); break
+                                case "export": transfer.start("export"); break
+                                case "settings": Panels.call("settings", "openPage", "servers"); break
                                 }
-                                Repeater {
-                                    model: win.needs
-                                    FilterChip {
-                                        required property var modelData
-                                        icon: modelData.icon
-                                        text: modelData.n + " " + (modelData.n === 1 ? modelData.one : modelData.many)
-                                        tooltip: modelData.tip ?? ""
-                                        checked: win.filter === modelData.id
-                                        onToggled: win.filter = win.filter === modelData.id ? "all" : modelData.id
-                                    }
-                                }
-                                // the filter that is on although nothing matches any more (it emptied while you looked)
-                                FilterChip {
-                                    visible: win.filter !== "all" && !win.needs.some(x => x.id === win.filter)
-                                    icon: "󰅖"; text: "Nothing left here"; checked: true
-                                    onToggled: win.filter = "all"
-                                }
-                            }
-                            Segmented {
-                                small: true
-                                accessibleName: "Order of the servers"
-                                options: [{ label: "Worst first", value: "worst" }, { label: "My order", value: "mine" }]
-                                value: ServerStore.sortMode
-                                onEdited: v => ServerStore.setPref("sort", v)
                             }
                         }
 
                         // (the order of the cards: what needs attention first, or the one I dragged them into)
                         // Select mode: what's ticked, and what to do with it
                         Item {
+                            readonly property bool on: ServerStore.selecting && win.page === "servers"
                             Layout.fillWidth: true
-                            Layout.preferredHeight: ServerStore.selecting ? selBar.implicitHeight : 0
-                            Layout.topMargin: ServerStore.selecting ? 0 : -Tokens.space.s12
+                            Layout.preferredHeight: on ? selBar.implicitHeight : 0
+                            Layout.topMargin: on ? 0 : -Tokens.space.s12
                             visible: Layout.preferredHeight > 0.5
                             clip: true
-                            opacity: ServerStore.selecting ? 1 : 0
+                            opacity: on ? 1 : 0
                             Behavior on Layout.preferredHeight { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                             Behavior on Layout.topMargin { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                             Behavior on opacity { NumberAnimation { duration: Anim.fast } }
@@ -521,18 +481,18 @@ Scope {
                                         color: Colors.ink; font.pixelSize: Tokens.font.body; font.bold: true; font.family: Properties.fontFamily
                                     }
                                     Item { implicitWidth: Tokens.space.s6 }
-                                    ActionButton { implicitHeight: 28; variant: "ghost"; text: "All shown"; tooltip: "Ctrl+A"; onClicked: ServerStore.selectOnly(win.shownActive.map(s => s.name)) }
-                                    ActionButton { implicitHeight: 28; variant: "ghost"; text: "With updates"
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; variant: "ghost"; text: "All shown"; tooltip: "Ctrl+A"; onClicked: ServerStore.selectOnly(win.shownActive.map(s => s.name)) }
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; variant: "ghost"; text: "With updates"
                                                    onClicked: ServerStore.selectOnly(win.shownActive.filter(s => updateDialog.needs(s.name, "all")).map(s => s.name)) }
-                                    ActionButton { implicitHeight: 28; variant: "ghost"; text: "Clear"; interactive: ServerStore.selection.length > 0; onClicked: ServerStore.selectOnly([]) }
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; variant: "ghost"; text: "Clear"; interactive: ServerStore.selection.length > 0; onClicked: ServerStore.selectOnly([]) }
                                     Item { Layout.fillWidth: true }
-                                    ActionButton { implicitHeight: 28; icon: "󰑓"; text: "Scan"; interactive: ServerStore.selection.length > 0
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; icon: "󰑓"; text: "Scan"; interactive: ServerStore.selection.length > 0
                                                    onClicked: ServerRuns.scanAll(ServerStore.selection.slice()) }
-                                    ActionButton { implicitHeight: 28; icon: "󰆍"; text: "Command…"; interactive: ServerStore.selection.length > 0
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; icon: "󰆍"; text: "Command…"; interactive: ServerStore.selection.length > 0
                                                    onClicked: commandDialog.start(ServerStore.selection.slice()) }
-                                    ActionButton { implicitHeight: 28; icon: "󰚰"; text: "Update…"; variant: "primary"; interactive: ServerStore.selection.length > 0
+                                    ActionButton { implicitHeight: Tokens.size.controlSmall; icon: "󰚰"; text: "Update…"; variant: "primary"; interactive: ServerStore.selection.length > 0
                                                    onClicked: updateDialog.start("custom", ServerStore.selection) }
-                                    IconButton { implicitWidth: 28; implicitHeight: 28; icon: "󰅖"; tooltip: "Done  (Esc)"; onClicked: ServerStore.selecting = false }
+                                    IconButton { implicitWidth: Tokens.size.controlSmall; implicitHeight: Tokens.size.controlSmall; icon: "󰅖"; tooltip: "Done  (Esc)"; onClicked: ServerStore.selecting = false }
                                 }
                             }
                         }
@@ -553,6 +513,36 @@ Scope {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
 
+                          // the Activity page: every running task, live, and what finished
+                          ActivityPage {
+                              id: activity
+                              anchors.fill: parent
+                              readonly property bool on: win.page === "activity"
+                              visible: opacity > 0.01
+                              enabled: on
+                              opacity: on ? 1 : 0
+                              transform: Translate { y: activity.on ? 0 : Tokens.space.s8; Behavior on y { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } } }
+                              Behavior on opacity { NumberAnimation { duration: Anim.normal; easing.type: activity.on ? Anim.standard : Anim.exit } }
+                              onAbortRequested: id => win.abortRun(id)
+                              onRetryRequested: names => win.updateNames(names)
+                              onUpdateRequested: names => win.updateNames(names)
+                              onLogRequested: (t, f) => logDialog.start(t, f)
+                              onContainerLogRequested: (n, c) => ServerStore.containerLog(n, c)
+                              onDetailsRequested: n => drawer.show(n)
+                              onHistoryRequested: historyDialog.start("")
+                          }
+
+                          // the Servers page
+                          Item {
+                            id: serversPage
+                            anchors.fill: parent
+                            readonly property bool on: win.page === "servers"
+                            visible: opacity > 0.01
+                            enabled: on
+                            opacity: on ? 1 : 0
+                            transform: Translate { y: serversPage.on ? 0 : Tokens.space.s8; Behavior on y { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } } }
+                            Behavior on opacity { NumberAnimation { duration: Anim.normal; easing.type: serversPage.on ? Anim.standard : Anim.exit } }
+
                             EmptyState {
                                 anchors.centerIn: parent
                                 visible: ServerStore.loaded && ServerStore.servers.length === 0
@@ -568,13 +558,13 @@ Scope {
                                 icon: "󰍉"
                                 text: "No matching servers"
                                 actionText: "Clear the search"
-                                onAction: { search.text = ""; win.filter = "all" }
+                                onAction: { win.query = ""; win.filter = "all" }
                             }
 
                             Flickable {
                                 id: flick
                                 anchors.fill: parent
-                                contentHeight: sections.implicitHeight + Tokens.space.s16
+                                contentHeight: (ServerStore.view === "list" ? list.implicitHeight : sections.implicitHeight) + Tokens.space.s16
                                 clip: true
                                 // a mouse drag moves a card onto a group (wheel / touchpad / scrollbar scroll)
                                 interactive: false
@@ -587,9 +577,33 @@ Scope {
                                 // servers listed downwards; what doesn't fit next to each other
                                 // wraps into the next row. Placed by hand, so a fold, a filter, a
                                 // drag or the details pane opening moves every column smoothly.
+                                // the list: one table over the full width, grouped, labels sort
+                                ServerList {
+                                    id: list
+                                    readonly property bool on: ServerStore.view === "list"
+                                    width: flick.width - Tokens.space.s14
+                                    visible: opacity > 0.01
+                                    enabled: on
+                                    opacity: on ? 1 : 0
+                                    Behavior on opacity { NumberAnimation { duration: Anim.normal; easing.type: list.on ? Anim.standard : Anim.exit } }
+                                    groups: win.listGroups
+                                    dragName: win.dragName
+                                    onEdit: s => win.details(s.name)
+                                    onRowMenu: (s, item, x, y) => win.cardMenu(s, item, x, y)
+                                    onGroupMenu: (gid, item, x, y) => win.groupMenu(ServerStore.groupMap[gid] ?? { id: gid, name: gid === "__archived" ? "Archived" : "Ungrouped" }, item, x, y)
+                                    onUpdateRequested: (names, item) => win.updateMenu(item, item.width / 2, item.height, names)
+                                    onRowDragStarted: (s, p, g) => win.dragStart(s, win.listGroups.find(x => x.servers.some(y => y.name === s.name))?.gid ?? "", p, g)
+                                    onRowDragMoved: p => win.dragMove(p)
+                                    onRowDragEnded: win.dragEnd()
+                                }
                                 Item {
                                     id: sections
-                                    width: flick.width - 14
+                                    readonly property bool on: ServerStore.view !== "list"
+                                    visible: opacity > 0.01
+                                    enabled: on
+                                    opacity: on ? 1 : 0
+                                    Behavior on opacity { NumberAnimation { duration: Anim.normal; easing.type: sections.on ? Anim.standard : Anim.exit } }
+                                    width: flick.width - Tokens.space.s14
                                     implicitHeight: contentH
                                     readonly property real gap: Tokens.space.s14
                                     readonly property real minColumn: 300
@@ -714,6 +728,7 @@ Scope {
                                         animateMoves: !drawer.resizing
                                         onEdit: s => win.details(s.name)
                                         onCardMenu: (s, item, x, y) => win.cardMenu(s, item, x, y)
+                                        onGroupMenu: (item, x, y) => win.groupMenu({ id: gid, name: title }, item, x, y)
                                         onUpdateRequested: (names, item) => win.updateMenu(item, item.width / 2, item.height, names)
                                     }
                                     GroupSection {
@@ -739,6 +754,7 @@ Scope {
                                     }
                                 }
                             }
+                          }
                         }
                             ServerDrawer {
                                 id: drawer
@@ -764,22 +780,8 @@ Scope {
                                     names.join(", ") + "\n" + (names.length === 1 ? "It goes" : "They go") + " down for a moment and come back on the new image. Health checks run before and after"
                                     + (s.guest && !s.noSnapshot && ServerStore.snapshotMode !== "off" ? ", and a snapshot is taken on " + s.guest.node + " first" : "") + ". The server itself isn't rebooted.",
                                     "Restart", () => ServerRuns.start("update", [s.name], { only: "containers", restartPulled: true, reboot: "none",
-                                                                                           containers: names.map(n => s.name + ":" + n) }, "alongside"))
+                                                                                           containers: names.map(n => s.name + ":" + n) }))
                             }
-                        }
-
-                        RunPanel {
-                            Layout.fillWidth: true
-                            open: win.showRun
-                            onCloseRequested: win.showRun = false
-                            onOpenRequested: win.showRun = true
-                            onAbortRequested: win.abortRun()
-                            onRetryRequested: names => updateDialog.start(ServerRuns.run?.opts?.only === "security" ? "security" : "all", names)
-                            onLogRequested: (t, f) => logDialog.start(t, f)
-                            onContainerLogRequested: (n, c) => ServerStore.containerLog(n, c)
-                            onDetailsRequested: n => drawer.show(n)
-                            onHistoryRequested: historyDialog.start("")
-                            maxHeight: Math.max(240, win.height / zoomArea.zoom - 320)
                         }
                     }
 
@@ -812,7 +814,7 @@ Scope {
                             anchors.fill: parent
                             radius: Tokens.radius.lg
                             color: Colors.alpha(Colors.background, 0.95)
-                            border.width: 1.5
+                            border.width: Tokens.border.control
                             border.color: win.dragOver !== "" && win.dragOver !== win.dragFrom ? Colors.accent : Properties.cardBorder
                             Behavior on border.color { ColorAnimation { duration: Anim.fast } }
                         }
@@ -837,7 +839,7 @@ Scope {
                         id: historyDialog
                         anchors.fill: parent
                         onLogRequested: (t, f) => logDialog.start(t, f)
-                        onCheckRequested: n => ServerRuns.start("check", [n], {}, "alongside")
+                        onCheckRequested: n => ServerRuns.scanAll([n])
                         onContainerLogRequested: (n, c) => ServerStore.containerLog(n, c)
                         onDetailsRequested: n => { historyDialog.close(); drawer.show(n) }
                     }

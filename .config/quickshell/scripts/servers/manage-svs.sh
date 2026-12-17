@@ -27,7 +27,6 @@ NO_REBOOT_SERVERS=()
 NO_SNAPSHOT_SERVERS=()
 EXCLUDE_CONTAINERS=()
 WAVES=()
-MAX_PARALLEL=4
 STOP_ON_FAILURE=yes
 CHECK_TIMEOUT=10
 VERIFY_TIMEOUT=300
@@ -64,14 +63,18 @@ for lib in ui checks snapshot report parallel servers json; do
 done
 
 TS=$(date +%Y%m%d_%H%M)
-# Names of this run's log and report: to the second, and unique when two runs start
-# in the same one (several updates can run side by side)
-RUN_TAG=$(date +%Y%m%d_%H%M%S)
+# Names of this run's log and report: to the second plus the process id, so two runs
+# started in the same second never share a log or report (runs go side by side):
+# <YYYYmmdd_HHMMSS>-<pid>, e.g. logs/20261217_183101-48213-update.log
+RUN_TAG=$(date +%Y%m%d_%H%M%S)-$$
 LOCK_DIR="$DATA_DIR/state/locks"
 mkdir -p "$LOCK_DIR"
 SNAP_NAME="svsupd_$TS"
 ROLLBACK_TAG="${TS/_/-}"
-RUN_DIR=$(mktemp -d)
+# the run's control folder (abort / answer files, worker results): in the user's runtime
+# folder, never /tmp. Without XDG_RUNTIME_DIR (cron) the usual /run/user/<uid> is used.
+[ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }
+RUN_DIR=$(mktemp -d -p "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set (the run folder lives there)}" svs.XXXXXXXX) || exit 1
 trap 'rm -rf "$RUN_DIR"' EXIT
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new
@@ -258,24 +261,50 @@ select_reboot_mode() {
 declare -A REACHABLE OS_PENDING SEC_PENDING CT_PENDING REBOOT_PENDING IS_PROXMOX PM_OF SEL_OS SEL_CT CT_PLAIN PLAIN_PENDING SEL_PLAIN AIO_PENDING SEL_AIO
 
 # Scan servers in parallel (pending packages, new container images, reboot needed).
-# Raw results land in $RUN_DIR/scan.<server>
+# Raw results land in $RUN_DIR/scan.<server>; the remote side's STEP lines become step
+# events as they come (an update shows only its "look" step), its stderr goes live into
+# the server's own log. Each server's scan is merged into state/last-scan.json as soon
+# as it is done; with --checks its health checks follow right away (scan_checks).
 scan_servers() {
   local s
   say 8 "Scanning $# server(s)$([ "$SCAN_PULL" = yes ] && echo " — this pulls new container images and can take a few minutes")..."
   for s in "$@"; do
     (
       echo "$BASHPID" > "$RUN_DIR/scanpid.$s"
-      remote "$s" scan $([ "$SCAN_PULL" = yes ] && echo pull) > "$RUN_DIR/scan.$s" 2> "$RUN_DIR/scan.$s.err"
-      rc=$?
+      slog=$(server_log "$s")
+      if [ "$RUN_MODE" = scan ]; then
+        hold_enter "$s" || exit 0           # aborted while it waited: the main loop reports it
+        step "$s" 1
+      else
+        step "$s" 1                       # the update's "look"
+      fi
+      remote "$s" scan $([ "$SCAN_PULL" = yes ] && echo pull) 2>> "$slog" | while IFS= read -r line; do
+        case "$line" in
+          STEP\|*)
+            echo "$line" >> "$slog"
+            if [ "$RUN_MODE" = scan ]; then
+              IFS='|' read -r _ n st <<< "$line"
+              [ "$st" = skip ] || st=now
+              [[ "$n" =~ ^[2-4]$ ]] && step "$s" "$n" "${st:-now}"
+            fi
+            ;;
+          *) printf '%s\n' "$line" ;;
+        esac
+      done > "$RUN_DIR/scan.$s"
+      rc=${PIPESTATUS[0]}
       aborted "$s" && exit 0            # its ssh was killed: the main loop reports it
-      if [ $rc -eq 255 ]; then
-        echo "UNREACHABLE|$(tail -n1 "$RUN_DIR/scan.$s.err")" > "$RUN_DIR/scan.$s"
+      if [ "$rc" -eq 255 ]; then
+        echo "UNREACHABLE|$(grep -v '^STEP|' "$slog" | grep . | tail -n1)" > "$RUN_DIR/scan.$s"
         say 1 "  ✗ $s unreachable"
       else
         say 8 "  ✓ $s"
       fi
-      scan_json "$s" "$RUN_DIR/scan.$s" > "$RUN_DIR/scanjson.$s"
+      [ "$RUN_MODE" = scan ] && steps_rest "$s" 2 4
+      scan_json "$s" "$RUN_DIR/scan.$s" > "$RUN_DIR/scanjson.$s.tmp" && mv "$RUN_DIR/scanjson.$s.tmp" "$RUN_DIR/scanjson.$s"
       [ "$JSON" = 1 ] && cat "$RUN_DIR/scanjson.$s" >&3
+      # the latest scan of every server, for the Servers app (state/last-scan.json)
+      state_merge last-scan.json "$RUN_DIR/scanjson.$s"
+      [ "$WITH_CHECKS" = 1 ] && [ "$RUN_MODE" = scan ] && scan_checks "$s"
     ) &
   done
   # wait for them; a server the user aborts (a scan that hangs) is cut off: its last
@@ -286,7 +315,7 @@ scan_servers() {
       if aborted "$s" && [ -s "$RUN_DIR/scanpid.$s" ] && [ ! -e "$RUN_DIR/scanjson.$s" ]; then
         p=$(cat "$RUN_DIR/scanpid.$s")
         rm -f "$RUN_DIR/scanpid.$s"
-        pkill -TERM -P "$p" 2>/dev/null
+        kill_tree "$p"
         say 3 "  ⊘ $s aborted"
         emit --arg s "$s" '{event: "aborted", server: $s}'
       fi
@@ -294,10 +323,29 @@ scan_servers() {
     sleep 1
   done
   wait
-  # the latest scan of every server, for the Servers app (state/last-scan.json)
-  local files=()
-  for s in "$@"; do [ -s "$RUN_DIR/scanjson.$s" ] && files+=("$RUN_DIR/scanjson.$s"); done
-  state_merge last-scan.json "${files[@]}"
+}
+
+# kill_tree <pid> — TERM every descendant of a process (not the process itself)
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1"); do
+    kill_tree "$c"
+    kill -TERM "$c" 2>/dev/null
+  done
+}
+
+# scan_checks <server> — scan --checks: its health checks right after its scan, unless an
+# update is changing it right now (then nothing is checked or kept, a log line says why)
+scan_checks() {
+  local s="$1"
+  if is_locked "server.$s"; then
+    step "$s" 5 skip
+    say 8 "  $s: health checks skipped, it is being updated right now"
+    return 0
+  fi
+  step "$s" 5
+  check_server "$s"
+  state_merge last-check.json "$RUN_DIR/checkjson.$s"
 }
 
 parse_scan() {
@@ -496,6 +544,7 @@ handle_reboot() {
   esac
 
   marker=$(boot_marker "$s")
+  [ -e "$RUN_DIR/step.$s.7" ] || step "$s" 7
   phase "rebooting"
   say 3 "Rebooting $s..."
   if ! remote "$s" reboot &>/dev/null; then
@@ -703,6 +752,7 @@ update_server() {
   }
 
   # 1. Baseline: whatever already fails now won't be blamed on the update
+  step "$s" 2
   phase "baseline checks"
   say 8 "Baseline health checks..."
   run_checks "$s" pre
@@ -725,7 +775,7 @@ update_server() {
   elif in_list "$s" "${NO_SNAPSHOT_SERVERS[@]}"; then
     # e.g. an LXC container with a bind mount: Proxmox can't snapshot it
     R_SNAP[$s]="off for this server"
-  elif phase "snapshot" && out=$(snap_create "$s"); then
+  elif step "$s" 3 && phase "snapshot" && out=$(snap_create "$s"); then
     R_SNAP[$s]=$SNAP_NAME
     say 2 "✓ Snapshot $SNAP_NAME taken"
   else
@@ -762,24 +812,29 @@ Without it there is no way back to before the update if something breaks (its co
   local ctmode late=0
   ctmode=$(ct_mode "$s")
   [ "$RESTART_PULLED" = 1 ] && ctmode=update
+  steps_rest "$s" 3 3
   if [ -n "${SEL_CT[$s]}${SEL_PLAIN[$s]}${SEL_AIO[$s]}" ]; then
-    [ -n "${SEL_CT[$s]}" ] && pull_images "$s"
+    if [ -n "${SEL_CT[$s]}" ]; then step "$s" 4; pull_images "$s"; fi
+    steps_rest "$s" 4 4
     if [ "$ctmode" = pull ] && [ -n "${SEL_CT[$s]}" ]; then
       mapfile -t payloads < <(printf '%s' "${SEL_CT[$s]}")
       r_add R_NOTES "$s" "new images downloaded, containers not restarted (this server's containers are \"pull only\"): $(for p in "${payloads[@]}"; do ct_name "$p"; done | paste -sd, | sed 's/,/, /g')"
       r_add R_NOTES "$s" "restart them when it suits you: $(basename "$0") update --servers $s --only containers --restart-pulled"
       SEL_CT[$s]=""               # nothing of them was touched: nothing to verify or roll back
     elif [ -n "${SEL_CT[$s]}" ] && [ "$REBOOT_MODE" = auto ] && reboot_allowed "$s" && { [ "${SEL_OS[$s]}" = 1 ] || [ "${REBOOT_PENDING[$s]}" = 1 ]; }; then
-      late=1
+      late=1                      # containers: inside the reboot step
     else
+      step "$s" 5
       update_containers "$s"
     fi
   fi
+  steps_rest "$s" 4 5
 
   # 4. System packages
   if [ "${SEL_OS[$s]}" = 1 ] && stop_here "the packages (containers are updated)"; then
     return
   elif [ "${SEL_OS[$s]}" = 1 ]; then
+    step "$s" 6
     local done_pkgs=${OS_PENDING[$s]} sec=()
     if [ "$ONLY" = security ] && [ "${PM_OF[$s]}" != pacman ]; then
       # just the security packages (Arch has no safe partial upgrade: full upgrade there)
@@ -804,18 +859,22 @@ Without it there is no way back to before the update if something breaks (its co
     fi
   fi
 
+  steps_rest "$s" 6 6
   # 5. Reboot if the update needs one
   if stop_here "the reboot check and the verification$([ "$late" = 1 ] && echo " (the containers are not updated yet)" || echo " (the update itself is done)")"; then return; fi
   if [ "$late" = 1 ]; then
     if [ "$(remote "$s" reboot-needed 2>/dev/null)" = "REBOOT|1" ]; then
       mapfile -t payloads < <(printf '%s' "${SEL_CT[$s]}")
+      step "$s" 7
+      phase "reboot: the containers are recreated on their new images with it"
       phase "stopping ${#payloads[@]} container(s) for the reboot"
       say 212 "Stopping ${#payloads[@]} container(s): they come back on the new images after the reboot..."
       remote "$s" ct-down "$ROLLBACK_TAG" "${payloads[@]}" 2>&1 | grep -v '^[A-Z]*|' | tee -a "$LOG_FILE"
       handle_reboot "$s"
       # also when the reboot was refused or the wait was cut short: they must come back
-      [ "${R_REBOOT[$s]}" = failed ] || update_containers "$s"
+      [ "${R_REBOOT[$s]}" = failed ] || { phase "recreating the containers on their new images"; update_containers "$s"; }
     else
+      step "$s" 5                 # no reboot needed after all: the containers now
       update_containers "$s"
       R_REBOOT[$s]="-"
     fi
@@ -823,9 +882,11 @@ Without it there is no way back to before the update if something breaks (its co
     handle_reboot "$s"
   fi
 
+  steps_rest "$s" 7 7
   # 6. Verify against the baseline
+  step "$s" 8
   phase "verifying"
-  say 8 "Verifying (waiting up to ${VERIFY_TIMEOUT}s for everything to come back)..."
+  say 8 "Verifying (waiting up to $([ "${R_REBOOT[$s]}" = rebooted ] && echo "$VERIFY_TIMEOUT_REBOOT" || echo "$VERIFY_TIMEOUT")s for everything to come back)..."
   local vrc
   problems=$(verify "$s")
   vrc=$?
@@ -876,6 +937,7 @@ Without it there is no way back to before the update if something breaks (its co
 run_update() {
   local s pending=() todo=()
   [ "$DRY_RUN" = 1 ] && RUN_MODE=scan || RUN_MODE=update
+  STEP_MODE=$RUN_MODE
   title "=== Server Update$([ "$DRY_RUN" = 1 ] && echo " (dry run — nothing will be changed)") ==="
 
   resolve_targets || return 1
@@ -936,11 +998,11 @@ run_update() {
     return
   fi
   build_waves "${todo[@]}"
-  emit --args '{event: "plan", waves: ($ARGS.positional | map(split(" ")))}' "${WAVE_LIST[@]}"
-  title "Plan (max $MAX_PARALLEL servers at once, next wave starts when the previous one is done)"
+  plan_json
+  title "Plan (every server of a wave at once, the next wave starts when the previous one is done)"
   local i
   for i in "${!WAVE_LIST[@]}"; do
-    say 8 "  Wave $((i + 1)): ${WAVE_LIST[$i]}"
+    say 8 "  $([ "$GROUP_COUNT" -gt 1 ] && echo "Group ${WAVE_LIST_GRP[$i]}, ")Wave $((i + 1)): ${WAVE_LIST[$i]}"
   done
   if use_gum && ! ask "Update ${#todo[@]} server(s) now?"; then
     say 1 "Cancelled."
@@ -955,6 +1017,7 @@ run_update() {
 run_check() {
   local s
   RUN_MODE=check
+  STEP_MODE=check
   title "=== Health Check ==="
   resolve_targets || return 1
   emit_start check
@@ -964,13 +1027,28 @@ run_check() {
   for s in "${TARGETS[@]}"; do
     R_ORDER+=("$s")
     (
-      check_server "$s"
+      LOG_FILE=$(server_log "$s")
+      if ! hold_enter "$s"; then
+        R_STATUS[$s]=aborted
+        r_add R_NOTES "$s" "aborted while it waited for other tasks to finish"
+      elif is_locked "server.$s"; then
+        # an update (or command) is changing it right now: a check would be a false red
+        # (same rule as scan --checks): nothing checked, nothing merged
+        step "$s" 1 skip
+        say 8 "  $s: health checks skipped, it is being updated right now"
+        R_STATUS[$s]=skipped
+        r_add R_NOTES "$s" "not checked: it is being updated right now"
+      else
+        step "$s" 1
+        check_server "$s"
+        # kept for the Servers app as soon as it is done (state/last-check.json)
+        state_merge last-check.json "$RUN_DIR/checkjson.$s"
+      fi
       save_result "$s" > "$RUN_DIR/checkres.$s.tmp" && mv "$RUN_DIR/checkres.$s.tmp" "$RUN_DIR/checkres.$s"
     ) &
   done
   wait
 
-  local events=()
   for s in "${TARGETS[@]}"; do
     if [ -f "$RUN_DIR/checkres.$s" ]; then
       # shellcheck source=/dev/null
@@ -979,9 +1057,7 @@ run_check() {
       R_STATUS[$s]=unhealthy
       r_add R_ISSUES "$s" "the health check ended unexpectedly"
     fi
-    [ -s "$RUN_DIR/checkjson.$s" ] && events+=("$RUN_DIR/checkjson.$s")
   done
-  state_merge last-check.json "${events[@]}"
   finish_report
 }
 
@@ -1241,7 +1317,8 @@ Usage: $(basename "$0") [command] [options]
 
 Commands (no command = interactive menu):
   update      scan for updates, then update only what has updates, verify, report
-  scan        show what would be updated (same as: update --dry-run)
+  scan        show what would be updated (same as: update --dry-run); --checks also runs
+              each server's health checks right after its scan
   check       run the health checks only, change nothing
   snapshots   list the pre-update snapshots and bulk-delete them (interactive picker;
               unattended: --delete [--older-than DAYS])
@@ -1279,7 +1356,16 @@ Options:
                       wave after a failure?) go out as "ask" events and wait for an answer
                       file; none within --ask-timeout SECONDS (default 1800): svs.conf decides
       --ids a,b       snapshots --delete --json: delete exactly these (node:tool:vmid:snapshot)
+      --checks        scan: each server's health checks right after its scan (skipped for a
+                      server that an update is changing right now)
   -h, --help          this help
+
+Running side by side (servers.json): every server of a wave starts at once, there is no
+cap. The waves of "waveGroups" run group by group: a later group is not started when a
+server of an earlier one failed or was rolled back (its servers end "held"). A second
+changing task on a server (an update, a command) waits for the first one unless
+policy.oneTaskPerServer is false. While a server with "holdOthers" is updated, every other
+task waits. Scans and checks may run at any time, also during an update.
 
 Examples:
   $(basename "$0") update --auto                  # nightly cron run
@@ -1305,6 +1391,7 @@ OLDER_THAN=0
 ONLY=""
 URL_ARG=""
 CT_PICK=""
+WITH_CHECKS=0
 RESTART_PULLED=0
 IDS=""
 FORCE=0
@@ -1321,6 +1408,7 @@ while [ $# -gt 0 ]; do
     --only) ONLY="$2"; shift ;;
     --containers) CT_PICK="$2"; shift ;;
     --restart-pulled) RESTART_PULLED=1 ;;
+    --checks) WITH_CHECKS=1 ;;
     --ids) IDS="$2"; shift ;;
     --older-than)
       OLDER_THAN="$2"
@@ -1368,6 +1456,7 @@ for s in "${PVE_KIND[@]}"; do IS_PROXMOX[$s]=1; done
 if [ "$COMMAND" = pve-pin ]; then run_pve_pin; exit $?; fi
 if [ "$COMMAND" = pve-info ]; then run_pve_info; exit $?; fi
 [ "$COMMAND" = scan ] && { COMMAND=update; DRY_RUN=1; }
+[ "$COMMAND" = update ] && [ "$DRY_RUN" = 1 ] || WITH_CHECKS=0    # --checks: scans only
 [ "$JSON" = 1 ] || ASK_JSON=0
 
 INTERACTIVE=0
@@ -1425,7 +1514,6 @@ if ! use_gum && [[ "$COMMAND" == ssh-copy || "$COMMAND" == connect ]]; then
 fi
 
 mkdir -p "$LOG_DIR"
-[ -e "$LOG_DIR/${RUN_TAG}-${COMMAND}$([ "$DRY_RUN" = 1 ] && echo -dry).log" ] && RUN_TAG+="-$$"
 LOG_FILE="$LOG_DIR/${RUN_TAG}-${COMMAND}$([ "$DRY_RUN" = 1 ] && echo -dry).log"
 find "$LOG_DIR" -name '*.log' -mtime +"$LOG_KEEP_DAYS" -delete 2>/dev/null
 
@@ -1434,22 +1522,17 @@ if [ "$JSON" = 1 ]; then
   exec 3>&1 1>> "$LOG_FILE"
 fi
 
-# Only one update/snapshot cleanup at a time (e.g. cron firing while you update by hand),
-# and one scan at a time (the app's timer and a manual scan)
 busy() {
   say 1 "$1"
   emit --arg e "$1" '{event: "error", error: $e, busy: true}'
   exit 1
 }
-# Updates may run side by side: each server is locked on its own (lib/parallel.sh), so
-# two runs never work on the same one. Only the snapshot cleanup is one at a time, and
-# one scan at a time (the app's timer and a manual scan).
+# Updates, scans, checks and commands may run side by side: each server is locked on its
+# own (lib/parallel.sh), and the scan / check results are merged per server. Only the
+# snapshot cleanup is one at a time.
 if [ "$COMMAND" = snapshots ]; then
   exec 9> "$DATA_DIR/.manage-svs.lock"
   flock -n 9 || busy "Another snapshot cleanup is already running."
-elif [ "$COMMAND" = update ] && [ "$DRY_RUN" = 1 ]; then
-  exec 9> "$DATA_DIR/.manage-svs.scan.lock"
-  flock -n 9 || busy "Another scan is already running."
 fi
 
 case "$COMMAND" in

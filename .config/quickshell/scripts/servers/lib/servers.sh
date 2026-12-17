@@ -6,12 +6,20 @@
 #   { "version": 1,
 #     "groups":   [{ "id", "name", "icon" }],
 #     "servers":  [{ "name", "host", "port", "user", "groups": [ids], "tags": [], "notes",
-#                    "archived", "sftp", "noReboot", "noSnapshot",
+#                    "archived", "sftp", "noReboot", "noSnapshot", "holdOthers",
 #                    "guest": { "node", "type": "qemu" | "lxc", "vmid" } | null,
 #                    "checks": [{ "type", "name", "target", "expect" }],
 #                    "excludeContainers": [], "wol", "links": [], "tunnels": [] }],
 #     "waves":    [["server", …], …],
+#     "waveGroups": [n1, n2, …],   how many consecutive waves each group has; a later group
+#                                  only starts when no server of the earlier ones failed or was
+#                                  rolled back (missing / sum ≠ number of waves: one group)
+#     "policy":   { "stopOnFailure", "autoRollback", "snapshotKeepDays", "rollbackKeepDays",
+#                   "oneTaskPerServer" (default true: a second changing task on a server waits) },
 #     "commands": [{ "id", "name", "script" }] }
+#
+# holdOthers: while this server is updated, every other task (update, scan, check,
+# command, of any run) waits, and it waits until they are done before it starts.
 #
 # "name" is the server's key and, unless "host" is set, also what ssh connects to.
 
@@ -37,6 +45,10 @@ excluded_ct() {
 # the new image) | pull (only download the image; they restart when you say so) | never.
 # servers.json "containers"; without it a server that must never reboot is "pull".
 declare -A CT_MODE
+ONE_TASK=1                  # policy.oneTaskPerServer: a second changing task on a server waits for the first
+HOLD_OTHERS=()              # servers whose update makes every other task wait (servers.json "holdOthers")
+WAVE_GRP=()                 # the wave group (1-based, as configured) of each entry of WAVES
+GROUP_COUNT=1               # how many wave groups are configured
 KNOWN=()                    # every server in servers.json that isn't archived (SERVERS: the ones scanned and updated)
 PVE_KIND=()                 # servers said to be a Proxmox VE host / Backup Server (servers.json "kind": pve | pbs)
 PLAIN_OK=()                 # servers whose `docker run` containers may be updated (servers.json "plainContainers")
@@ -61,7 +73,8 @@ load_servers_json() {
     "KNOWN=(" + ($k | map(.name | @sh) | join(" ")) + ")",
     # what the Servers app set in Settings → Servers (it wins over svs.conf; absent = svs.conf decides)
     ((.policy // {}) as $p |
-      (if ($p.maxParallel | type) == "number" and $p.maxParallel >= 1 and $p.maxParallel <= 16 then "MAX_PARALLEL=\($p.maxParallel | floor)" else empty end),
+      # (maxParallel of older versions is ignored: there is no cap any more)
+      (if $p.oneTaskPerServer == false then "ONE_TASK=0" else "ONE_TASK=1" end),
       (if ($p.stopOnFailure | type) == "boolean" then "STOP_ON_FAILURE=\(if $p.stopOnFailure then "yes" else "no" end)" else empty end),
       (if $p.autoRollback == "none" or $p.autoRollback == "containers" or $p.autoRollback == "snapshot" then "AUTO_ROLLBACK=\($p.autoRollback)" else empty end),
       (if ($p.snapshotKeepDays | type) == "number" and $p.snapshotKeepDays >= 0 and $p.snapshotKeepDays <= 365 then "SNAPSHOT_KEEP_DAYS=\($p.snapshotKeepDays | floor)" else empty end),
@@ -87,9 +100,17 @@ load_servers_json() {
     "PVE_KIND=(" + ($a | map(select(.kind == "pve" or .kind == "pbs") | .name | @sh) | join(" ")) + ")",
     "PLAIN_OK=(" + ($a | map(select(.plainContainers == true) | .name | @sh) | join(" ")) + ")",
     "AIO_OK=(" + ($a | map(select(.aioUpdates == true) | .name | @sh) | join(" ")) + ")",
-    "WAVES=(" + ([.waves[]? | map(select(. as $n | $names | index($n))) | select(length > 0) | join(" ") | @sh] | join(" ")) + ")"
+    # the waves and the group of each (numbered as configured, counted on the raw list)
+    ([.waves[]?] as $w | (.waveGroups // null) as $g |
+     (if ($g | type) == "array" and ($g | length) > 0 and ($g | all(type == "number" and . >= 1 and . == floor))
+         and ($g | add) == ($w | length) then [$g | to_entries[] | .key as $k | range(.value) | $k + 1] else [$w[] | 1] end) as $grp |
+     ([range($w | length) | {m: ($w[.] | map(select(. as $n | $names | index($n)))), g: $grp[.]}] | map(select(.m | length > 0))) as $kept |
+     "WAVES=(" + ($kept | map(.m | join(" ") | @sh) | join(" ")) + ")",
+     "WAVE_GRP=(" + ($kept | map(.g | tostring) | join(" ")) + ")",
+     "GROUP_COUNT=" + ([$grp[]] + [1] | max | tostring)),
+    "HOLD_OTHERS=(" + ($a | map(select(.holdOthers == true) | .name | @sh) | join(" ")) + ")"
   ' "$SERVERS_FILE") || { echo "servers.json is not valid: $SERVERS_FILE" >&2; exit 1; }
-  SERVERS=() NO_REBOOT_SERVERS=() NO_SNAPSHOT_SERVERS=() WAVES=() EXCLUDE_CONTAINERS=()
+  SERVERS=() NO_REBOOT_SERVERS=() NO_SNAPSHOT_SERVERS=() WAVES=() WAVE_GRP=() HOLD_OTHERS=() EXCLUDE_CONTAINERS=()
   PORTS=() GUESTS=() CHECKS=() SSH_DEST=() EXCL_CT=() CT_MODE=() PLAIN_OK=() AIO_OK=() PVE_KIND=() PVE_API=() KNOWN=()
   eval "$code"
 }
