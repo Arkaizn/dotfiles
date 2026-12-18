@@ -4,8 +4,9 @@ import qs.services
 import qs.services.lib
 import qs.components
 
-// One agent in the overview: state mark, name, session title, folder; on the
-// right its state and when it started / finished, and "Open folder".
+// One Claude Code session in the overview: state mark, name, where it runs
+// (Claude app / Terminal / …), folder; on the right its state and when it
+// started / finished, and "Open folder".
 Item {
     id: row
     property var agent: ({})
@@ -77,7 +78,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: AgentsLib.shortPath(row.agent.cwd ?? "", Agents.home) || "folder unknown"
+                text: AgentsLib.folderLabel(row.agent.cwd ?? "", Agents.home) || "folder unknown"
                 textFormat: Text.PlainText
                 color: Colors.textMuted
                 font.pixelSize: Tokens.font.caption
@@ -92,7 +93,7 @@ Item {
             spacing: Tokens.space.s2
             Text {
                 Layout.alignment: Qt.AlignRight
-                text: AgentsLib.stateLabel(row.status)
+                text: AgentsLib.stateLabel(row.status, row.agent.rawStatus ?? "")
                 color: row.status === "idle" || row.status === "unknown" ? Colors.textSecondary : row.tone
                 font.pixelSize: Tokens.font.small
                 font.weight: Font.DemiBold
@@ -115,7 +116,9 @@ Item {
         IconButton {
             Layout.alignment: Qt.AlignVCenter
             icon: Icons.get("files.bookmark")
-            tooltip: (row.agent.cwd ?? "") !== "" ? "Open " + AgentsLib.shortPath(row.agent.cwd, Agents.home) + " in Files" : "Folder unknown"
+            tooltip: (row.agent.cwd ?? "") === "" ? "Folder unknown"
+                   : AgentsLib.isScratch(row.agent.cwd) ? "Open its scratch folder in Files"
+                   : "Open " + AgentsLib.shortPath(row.agent.cwd, Agents.home) + " in Files"
             interactive: (row.agent.cwd ?? "") !== ""
             onClicked: Agents.openFolder(row.agent.cwd)
         }

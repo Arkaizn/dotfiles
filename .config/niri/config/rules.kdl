@@ -13,6 +13,14 @@ window-rule {
     opacity 0.95
 }
 
+// Every window opens as a full-width (maximized) column by default, not split
+// and not fullscreen. Terminal is excluded. Rules further down (and in
+// quickshell.kdl) still override this for the apps set up differently there.
+window-rule {
+    exclude app-id="kitty"
+    open-maximized true
+}
+
 // Open the Firefox picture-in-picture player as floating by default.
 window-rule {
     match app-id=r#"firefox$"# title="^Picture-in-Picture$"

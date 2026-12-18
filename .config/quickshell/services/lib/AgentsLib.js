@@ -1,26 +1,29 @@
 .pragma library
 
-// Pure logic of the agent overview (services/Agents.qml, the bar's agents chip):
-// reading `herdr agent list`, keeping when each agent changed state, ordering
-// and the labels. No QML, no I/O; tested in tests/lib.test.mjs.
+// Pure logic of the session overview (services/Agents.qml, the bar's agents chip):
+// reading Claude Code's session files, ordering and the labels. No QML, no I/O;
+// tested in tests/lib.test.mjs.
 //
-// herdr (what the agent bridge wraps) has no timestamps, so the times are ours:
-// times = { "<key>": { status, since, finishedAt, approx, guess } } (ms since epoch)
-//   since       when it entered its current status (null = it already was in it when first seen)
-//   finishedAt  when its last turn ended (working / blocked → idle / done); null = unknown
-//   approx      finishedAt is a guess (newest transcript of its folder)
-//   guess       still to be guessed (first seen idle / done, or it finished while nobody looked)
-//   seen        when it was last seen (a change seen after a gap — shell off, chip removed —
-//               happened at some unknown time in between, so it is not stamped)
+// Claude Code keeps one file per running process in ~/.claude/sessions/<pid>.json:
+// { pid, procStart, sessionId, cwd, name, kind, entrypoint, status ("busy" / "idle"),
+//   startedAt, statusUpdatedAt, … }. The service prints, per file whose process still
+// runs, "@<pid> <its start time from /proc/<pid>/stat>" and then the file.
+//
+// Each agent carries its times = { since, finishedAt, approx, guess } (ms since epoch):
+//   since       when it entered its current status (null = unknown)
+//   finishedAt  when its last turn ended; null = unknown
+//   approx      finishedAt is a guess (the last message in its transcript)
+//   guess       still to be guessed: idle since its process started (the Claude app
+//               resumes its sessions at start), so statusUpdatedAt isn't a finish
 
-// the states herdr reports; anything else is "unknown"
-const STATES = ["working", "blocked", "done", "idle", "unknown"]
+// the states shown; anything else is "unknown" (its word kept as rawStatus)
+const STATUS = { busy: "working", idle: "idle" }
 const BUSY = { working: true, blocked: true }
 const MAX_AGENTS = 100
-// longer than this between two looks = we don't know when a change happened
-const GAP_MS = 30000
+// idle this soon after the process started = it hasn't run a turn yet
+const FRESH_MS = 5000
 
-// herdr text is outside data: plain text, no control characters, capped
+// text from outside: plain, no control characters, capped
 function clean(s, max) {
     if (typeof s !== "string") return ""
     s = s.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim()
@@ -30,89 +33,73 @@ function cleanPath(s) {
     if (typeof s !== "string" || !s.startsWith("/") || s.length > 4096 || /[\u0000-\u001f\u007f]/.test(s)) return ""
     return s
 }
+function okTime(t, now) { return typeof t === "number" && isFinite(t) && t > 0 && t <= now + 60000 }
 
-// stdout of `herdr agent list` → { ok, agents: [{ key, id, name, kind, status, cwd, title }], error }
-function parseList(stdout) {
-    let d
-    try { d = JSON.parse(stdout) } catch (e) { return { ok: false, agents: [], error: "herdr answered with something other than JSON" } }
-    if (d && d.error) return { ok: false, agents: [], error: errorText(d) }
-    const list = d && d.result && Array.isArray(d.result.agents) ? d.result.agents : null
-    if (!list) return { ok: false, agents: [], error: "herdr's agent list had no agents field" }
-    const out = [], seen = {}
-    for (const a of list.slice(0, MAX_AGENTS)) {
-        if (!a || typeof a !== "object") continue
-        const id = clean(a.pane_id, 64)
-        if (id === "") continue
-        const key = clean(a.terminal_id, 64) || id
-        if (seen[key]) continue
-        seen[key] = true
-        const st = typeof a.agent_status === "string" ? a.agent_status : ""
-        out.push({
-            key: key, id: id,
-            name: clean(a.name, 64) || id,
-            kind: clean(a.agent, 32),
-            status: STATES.indexOf(st) >= 0 ? st : "unknown",
-            cwd: cleanPath(a.cwd),
-            title: clean(a.terminal_title_stripped, 200)
-        })
-    }
-    return { ok: true, agents: out, error: "" }
+// where the session runs, from its entrypoint
+const PLACES = { "claude-desktop": "Claude app", "cli": "Terminal", "claude-vscode": "VS Code",
+                 "claude-jetbrains": "JetBrains", "sdk-ts": "Agent SDK", "sdk-py": "Agent SDK", "sdk-cli": "Agent SDK" }
+function placeLabel(entrypoint) {
+    const e = clean(entrypoint, 40)
+    return PLACES[e] || e
 }
 
-// herdr's error envelope ({"error": {"code", "message"}}, on stderr) → one line
-function errorText(textOrObj) {
-    let d = textOrObj
-    if (typeof d === "string") { try { d = JSON.parse(d) } catch (e) { return clean(d, 200) } }
-    const m = d && d.error ? (typeof d.error === "string" ? d.error : d.error.message) : ""
-    return clean(m, 200)
-}
-
-// the times after one look at the list (a new object; the old one is not changed).
-// Agents that are gone are dropped.
-function merge(times, agents, now) {
-    const out = {}
-    for (const a of agents) {
-        const p = times && times[a.key]
-        const done = a.status === "idle" || a.status === "done"
-        if (!p) {
-            out[a.key] = { status: a.status, since: null, finishedAt: null, approx: false, guess: done, seen: now }
+// the service's output → [{ key, id, sessionId, name, kind, status, rawStatus, cwd, title, startedAt, times }]
+// A record whose file isn't this process's (pid or start time differ: a stale file
+// and a new process with the same pid) is dropped, so is anything malformed.
+function parseSessions(stdout, now) {
+    const out = [], at = {}
+    for (const rec of ("\n" + String(stdout ?? "")).split("\n@").slice(1)) {
+        const nl = rec.indexOf("\n")
+        if (nl < 0) continue
+        const head = rec.slice(0, nl).trim().split(" ")
+        const pid = head[0], start = head[1] ?? ""
+        if (!/^\d{1,10}$/.test(pid) || !/^\d{1,20}$/.test(start)) continue
+        let d
+        try { d = JSON.parse(rec.slice(nl + 1)) } catch (e) { continue }
+        if (!d || typeof d !== "object" || Array.isArray(d)) continue
+        if (String(d.pid) !== pid) continue
+        if (d.procStart !== undefined && String(d.procStart) !== start) continue
+        const sid = typeof d.sessionId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.sessionId) ? d.sessionId : ""
+        const key = sid || "pid-" + pid
+        const raw = clean(d.status, 32)
+        const status = STATUS[raw] || "unknown"
+        const cwd = cleanPath(d.cwd)
+        const startedAt = okTime(d.startedAt, now) ? d.startedAt : null
+        const changed = okTime(d.statusUpdatedAt, now) ? d.statusUpdatedAt : null
+        let times = { since: changed, finishedAt: null, approx: false, guess: false }
+        if (status === "idle") {
+            const ran = changed !== null && startedAt !== null && changed - startedAt > FRESH_MS
+            if (ran) times.finishedAt = changed
+            else times.guess = true
+        }
+        const kind = clean(d.kind, 32)
+        const a = {
+            key: key, id: pid, sessionId: sid,
+            name: clean(d.name, 80) || folderName(cwd) || "Session " + pid,
+            kind: kind,
+            status: status,
+            rawStatus: status === "unknown" ? raw : "",
+            cwd: cwd,
+            title: [placeLabel(d.entrypoint), kind && kind !== "interactive" ? kind : ""].filter(s => s !== "").join(" · "),
+            startedAt: startedAt,
+            times: times
+        }
+        // the same session twice (a process restarted before the old file went): the newest wins
+        if (at[key] !== undefined) {
+            if ((out[at[key]].startedAt ?? 0) < (startedAt ?? 0)) out[at[key]] = a
             continue
         }
-        const e = { status: a.status, since: p.since, finishedAt: p.finishedAt, approx: p.approx, guess: p.guess, seen: now }
-        if (p.status !== a.status) {
-            const gap = !(p.seen > 0) || now - p.seen > GAP_MS
-            e.since = gap ? null : now
-            // a turn ended: working / blocked / unknown → idle / done. done → idle (seen) keeps the time.
-            if (done && p.status !== "idle" && p.status !== "done") {
-                if (gap) { e.finishedAt = null; e.approx = false; e.guess = true }
-                else { e.finishedAt = now; e.approx = false; e.guess = false }
-            }
-            if (BUSY[a.status]) e.guess = false
-        }
-        out[a.key] = e
+        if (out.length >= MAX_AGENTS) break
+        at[key] = out.length
+        out.push(a)
     }
     return out
 }
 
-// a valid times object read back from the state file (anything odd is dropped)
-function loadTimes(o, now) {
-    const out = {}
-    if (!o || typeof o !== "object" || Array.isArray(o)) return out
-    const okT = t => t === null || (typeof t === "number" && isFinite(t) && t > 0 && t <= now + 60000)
-    let n = 0
-    for (const k of Object.keys(o)) {
-        if (++n > MAX_AGENTS || k.length > 64) break
-        const e = o[k]
-        if (!e || STATES.indexOf(e.status) < 0 || !okT(e.since ?? null) || !okT(e.finishedAt ?? null) || !okT(e.seen ?? null)) continue
-        out[k] = { status: e.status, since: e.since ?? null, finishedAt: e.finishedAt ?? null, approx: e.approx === true, guess: e.guess === true, seen: e.seen ?? null }
-    }
-    return out
-}
-
-// display order: needs you (blocked), working, done (unseen), idle, unknown; newest change first
-function order(agents, times) {
+// display order: needs you (blocked), working, done, idle, unknown; newest change first
+function order(agents) {
     const rank = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 }
-    const t = a => { const e = times[a.key] || {}; return (BUSY[a.status] ? e.since : e.finishedAt) || 0 }
+    const t = a => { const e = a.times || {}; return (BUSY[a.status] ? e.since : e.finishedAt) || 0 }
     return agents.slice().sort((a, b) => (rank[a.status] - rank[b.status]) || (t(b) - t(a)) || a.name.localeCompare(b.name))
 }
 
@@ -138,9 +125,13 @@ function span(ms) {
 }
 
 const STATE_LABEL = { working: "Working", blocked: "Needs approval", done: "Done", idle: "Idle", unknown: "Unknown" }
-function stateLabel(status) { return STATE_LABEL[status] || "Unknown" }
+// an unknown status shows its own word ("waiting" → "Waiting")
+function stateLabel(status, raw) {
+    if (status === "unknown" && typeof raw === "string" && raw !== "") return raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, " ")
+    return STATE_LABEL[status] || "Unknown"
+}
 
-// the time line under the state: "for 4 min", "14:32 (approx.)", "" when unknown
+// the time line under the state: "for 4 min", "14:32", "~14:32" (approx.), "" when unknown
 function timeLabel(status, e, now) {
     e = e || {}
     if (BUSY[status]) return e.since ? "for " + span(now - e.since) : ""
@@ -151,20 +142,20 @@ function timeLabel(status, e, now) {
 function timeTip(status, e, now) {
     e = e || {}
     if (BUSY[status]) return e.since ? (status === "blocked" ? "Waiting for approval since " : "Working since ") + when(e.since, now)
-                                     : "Was already " + (status === "blocked" ? "waiting" : "working") + " when the shell started"
+                                     : "Start time unknown"
     if (status === "idle" || status === "done") {
-        if (!e.finishedAt) return "Finish time unknown"
-        return "Finished " + when(e.finishedAt, now) + (e.approx ? " (approx., from its last transcript write)" : "")
+        if (!e.finishedAt) return "Hasn't finished a turn yet"
+        return "Finished " + when(e.finishedAt, now) + (e.approx ? " (approx., its transcript's last message)" : "")
     }
     return ""
 }
 
-// "2 agents · 1 working · 1 needs approval"
+// "3 sessions · 1 working"
 function summary(agents) {
     const n = agents.length
-    if (n === 0) return "No agents running"
+    if (n === 0) return "No Claude sessions running"
     const c = s => agents.filter(a => a.status === s).length
-    const parts = [n + (n === 1 ? " agent" : " agents")]
+    const parts = [n + (n === 1 ? " session" : " sessions")]
     if (c("blocked")) parts.push(c("blocked") + (c("blocked") === 1 ? " needs approval" : " need approval"))
     if (c("working")) parts.push(c("working") + " working")
     if (!c("blocked") && !c("working")) parts.push(c("done") ? c("done") + " done" : "all idle")
@@ -177,18 +168,32 @@ function shortPath(p, home) {
     if (home && (p === home || p.startsWith(home + "/"))) return "~" + p.slice(home.length)
     return p
 }
-
-// Claude Code keeps a folder's transcripts in ~/.claude/projects/<the path, every
-// character that isn't a letter or digit as "-">
-function transcriptDir(cwd, home) {
-    if (!cwd || !home) return ""
-    return home + "/.claude/projects/" + cwd.replace(/[^A-Za-z0-9]/g, "-")
+function folderName(p) {
+    if (!p || p === "/") return ""
+    return p.replace(/\/+$/, "").split("/").pop()
 }
-// `find … -printf '%T@\n'` → newest mtime in ms, 0 when none
-function newestMtime(stdout, now) {
+// the Claude app runs a session without a folder in a scratch folder of its own
+function isScratch(p) { return typeof p === "string" && /\/\.config\/Claude\/scratch-workspaces\//.test(p) }
+// the folder line of a row: "~/git/x", "No folder" for the app's scratch folders
+function folderLabel(p, home) {
+    if (isScratch(p)) return "No folder"
+    return shortPath(p, home)
+}
+
+// Claude Code keeps a session's transcript in <claude dir>/projects/<its folder, every
+// character that isn't a letter or digit as "-">/<session id>.jsonl
+function transcriptFile(cwd, sessionId, claudeDir) {
+    if (!cwd || !claudeDir || typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) return ""
+    return claudeDir + "/projects/" + cwd.replace(/[^A-Za-z0-9]/g, "-") + "/" + sessionId + ".jsonl"
+}
+// the end of a transcript → the time of its last message in ms, 0 when none
+// (resuming a session appends lines without a timestamp, so the file's mtime isn't it)
+function lastTimestamp(text, now) {
     let best = 0
-    for (const l of String(stdout).split("\n")) {
-        const t = Math.round(parseFloat(l) * 1000)
+    const re = /"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)"/g
+    let m
+    while ((m = re.exec(String(text ?? ""))) !== null) {
+        const t = Date.parse(m[1])
         if (isFinite(t) && t > best && t <= now + 60000) best = t
     }
     return best

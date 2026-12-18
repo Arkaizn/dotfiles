@@ -1,36 +1,38 @@
 pragma Singleton
 
 import Quickshell
-import Quickshell.Io
 import QtQuick
 import qs.services.lib
 
-// The Claude Code agents on this machine (the bar's agents chip; brain:
-// projects/AGENTS.md). They run in herdr, driven by the agent bridge
-// (~/src/claude-remote-mcp, service agent-bridge); the bridge's GET /agents is
-// `herdr agent list`, so this reads that directly: the same data, no bridge
-// token in the shell.
+// Every Claude Code session running on this machine (the bar's agents chip;
+// brain: projects/AGENTS.md): the Claude app's Code sessions, `claude` in a
+// terminal, herdr panes, Agent SDK runs. Claude Code keeps one file per running
+// process in ~/.claude/sessions/<pid>.json (name, folder, status busy / idle,
+// when the status changed). A file whose process is gone is skipped: the pid
+// must run and its start time (/proc/<pid>/stat) must be the file's procStart,
+// else it is a stale file and a new process that got the same pid.
+// The <pid>.*.key files next to them hold peer tokens: never read.
 //
-// herdr has no timestamps: when an agent started working / finished is noted
-// here on every state change (AgentsLib.merge) and kept in
-// Quickshell.stateDir/agents.json, so a reload keeps them. One already
-// finished when first seen gets its folder's newest transcript time (approx.).
+// The times come from the file (statusUpdatedAt). A session idle since its
+// process started (the Claude app resumes its sessions when it starts) gets
+// the time of its transcript's last message instead, marked approximate.
 //
 // Polls only while something uses it: acquire() / release() (the chip), every
 // 4 s, every 2 s while a panel shows the list (fast = true).
-//   Agents.agents      [{ key, id, name, kind, status, cwd, title, times }] in display order
-//   Agents.state       "loading" | "ok" | "missing" (herdr not installed) | "error"
+//   Agents.agents      [{ key, id, sessionId, name, kind, status, rawStatus, cwd, title, startedAt, times }] in display order
+//   Agents.state       "loading" | "ok" | "missing" (no sessions folder: Claude Code never ran here) | "error"
 //   Agents.error       one line when state is "error"
 //   Agents.working / blocked / count
 //   Agents.refresh(), Agents.openFolder(cwd)
 //
-// Test overrides: QS_HERDR_BIN (a stub that prints a list), QS_AGENTS_STATE_FILE.
+// Test overrides: QS_AGENTS_SESSIONS_DIR (a folder of <pid>.json files), QS_AGENTS_PROC (a fake /proc).
 Singleton {
     id: root
 
-    readonly property string herdr: Quickshell.env("QS_HERDR_BIN") || "herdr"
     readonly property string home: Quickshell.env("HOME") || ""
-    readonly property string stateFile: Quickshell.env("QS_AGENTS_STATE_FILE") || Quickshell.stateDir + "/agents.json"
+    readonly property string claudeDir: Quickshell.env("CLAUDE_CONFIG_DIR") || home + "/.claude"
+    readonly property string sessionsDir: Quickshell.env("QS_AGENTS_SESSIONS_DIR") || claudeDir + "/sessions"
+    readonly property string procDir: Quickshell.env("QS_AGENTS_PROC") || "/proc"
 
     property var agents: []
     property string state: "loading"
@@ -49,9 +51,10 @@ Singleton {
     function release() { users = Math.max(0, users - 1) }
     function showing(on) { fastUsers = Math.max(0, fastUsers + (on ? 1 : -1)); if (on) refresh() }
 
-    property var _times: ({})
-    property string _saved: ""
     property bool _busy: false
+    property var _last: []
+    // key → { started, t }: the transcript's last message, looked up once per process
+    property var _guesses: ({})
     property var _guessing: ({})
 
     Timer {
@@ -68,21 +71,38 @@ Singleton {
         onTriggered: root.now = Date.now()
     }
 
+    // per session file whose process still runs: "@<pid> <start time>", then the file
+    // (at most 64 KiB). The start time is field 22 of /proc/<pid>/stat, counted after
+    // the name in parentheses. Only <digits>.json is read, never the .key files.
+    // Exit 3: no sessions folder.
+    readonly property string _script:
+          'cd -- "$1" 2>/dev/null || exit 3\n'
+        + 'proc=$2\n'
+        + 'for f in [0-9]*.json; do\n'
+        + '  p=${f%.json}\n'
+        + '  case $p in ""|*[!0-9]*) continue ;; esac\n'
+        + '  [ -f "$f" ] && [ ! -L "$f" ] || continue\n'
+        + '  { read -r st < "$proc/$p/stat"; } 2>/dev/null || continue\n'
+        + '  set -f; set -- ${st##*) }; set +f\n'
+        + '  [ -n "${20}" ] || continue\n'
+        + '  printf "@%s %s\\n" "$p" "${20}"\n'
+        + '  head -c 65536 -- "$f"\n'
+        + '  printf "\\n"\n'
+        + 'done\n'
+
     function refresh() {
         if (_busy) return
         _busy = true
-        Jobs.run(["timeout", "-k", "2", "8", herdr, "agent", "list"], (code, out, err) => {
+        Jobs.run(["timeout", "-k", "2", "8", "sh", "-c", _script, "sh", sessionsDir, procDir], (code, out, err) => {
             _busy = false
             const t = Date.now()
             now = t
-            if (code === 127) { _fail("missing", ""); return }
-            if (code === 124 || code === 137) { _fail("error", "herdr didn't answer within 8 s"); return }
-            const r = code === 0 ? AgentsLib.parseList(out) : { ok: false, error: AgentsLib.errorText(err) || AgentsLib.errorText(out) || "herdr agent list failed (exit " + code + ")" }
-            if (!r.ok) { _fail("error", r.error); return }
-            _times = AgentsLib.merge(_times, r.agents, t)
-            _publish(r.agents)
-            _save()
-            _guess(r.agents)
+            if (code === 3) { _fail("missing", ""); return }
+            if (code === 124 || code === 137) { _fail("error", "Reading the sessions took longer than 8 s"); return }
+            if (code !== 0) { _fail("error", AgentsLib.clean(err ?? "", 200) || "Reading the sessions failed (exit " + code + ")"); return }
+            const list = AgentsLib.parseSessions(out, t)
+            _publish(list)
+            _guess(list)
         })
     }
     function _fail(st, msg) {
@@ -90,62 +110,48 @@ Singleton {
         error = msg
         if (agents.length) agents = []
     }
-    property var _last: []
     function _publish(list) {
         _last = list
-        const out = AgentsLib.order(list, _times).map(a => Object.assign({}, a, { times: _times[a.key] }))
-        // don't re-notify the UI when nothing changed (a poll every 2–4 s; "seen" always moves)
-        const plain = x => JSON.stringify(x, (k, v) => k === "seen" ? undefined : v)
-        if (plain(out) !== plain(agents)) agents = out
+        const withGuess = list.map(a => {
+            const g = _guesses[a.key]
+            if (!a.times.guess || !g || g.started !== a.startedAt || !(g.t > 0)) return a
+            return Object.assign({}, a, { times: Object.assign({}, a.times, { finishedAt: g.t, approx: true, guess: false }) })
+        })
+        const out = AgentsLib.order(withGuess)
+        // don't re-notify the UI when nothing changed (a poll every 2–4 s)
+        if (JSON.stringify(out) !== JSON.stringify(agents)) agents = out
         state = "ok"
         error = ""
     }
 
-    // the folder's newest Claude transcript, for agents that had finished before we saw them
+    // sessions idle since their process started: when did their last turn end?
     function _guess(list) {
+        const keep = {}
+        for (const a of list) if (_guesses[a.key]) keep[a.key] = _guesses[a.key]
+        _guesses = keep
         for (const a of list) {
-            const e = _times[a.key]
-            if (!e || !e.guess || _guessing[a.key]) continue
-            const dir = AgentsLib.transcriptDir(a.cwd, home)
-            if (dir === "") { e.guess = false; continue }
-            _guessing[a.key] = true
-            const key = a.key
-            Jobs.run(["timeout", "5", "find", dir, "-maxdepth", "1", "-name", "*.jsonl", "-printf", "%T@\\n"], (code, out) => {
+            const g = _guesses[a.key]
+            if (!a.times.guess || (g && g.started === a.startedAt) || _guessing[a.key]) continue
+            const key = a.key, started = a.startedAt
+            const file = AgentsLib.transcriptFile(a.cwd, a.sessionId, claudeDir)
+            if (file === "") { _setGuess(key, started, 0); continue }
+            _guessing[key] = true
+            Jobs.run(["timeout", "5", "tail", "-c", "262144", "--", file], (code, out) => {
                 delete _guessing[key]
-                const cur = _times[key]
-                if (!cur || !cur.guess) return
-                const t = AgentsLib.newestMtime(out, Date.now())
-                const n = Object.assign({}, _times)
-                n[key] = Object.assign({}, cur, { guess: false, finishedAt: t > 0 ? t : null, approx: t > 0 })
-                _times = n
+                _setGuess(key, started, code === 0 ? AgentsLib.lastTimestamp(out, Date.now()) : 0)
                 _publish(_last)
-                _save()
             })
         }
     }
-
-    // saved on a real change, and every ~20 s for the "last seen" stamps (they move on every poll)
-    property real _savedAt: 0
-    function _save() {
-        const strip = JSON.stringify(_times, (k, v) => k === "seen" ? undefined : v)
-        const t = Date.now()
-        if (strip === _saved && t - _savedAt < 20000) return
-        _saved = strip
-        _savedAt = t
-        file.setText(JSON.stringify(_times) + "\n")
+    function _setGuess(key, started, t) {
+        const n = Object.assign({}, _guesses)
+        n[key] = { started: started, t: t }
+        _guesses = n
     }
 
-    // the Files app on an agent's folder (only folders of agents in the list)
+    // the Files app on a session's folder (only folders of sessions in the list)
     function openFolder(cwd) {
         if (typeof cwd !== "string" || cwd === "" || !agents.some(a => a.cwd === cwd)) return
         FileManager.open(cwd)
-    }
-
-    FileView { id: file; path: root.stateFile; blockLoading: true; printErrors: false }
-    Component.onCompleted: {
-        try {
-            _times = AgentsLib.loadTimes(JSON.parse(file.text() || "{}"), Date.now())
-            _saved = JSON.stringify(_times, (k, v) => k === "seen" ? undefined : v)
-        } catch (e) { _times = {} }
     }
 }

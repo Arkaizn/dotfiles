@@ -5,10 +5,10 @@ import QtQuick.Layouts
 import qs.services
 import qs.components
 
-// The agent overview, hanging from the bar under the agents chip (window,
+// The session overview, hanging from the bar under the agents chip (window,
 // shape and animation from BarPopup; no IPC target of its own). One row per
-// Claude Code agent: state, name, session title, folder, when it started /
-// finished. Data: services/Agents.qml (herdr agent list, every 2 s while open).
+// Claude Code session: state, name, where it runs, folder, when it started /
+// finished. Data: services/Agents.qml (~/.claude/sessions, every 2 s while open).
 BarPopup {
     id: root
     side: "at"

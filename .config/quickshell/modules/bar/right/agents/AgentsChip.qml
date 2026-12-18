@@ -3,11 +3,11 @@ import QtQuick
 import qs.services
 import qs.components
 
-// The Claude Code agents on this machine (services/Agents.qml): the robot and
-// how many there are, a dot while one works (accent) or waits for an approval
-// (warning). Click: the overview panel under the chip. Hidden while herdr
-// isn't installed. Static on purpose: nothing here animates per frame
-// (Gotchas → per-frame redraws).
+// The Claude Code sessions running on this machine (services/Agents.qml): the
+// robot and how many there are, a dot while one works (accent) or waits for an
+// approval (warning). Click: the overview panel under the chip. Hidden while
+// Claude Code has never run here (no ~/.claude/sessions). Static on purpose:
+// nothing here animates per frame (Gotchas → per-frame redraws).
 BarButton {
     id: chip
 

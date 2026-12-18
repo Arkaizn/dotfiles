@@ -4,10 +4,11 @@ import QtQuick.Layouts
 import qs.services
 import qs.components
 
-// The agent overview's content (AgentsPanel hangs it from the bar): a header
+// The session overview's content (AgentsPanel hangs it from the bar): a header
 // that says what's going on, the loading / empty / error states, and one
-// AgentRow per agent in a card. Rows are a ListModel synced by key, so they
-// fade in, fade out and slide to their new place instead of being rebuilt.
+// AgentRow per Claude Code session in a card. Rows are a ListModel synced by
+// key, so they fade in, fade out and slide to their new place instead of being
+// rebuilt.
 ColumnLayout {
     id: list_
     // the most the card of rows may take before it scrolls
@@ -43,9 +44,9 @@ ColumnLayout {
             spacing: Tokens.space.s2
             Text {
                 Layout.fillWidth: true
-                // the specific thing ("5 agents · 1 needs approval · 2 working"); the empty / error
+                // the specific thing ("5 sessions · 2 working"); the empty / error
                 // states below say it themselves, so the title stays plain then
-                text: Agents.state === "ok" && Agents.count > 0 ? Agents.summary : "Claude Code agents"
+                text: Agents.state === "ok" && Agents.count > 0 ? Agents.summary : "Claude Code sessions"
                 textFormat: Text.PlainText
                 color: Colors.textPrimary
                 font.pixelSize: Tokens.font.title
@@ -58,7 +59,7 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 visible: Agents.state === "ok" && Agents.count > 0
-                text: "Claude Code via herdr · updates every 2 s"
+                text: "Every Claude Code session · updates every 2 s"
                 color: Colors.textMuted
                 font.pixelSize: Tokens.font.caption
                 font.family: Properties.fontFamily
@@ -83,13 +84,13 @@ ColumnLayout {
         loading: Agents.state === "loading"
         icon: Agents.state === "ok" ? Icons.get("agents") : "󰀦"
         tone: Agents.state === "error" ? "error" : "normal"
-        text: Agents.state === "loading" ? "Looking for agents…"
-            : Agents.state === "missing" ? "herdr isn't installed"
-            : Agents.state === "error" ? "Couldn't read the agents"
-            : "No agents running"
+        text: Agents.state === "loading" ? "Looking for sessions…"
+            : Agents.state === "missing" ? "Claude Code hasn't run here yet"
+            : Agents.state === "error" ? "Couldn't read the sessions"
+            : "No Claude sessions running"
         hint: Agents.state === "error" ? Agents.error
-            : Agents.state === "missing" ? "The agents run in herdr (agent bridge); install it to see them here"
-            : "Agents you start from the Claude app or in herdr show up here"
+            : Agents.state === "missing" ? "Sessions show up here once Claude Code runs (in the Claude app or a terminal)"
+            : "Sessions you open in the Claude app or start with claude in a terminal show up here"
         actionText: Agents.state === "error" ? "Retry" : ""
         onAction: Agents.refresh()
     }

@@ -55,7 +55,7 @@ ColumnLayout {
     readonly property string kmKey: "802-11-wireless-security.key-mgmt"
     readonly property bool isLogin: type === "802-11-wireless" && val(kmKey) === "wpa-eap" && !removes("802-11-wireless-security")
     // switching into or out of Enterprise: the timer couldn't bring back a cleared
-    // PSK or a removed 802-1x block, so no safe apply then (2026-12-14)
+    // PSK or a removed 802-1x block, so no safe apply then (coordinator for Silas, 2026-12-14)
     readonly property bool eapSwitch: changed(kmKey) && (raw(kmKey) === "wpa-eap") !== (val(kmKey) === "wpa-eap")
 
     spacing: Tokens.space.s14

@@ -2054,61 +2054,43 @@ test("lock look: engine layer, greeter check, words", () => {
     assert.equal(LI6.words(undefined, "anyKey", {}, "fb"), "fb")
 })
 const AG = load("AgentsLib.js")
-test("agents: parse herdr's agent list, defensively", () => {
-    const out = JSON.stringify({ id: "cli:agent:list", result: { agents: [
-        { agent: "claude", agent_status: "working", cwd: "/home/u/git/a", name: "fix-bar", pane_id: "w1:p1", terminal_id: "t1", terminal_title_stripped: "Fix the bar\u0007‮" },
-        { agent: "claude", agent_status: "weird", cwd: "relative/path", name: "", pane_id: "w2:p1", terminal_id: "t2" },
-        { agent: "claude", agent_status: "done", pane_id: "w3:p1", terminal_id: "t1" },   // duplicate key → dropped
-        { agent_status: "idle" },                                                         // no pane id → dropped
-        null
-    ] } })
-    const r = AG.parseList(out)
-    assert.equal(r.ok, true)
-    assert.equal(r.agents.length, 2)
-    assert.deepEqual(JSON.parse(JSON.stringify(r.agents[0])), { key: "t1", id: "w1:p1", name: "fix-bar", kind: "claude", status: "working", cwd: "/home/u/git/a", title: "Fix the bar" })
-    assert.equal(r.agents[1].status, "unknown")
-    assert.equal(r.agents[1].cwd, "")
-    assert.equal(r.agents[1].name, "w2:p1")
-    assert.equal(AG.parseList("nope").ok, false)
-    assert.equal(AG.parseList('{"result":{}}').ok, false)
-    const e = AG.parseList('{"error":{"code":"server_unavailable","message":"herdr server is not running"}}')
-    assert.equal(e.ok, false); assert.equal(e.error, "herdr server is not running")
-    assert.equal(AG.errorText('{"error":{"code":"x","message":"boom"}}'), "boom")
-    assert.equal(AG.errorText("plain text\nsecond"), "plain text second")
+test("agents: read Claude Code's session files, defensively", () => {
+    const now = 1797620000000
+    const rec = (pid, start, o) => "@" + pid + " " + start + "\n" + (typeof o === "string" ? o : JSON.stringify(o)) + "\n"
+    const out = rec(11, 500, { pid: 11, procStart: "500", sessionId: "aaa-1", cwd: "/home/u/git/a", name: "Fix the bar\u0007‮", kind: "interactive",
+                               entrypoint: "claude-desktop", status: "busy", startedAt: now - 600e3, statusUpdatedAt: now - 60e3 })
+        + rec(12, 600, { pid: 12, procStart: "600", sessionId: "bbb-2", cwd: "/home/u/git/b", kind: "print", entrypoint: "cli",
+                         status: "idle", startedAt: now - 900e3, statusUpdatedAt: now - 300e3 })
+        // resumed by the app: idle since its process started → finish to be guessed
+        + rec(13, 700, { pid: 13, procStart: "700", sessionId: "ccc-3", cwd: "relative", status: "idle", startedAt: now - 100e3, statusUpdatedAt: now - 100e3 + 20 })
+        + rec(14, 800, { pid: 14, procStart: "799", sessionId: "ddd-4", status: "busy" })      // pid reused by another process → dropped
+        + rec(15, 900, { pid: 99, procStart: "900", sessionId: "eee-5", status: "busy" })      // not this pid's file → dropped
+        + rec(16, 1000, { pid: 16, procStart: "1000", sessionId: "../x", status: "waiting_for_input", statusUpdatedAt: now + 1e9 })
+        + rec(17, 1100, "{ not json")
+        + "@junk\n{}\n" + rec("1x", 5, { pid: "1x" })
+        + rec(18, 1200, { pid: 18, procStart: "1200", sessionId: "aaa-1", status: "idle", startedAt: now - 1e3 })  // same session, newer process wins
+    const r = AG.parseSessions(out, now)
+    assert.deepEqual(JSON.parse(JSON.stringify(r.map(a => a.id))), ["18", "12", "13", "16"])
+    const b = r[1]
+    assert.equal(b.name, "b"); assert.equal(b.title, "Terminal · print"); assert.equal(b.status, "idle")
+    assert.deepEqual(JSON.parse(JSON.stringify(b.times)), { since: now - 300e3, finishedAt: now - 300e3, approx: false, guess: false })
+    assert.equal(r[2].cwd, ""); assert.equal(r[2].name, "Session 13"); assert.equal(r[2].times.guess, true); assert.equal(r[2].times.finishedAt, null)
+    assert.equal(r[3].key, "pid-16"); assert.equal(r[3].status, "unknown"); assert.equal(r[3].rawStatus, "waiting_for_input")
+    assert.equal(r[3].times.since, null)                                                    // a time in the future isn't believed
+    const busy = AG.parseSessions(rec(11, 500, { pid: 11, procStart: "500", sessionId: "aaa-1", name: "Fix the bar\u0007‮", entrypoint: "claude-desktop",
+                                                 status: "busy", statusUpdatedAt: now - 60e3 }), now)[0]
+    assert.equal(busy.name, "Fix the bar"); assert.equal(busy.title, "Claude app"); assert.equal(busy.status, "working"); assert.equal(busy.times.since, now - 60e3)
+    // no procStart (an older Claude Code): the running pid is enough
+    assert.equal(AG.parseSessions(rec(5, 9, { pid: 5, status: "idle" }), now).length, 1)
+    assert.equal(AG.parseSessions("", now).length, 0)
+    assert.equal(AG.parseSessions(undefined, now).length, 0)
     assert.equal(AG.clean("x".repeat(300), 10).length, 10)
-})
-test("agents: finish times come from state changes; done → idle keeps them", () => {
-    const a = (status) => [{ key: "k", status: status }]
-    let t = AG.merge({}, a("working"), 1000)
-    assert.equal(t.k.since, null); assert.equal(t.k.guess, false)          // was already working: start unknown
-    t = AG.merge(t, a("working"), 2000)
-    assert.equal(t.k.since, null)
-    t = AG.merge(t, a("done"), 5000)
-    assert.equal(t.k.finishedAt, 5000); assert.equal(t.k.since, 5000); assert.equal(t.k.approx, false)
-    t = AG.merge(t, a("idle"), 9000)                                         // seen: stays finished at 5000
-    assert.equal(t.k.finishedAt, 5000); assert.equal(t.k.since, 9000)
-    t = AG.merge(t, a("working"), 10000)
-    assert.equal(t.k.since, 10000); assert.equal(t.k.finishedAt, 5000)
-    t = AG.merge(t, a("blocked"), 11000)
-    t = AG.merge(t, a("idle"), 12000)
-    assert.equal(t.k.finishedAt, 12000)
-    // first seen finished: time to be guessed; gone agents are dropped
-    t = AG.merge(t, [{ key: "n", status: "done" }], 13000)
-    assert.deepEqual(Object.keys(t), ["n"]); assert.equal(t.n.guess, true); assert.equal(t.n.finishedAt, null)
-})
-test("agents: times read back from the state file are checked", () => {
-    const now = 1e12
-    const t = AG.loadTimes({ a: { status: "idle", since: 5, finishedAt: 4, approx: true }, b: { status: "nope" },
-                             c: { status: "done", finishedAt: now + 1e9 }, d: { status: "working", since: "x" } }, now)
-    assert.deepEqual(Object.keys(t), ["a"]); assert.equal(t.a.approx, true); assert.equal(t.a.guess, false)
-    assert.deepEqual(JSON.parse(JSON.stringify(AG.loadTimes([], now))), {})
-    assert.deepEqual(JSON.parse(JSON.stringify(AG.loadTimes(null, now))), {})
 })
 test("agents: order, labels, summary, paths", () => {
     const ag = [{ key: "i", name: "i", status: "idle" }, { key: "w", name: "w", status: "working" },
-                { key: "b", name: "b", status: "blocked" }, { key: "d1", name: "d1", status: "done" }, { key: "d2", name: "d2", status: "done" }]
-    const times = { d1: { finishedAt: 100 }, d2: { finishedAt: 200 } }
-    assert.deepEqual(AG.order(ag, times).map(a => a.key), ["b", "w", "d2", "d1", "i"])
+                { key: "b", name: "b", status: "blocked" }, { key: "d1", name: "d1", status: "idle", times: { finishedAt: 100 } },
+                { key: "d2", name: "d2", status: "idle", times: { finishedAt: 200 } }]
+    assert.deepEqual(JSON.parse(JSON.stringify(AG.order(ag).map(a => a.key))), ["b", "w", "d2", "d1", "i"])
     const now = new Date(2026, 10, 26, 15, 0).getTime()
     assert.equal(AG.timeLabel("working", { since: now - 4 * 60000 }, now), "for 4 min")
     assert.equal(AG.timeLabel("working", { since: null }, now), "")
@@ -2116,35 +2098,31 @@ test("agents: order, labels, summary, paths", () => {
     assert.equal(AG.timeLabel("idle", { finishedAt: new Date(2026, 10, 25, 9, 5).getTime(), approx: true }, now), "~yesterday 09:05")
     assert.equal(AG.timeLabel("idle", { finishedAt: new Date(2026, 10, 2, 9, 5).getTime() }, now), "2 Nov 09:05")
     assert.equal(AG.timeLabel("idle", {}, now), "")
-    assert.match(AG.timeTip("done", { finishedAt: now - 1000, approx: true }, now), /approx/)
+    assert.match(AG.timeTip("idle", { finishedAt: now - 1000, approx: true }, now), /approx/)
+    assert.equal(AG.timeTip("idle", {}, now), "Hasn't finished a turn yet")
     assert.equal(AG.span(3 * 3600e3 + 5 * 60e3), "3 h 5 min")
-    assert.equal(AG.summary([]), "No agents running")
-    assert.equal(AG.summary(ag), "5 agents · 1 needs approval · 1 working")
-    assert.equal(AG.summary([{ status: "idle" }]), "1 agent · all idle")
-    assert.equal(AG.summary([{ status: "done" }, { status: "idle" }]), "2 agents · 1 done")
+    assert.equal(AG.summary([]), "No Claude sessions running")
+    assert.equal(AG.summary(ag), "5 sessions · 1 needs approval · 1 working")
+    assert.equal(AG.summary([{ status: "idle" }]), "1 session · all idle")
     assert.equal(AG.stateLabel("blocked"), "Needs approval")
+    assert.equal(AG.stateLabel("unknown", "waiting_for_input"), "Waiting for input")
+    assert.equal(AG.stateLabel("unknown", ""), "Unknown")
+    assert.equal(AG.placeLabel("cli"), "Terminal"); assert.equal(AG.placeLabel("something-new"), "something-new")
     assert.equal(AG.shortPath("/home/u/git/x", "/home/u"), "~/git/x")
     assert.equal(AG.shortPath("/home/uu/x", "/home/u"), "/home/uu/x")
-    assert.equal(AG.transcriptDir("/home/arkaizn/.config/quickshell", "/home/arkaizn"), "/home/arkaizn/.claude/projects/-home-arkaizn--config-quickshell")
-    assert.equal(AG.newestMtime("1700000000.5\n1700000100.25\njunk\n", 1800000000000), 1700000100250)
-    assert.equal(AG.newestMtime("", 1), 0)
-})
-test("agents: a change seen after a gap isn't stamped; unknown → done is a finish", () => {
-    const a = (status) => [{ key: "k", status: status }]
-    let t = AG.merge({}, a("working"), 1000)
-    assert.equal(t.k.seen, 1000)
-    // shell off for an hour: it finished at some unknown time → guessed from the transcript
-    t = AG.merge(t, a("done"), 1000 + 3600e3)
-    assert.equal(t.k.finishedAt, null); assert.equal(t.k.guess, true); assert.equal(t.k.since, null)
-    // back to work and done again while watched: exact
-    t = AG.merge(t, a("working"), 1000 + 3602e3)
-    assert.equal(t.k.guess, false); assert.equal(t.k.since, 1000 + 3602e3)
-    t = AG.merge(t, a("unknown"), 1000 + 3604e3)
-    t = AG.merge(t, a("done"), 1000 + 3606e3)
-    assert.equal(t.k.finishedAt, 1000 + 3606e3); assert.equal(t.k.approx, false)
-    // seen survives the state file
-    const back = AG.loadTimes(JSON.parse(JSON.stringify(t)), 1e13)
-    assert.equal(back.k.seen, 1000 + 3606e3)
+    assert.equal(AG.folderLabel("/home/u/.config/Claude/scratch-workspaces/a/b/scratch-1", "/home/u"), "No folder")
+    assert.equal(AG.folderLabel("/home/u/git/x", "/home/u"), "~/git/x")
+    assert.equal(AG.folderName("/home/u/git/x/"), "x"); assert.equal(AG.folderName("/"), "")
+    assert.equal(AG.transcriptFile("/home/arkaizn/.config/quickshell", "ab-12", "/home/arkaizn/.claude"),
+                 "/home/arkaizn/.claude/projects/-home-arkaizn--config-quickshell/ab-12.jsonl")
+    assert.equal(AG.transcriptFile("/home/u/x", "../../etc", "/home/u/.claude"), "")
+    assert.equal(AG.transcriptFile("", "ab", "/home/u/.claude"), "")
+    // the newest message time; resume lines without a timestamp and escaped ones inside tool output don't count
+    const tail = 'ial line"}\n{"type":"user","timestamp":"2026-12-18T18:20:00.000Z"}\n{"type":"assistant","timestamp":"2026-12-18T18:27:01.500Z",'
+               + '"text":"{\\"timestamp\\":\\"2030-01-01T00:00:00.000Z\\"}"}\n{"type":"cost-state"}\n'
+    assert.equal(AG.lastTimestamp(tail, Date.parse("2026-12-18T19:00:00Z")), Date.parse("2026-12-18T18:27:01.500Z"))
+    assert.equal(AG.lastTimestamp('{"timestamp":"2031-01-01T00:00:00Z"}', Date.parse("2026-12-18T19:00:00Z")), 0)
+    assert.equal(AG.lastTimestamp("", 1), 0)
 })
 const NR = load("NotifRules.js")
 const js = v => JSON.parse(JSON.stringify(v))   // arrays from the vm context → this realm
