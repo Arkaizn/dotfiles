@@ -9,6 +9,8 @@ import "lib/FmFormat.js" as FmFormat
 import "lib/FmViews.js" as FmViews
 import "lib/FmColumns.js" as FmColumns
 import "lib/FmZoom.js" as FmZoom
+import "lib/FmHistory.js" as FmHistory
+import "lib/FmAddress.js" as FmAddress
 
 // The file manager (files.qml's own process): the backend, the state file,
 // the sidebar's places, the windows (each with its tabs), and what all of them
@@ -57,6 +59,10 @@ Scope {
         onNotice: (text, undoable) => { if (root.owner) root.owner.toast(text, undoable ? "info-undo" : "info") }
         // what an operation made gets selected where its folder is open
         onFinished: (job, res) => {
+            // whatever went into or out of the trash: every open trash view shows it (and its
+            // "Empty trash" button knows whether there is something to empty)
+            if (["trash", "restore", "trashRestore", "trashDelete", "trashEmpty"].indexOf(job?.op) >= 0)
+                for (const w of root.windows) for (const t of w.tabs) if (t.special === "trash") t.folder.reload()
             const made = (res.made ?? []).map(m => m.dst).filter(d => FmPath.parent(d) === job.dest)
             if (made.length === 0) return
             for (const w of root.windows.concat(root.choosers)) for (const t of w.tabs) if (t.path === job.dest) t.selectSoon(made.map(d => FmPath.base(d)))
@@ -88,6 +94,24 @@ Scope {
         stateObj.set("serverHistory", serverHistory)
     }
     function forgetHistory(uri) { serverHistory = serverHistory.filter(x => x !== uri); stateObj.set("serverHistory", serverHistory) }
+    // ── History (the sidebar's "History"): the folders stayed in lately, local ones and
+    // ones on servers (those with their address, so a server not connected now can be
+    // connected again from there). Never a file, never a password (safeUri). FmHistory ──
+    property var visited: FmHistory.clean(stateObj.get("visited", []))
+    function visit(p) {
+        if (typeof p !== "string" || !p.startsWith("/")) return
+        if (visited.length && visited[0].p === p) return
+        const u = FmAddress.toServer(p, serverMounts)
+        visited = FmHistory.add(visited, p, Date.now(), u ? safeUri(u) : "")
+        stateObj.set("visited", visited)
+    }
+    function forgetVisited(paths) { _setVisited(FmHistory.forget(visited, paths)) }
+    function clearVisited() { _setVisited([]) }
+    function _setVisited(list) {
+        visited = list
+        stateObj.set("visited", visited)
+        for (const w of windows) for (const t of w.tabs) if (t.special === "history") t.folder.reload()
+    }
     // saved servers, then the history: [{ uri, name }] for suggestions
     // the servers mounted now ([{ uri, path, name }]): the path bar shows their address
     readonly property var serverMounts: (places?.mounts ?? []).filter(m => m.uri && !/^file:/i.test(m.uri) && m.path)
@@ -111,7 +135,7 @@ Scope {
     property var logins: []
     function loadLogins() { backendObj.request("logins", {}, { done: res => root.logins = res.logins ?? [], error: () => root.logins = [] }) }
     // ── The sidebar's layout (state file): the top part's order, bookmark groups ──
-    readonly property var sideDefault: ["recent", "starred", "home", "desktop", "documents", "downloads", "music", "pictures", "videos", "trash"]
+    readonly property var sideDefault: ["recent", "starred", "history", "home", "desktop", "documents", "downloads", "music", "pictures", "videos", "trash"]
     property var sideOrder: {
         const v = stateObj.get("sideOrder", [])
         const known = (Array.isArray(v) ? v : []).filter(x => sideDefault.indexOf(x) >= 0)
@@ -273,6 +297,52 @@ Scope {
         saveWindows()
         return w
     }
+    // tab `i` of window `w` becomes a window of its own, with what it was showing (history,
+    // selection, a running search). output: the screen to open it on ("" = where new windows
+    // open: the focused one). Returns the new window, or null when that tab can't leave
+    function detach(w, i, output) {
+        if (windows.indexOf(w) < 0) return null
+        const s = w.detachTab(i)
+        if (!s) return null
+        return newWindow("", "", { tabs: [{ path: s.path, state: s }], active: 0 })
+    }
+    // A tab dragged out of its strip (TabStrip): while it's carried, TabCatcher covers each
+    // screen's empty desktop; let go there, the tab becomes a window on that screen. Let go
+    // anywhere else (a window, a bar, Escape): nothing happens, the tab is back in place.
+    property var tabDrag: null                // { win, tab, id, output }
+    function startTabDrag(w, t) {
+        const id = "tab-" + Date.now() + "-" + Math.round(Math.random() * 1e6)
+        tabDrag = { win: w, tab: t, id: id, output: "" }
+        return id
+    }
+    function dropTab(output, id) {
+        if (!tabDrag || id === "" || tabDrag.id !== id) return false
+        tabDrag.output = output
+        return true
+    }
+    // (after the drag is over, not inside its drop: the tab's chip goes away with it)
+    function endTabDrag() {
+        const d = tabDrag
+        tabDrag = null
+        if (!d || d.output === "") return
+        _onOutput(d.output, () => {
+            const i = d.win.tabs.indexOf(d.tab)
+            if (i >= 0) root.detach(d.win, i, d.output)
+        })
+    }
+    // new windows open on the focused screen: focus `name` first (niri; elsewhere they open
+    // where the compositor puts them)
+    function _onOutput(name, then) {
+        if (!Compositor.isNiri || !Quickshell.screens.some(s => s.name === name)) { then(); return }
+        Jobs.run(["niri", "msg", "action", "focus-monitor", name], () => then())
+    }
+    // (made by hand: without a layer-shell the app still starts, tabs then only leave by the menu)
+    function _makeCatcher() {
+        const c = Qt.createComponent("TabCatcher.qml")
+        if (c.status === Component.Ready) c.createObject(root, { app: root })
+        else console.warn("files: no drop surface for dragged tabs:", c.errorString())
+    }
+
     // a folder from outside (files.sh, the desktop entry, IPC): into the window used last,
     // or a window of its own (Settings.files.openFrom)
     function show(p, select) {
@@ -354,7 +424,7 @@ Scope {
     }
 
     // after a reload / restart (update.sh, a crash): the windows that were open come back
-    Component.onCompleted: Qt.callLater(restore)
+    Component.onCompleted: { _makeCatcher(); Qt.callLater(restore) }
     function restore() {
         if (windows.length > 0) return
         let raw = null

@@ -94,12 +94,14 @@ ColumnLayout {
             }
         }
         Pressable {
+            id: pressFace
             Layout.preferredWidth: root.narrow ? -1 : Tokens.size.row * 3
             Layout.fillWidth: root.narrow
             implicitHeight: Tokens.size.controlSmall
             tooltip: "Details of " + root.name
             onClicked: root.detailsRequested(root.name)
-            scale: pressed ? Properties.onPressedButtonScale : 1
+            transform: PressSquash { item: pressFace; pressed: pressFace.pressed }
+            scale: pressed ? Anim.pressScale : 1
             Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
             Text {
                 anchors.fill: parent

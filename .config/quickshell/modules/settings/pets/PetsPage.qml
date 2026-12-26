@@ -126,6 +126,11 @@ ColumnLayout {
             desc: "A new mail or any other notification that pops up; not with do not disturb on"
             ToggleSwitch { checked: Pets.react; onToggled: v => page.setOpt("react", v) }
         }
+        SettingRow {
+            label: "Travel between screens"
+            desc: "With more than one monitor each pet lives on one of them and now and then hops to another through a green portal. Off: every monitor has its own set"
+            ToggleSwitch { checked: Pets.travel; onToggled: v => page.setOpt("travel", v) }
+        }
     }
 
     Section {

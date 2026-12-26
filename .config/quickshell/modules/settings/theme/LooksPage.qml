@@ -10,8 +10,10 @@ ColumnLayout {
     id: page
     spacing: Tokens.space.s16
     property string tab: "themes"
+    property Item headerHost: null       // the settings window's header: the tab bar stays there while the page scrolls
 
     Segmented {
+        parent: page.headerHost ?? page
         variant: "tabs"
         Layout.alignment: Qt.AlignRight
         options: [{ label: "Themes", value: "themes" }, { label: "Parts", value: "parts" },

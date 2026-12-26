@@ -59,11 +59,13 @@ Item {
                 Component.onDestruction: if (root.activeCell === cell) root.activeCell = null
                 property bool hovered: workspaceMouse.containsMouse
                 Rectangle {
+                    id: pressFace
                     anchors.fill: parent
                     color: "transparent"
                     // one binding for every state — the old onEntered/onExited assignments
                     // overwrote this, so the active workspace lost its size after a hover
-                    scale: workspaceMouse.pressed ? Properties.onPressedButtonScale
+                    transform: PressSquash { item: pressFace; pressed: workspaceMouse.pressed }
+                    scale: workspaceMouse.pressed ? Anim.pressScale
                          : (model.isActive || workspaceMouse.containsMouse) ? Properties.onEnteredTextScale
                          : Properties.onExitedTextScale
                     Text {
@@ -80,10 +82,14 @@ Item {
                     MouseArea {
                         id: workspaceMouse
                         anchors.fill: parent
+                        // a one-digit number is about 18 px wide: a little room beside it counts too
+                        anchors.leftMargin: root.vertical ? 0 : -3
+                        anchors.rightMargin: root.vertical ? 0 : -3
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: NiriIpc.focusWorkspaceById(model.id)
                     }
+                    LostClick { area: workspaceMouse; onClicked: NiriIpc.focusWorkspaceById(model.id) }
                     // needs to be here for the individual workspace hover
                     Behavior on scale {
                         NumberAnimation {

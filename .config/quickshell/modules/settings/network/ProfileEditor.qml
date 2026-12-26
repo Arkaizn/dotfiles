@@ -278,102 +278,114 @@ ColumnLayout {
         }
     }
 
-    // ── Header ──────────────────────────────────────────────────────────────
-    Rectangle {
+    // the header and the tab bar sit in the settings window's header (they stay while the
+    // settings below scroll); without one (tests) they stay in the editor
+    readonly property Item headHost: ed.page?.headerHost ?? null
+    readonly property bool headShown: !ed.page || ed.page.tab === "profiles"
+
+    ColumnLayout {
+        parent: ed.headHost ?? ed
+        visible: ed.headShown
         Layout.fillWidth: true
-        implicitHeight: headRow.implicitHeight + 24
-        radius: Tokens.radius.card
-        color: Colors.card
-        border.width: Properties.panelBorderWidth
-        border.color: Properties.cardBorder
+        spacing: ed.spacing
 
-        RowLayout {
-            id: headRow
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s12 }
-            spacing: Tokens.space.s12
+        // ── Header ──────────────────────────────────────────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: headRow.implicitHeight + 24
+            radius: Tokens.radius.card
+            color: Colors.card
+            border.width: Properties.panelBorderWidth
+            border.color: Properties.cardBorder
 
-            IconButton {
-                icon: "󰁍"
-                tooltip: "Back"
-                onClicked: ed.back()
-            }
-            Rectangle {
-                width: 40; height: 40; radius: 20
-                color: Colors.alpha(Colors.accent, ed.isActive ? 0.18 : 0.06)
-                border.width: 1.5
-                border.color: ed.isActive ? Colors.accent : Colors.fade(0.2)
-                Text {
-                    anchors.centerIn: parent
-                    text: Network.typeIcon(ed.type)
-                    color: ed.isActive ? Colors.accent : Colors.fade(0.7)
-                    font.pixelSize: Tokens.font.title
-                    font.family: Properties.fontFamily
+            RowLayout {
+                id: headRow
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Tokens.space.s10; rightMargin: Tokens.space.s12 }
+                spacing: Tokens.space.s12
+
+                IconButton {
+                    icon: "󰁍"
+                    tooltip: "Back"
+                    onClicked: ed.back()
                 }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.space.s1
-                Text {
+                Rectangle {
+                    width: 40; height: 40; radius: 20
+                    color: Colors.alpha(Colors.accent, ed.isActive ? 0.18 : 0.06)
+                    border.width: 1.5
+                    border.color: ed.isActive ? Colors.accent : Colors.fade(0.2)
+                    Text {
+                        anchors.centerIn: parent
+                        text: Network.typeIcon(ed.type)
+                        color: ed.isActive ? Colors.accent : Colors.fade(0.7)
+                        font.pixelSize: Tokens.font.title
+                        font.family: Properties.fontFamily
+                    }
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: ed.val("connection.id") || "…"
-                    color: Colors.ink
-                    font.pixelSize: Tokens.font.subtitle
-                    font.bold: true
-                    font.family: Properties.fontFamily
-                    elide: Text.ElideRight
+                    spacing: Tokens.space.s1
+                    Text {
+                        Layout.fillWidth: true
+                        text: ed.val("connection.id") || "…"
+                        color: Colors.ink
+                        font.pixelSize: Tokens.font.subtitle
+                        font.bold: true
+                        font.family: Properties.fontFamily
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: [Network.typeLabel(ed.type), ed.isActive ? "active on " + (ed.isPlugin && ed.tunnelIf ? ed.tunnelIf : ed.device) : "not active",
+                               ed.raw("connection.interface-name") ? "for " + ed.raw("connection.interface-name") : null]
+                              .filter(x => x).join("  ·  ")
+                        color: Colors.fade(0.5)
+                        font.pixelSize: Tokens.font.caption
+                        font.family: Properties.fontFamily
+                        elide: Text.ElideRight
+                    }
                 }
-                Text {
-                    Layout.fillWidth: true
-                    text: [Network.typeLabel(ed.type), ed.isActive ? "active on " + (ed.isPlugin && ed.tunnelIf ? ed.tunnelIf : ed.device) : "not active",
-                           ed.raw("connection.interface-name") ? "for " + ed.raw("connection.interface-name") : null]
-                          .filter(x => x).join("  ·  ")
-                    color: Colors.fade(0.5)
-                    font.pixelSize: Tokens.font.caption
-                    font.family: Properties.fontFamily
-                    elide: Text.ElideRight
+                ActionButton {
+                    icon: ed.isActive ? "󰌙" : "󰌘"
+                    text: ed.isActive ? "Disconnect" : "Connect"
+                    onClicked: ed.isActive ? Network.down(ed.uuid, ed.val("connection.id")) : Network.up(ed.uuid, "", ed.val("connection.id"))
                 }
-            }
-            ActionButton {
-                icon: ed.isActive ? "󰌙" : "󰌘"
-                text: ed.isActive ? "Disconnect" : "Connect"
-                onClicked: ed.isActive ? Network.down(ed.uuid, ed.val("connection.id")) : Network.up(ed.uuid, "", ed.val("connection.id"))
-            }
-            IconButton {
-                icon: "󰆏"
-                tooltip: "Duplicate"
-                onClicked: Network.clone(ed.uuid, ed.raw("connection.id") + " (copy)")
-            }
-            IconButton {
-                id: delBtn
-                ConfirmArm { id: delArm }
-                readonly property bool armed: delArm.armed !== ""
-                icon: "󰆴"
-                tooltip: armed ? "Click again to delete" : "Delete"
-                active: armed
-                textColor: Colors.red
-                onClicked: {
-                    if (!delArm.confirm("delete")) return
-                    Network.remove(ed.uuid, ed.raw("connection.id"))
-                    ed.back()
+                IconButton {
+                    icon: "󰆏"
+                    tooltip: "Duplicate"
+                    onClicked: Network.clone(ed.uuid, ed.raw("connection.id") + " (copy)")
+                }
+                IconButton {
+                    id: delBtn
+                    ConfirmArm { id: delArm }
+                    readonly property bool armed: delArm.armed !== ""
+                    icon: "󰆴"
+                    tooltip: armed ? "Click again to delete" : "Delete"
+                    active: armed
+                    textColor: Colors.red
+                    onClicked: {
+                        if (!delArm.confirm("delete")) return
+                        Network.remove(ed.uuid, ed.raw("connection.id"))
+                        ed.back()
+                    }
                 }
             }
         }
-    }
 
-    Text {
-        visible: ed.loadError !== ""
-        text: "󰀦  " + ed.loadError
-        color: Colors.red
-        font.pixelSize: Tokens.font.small
-        font.family: Properties.fontFamily
-    }
+        Text {
+            visible: ed.loadError !== ""
+            text: "󰀦  " + ed.loadError
+            color: Colors.red
+            font.pixelSize: Tokens.font.small
+            font.family: Properties.fontFamily
+        }
 
-    Segmented {
-        Layout.alignment: Qt.AlignLeft
-        visible: ed.loaded
-        options: ed.tabs
-        value: ed.tab
-        onEdited: v => ed.setTab(v)
+        Segmented {
+            Layout.alignment: Qt.AlignLeft
+            visible: ed.loaded
+            options: ed.tabs
+            value: ed.tab
+            onEdited: v => ed.setTab(v)
+        }
     }
 
     // ── VPN (VPN / WireGuard profiles) ──────────────────────────────────────
@@ -466,7 +478,7 @@ ColumnLayout {
             SettingRow {
                 first: true
                 label: "DNS over TLS"
-                desc: "Needs servers that speak it. The DNS tab sets up both in one switch."
+                desc: "Needs servers that speak it. The DNS and names tab sets up both in one switch."
                 changed: ed.changed("connection.dns-over-tls")
                 ActionButton {
                     icon: "󰌾"
@@ -1092,7 +1104,7 @@ ColumnLayout {
             }
             SettingRow {
                 label: "Peers & keys"
-                desc: "Import a .conf on the Profiles tab, or edit wireguard.* in All settings"
+                desc: "Import a .conf under Saved connections, or edit wireguard.* in All settings"
                 ActionButton { icon: "󰒓"; text: "All settings"; onClicked: ed.setTab("all") }
             }
         }

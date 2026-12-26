@@ -268,11 +268,16 @@ Scope {
                 { key: "reduceMotion", keywords: "accessibility animation off instant still calm motion sickness", type: "bool",
                   label: "Reduce motion", desc: "Every animation becomes instant; pulsing and scrolling effects stop" },
                 { key: "animSpeed", keywords: "speed animation slower faster duration length", type: "real", min: 0.25, max: 2, step: 0.05,
-                  label: "Duration factor", desc: "1 = normal, 0.5 = twice as fast, 2 = twice as slow" } ] },
+                  label: "Duration factor", desc: "1 = normal, 0.5 = twice as fast, 2 = twice as slow" },
+                { key: "squashAmount", keywords: "squash stretch bounce springy cartoon flat press settle animation style", type: "int", min: 0, max: 100, step: 5,
+                  label: "Squash and stretch (%)", desc: "How flat pressed buttons get and how far moving things stretch and settle; 0 = off, buttons just shrink" },
+                { key: "panelSquash", keywords: "squash stretch panel dashboard control center launcher open close narrow small grow start animation", type: "int", min: 0, max: 50, step: 5,
+                  label: "Panels start narrower (%)", desc: "Dashboard, control centre and launcher open from this much narrower and close back to it; 0 = off" } ] },
             { title: "Buttons", items: [
                 { key: "bDuration", keywords: "speed animation time duration", type: "int", min: 0, max: 600, step: 10, label: "Animation length (ms)" },
                 { key: "onEnteredButtonScale", keywords: "hover grow bigger animation", type: "real", min: 1, max: 1.3, step: 0.01, label: "Hover zoom" },
-                { key: "onPressedButtonScale", keywords: "click shrink smaller animation", type: "real", min: 0.7, max: 1, step: 0.01, label: "Press shrink" },
+                { key: "onPressedButtonScale", keywords: "click shrink smaller animation", type: "real", min: 0.7, max: 1, step: 0.01, label: "Press shrink",
+                  desc: "Used while Squash and stretch is 0" },
                 { key: "onEnteredTextScale", type: "real", min: 1, max: 1.5, step: 0.01, label: "Workspace & tray hover zoom" } ] } ] },
 
         { id: "battery", group: "System", icon: "󰁹", title: "Battery", store: "battery",
@@ -314,8 +319,8 @@ Scope {
         { id: "accounts", group: "Apps", icon: "󰀓", title: "Accounts", custom: "accounts",
           keywords: "account accounts mail email calendar caldav icloud microsoft 365 exchange google login add new export import move transfer another device backup passphrase",
           desc: "Mail and calendar accounts: add, export, import" },
-        { id: "connections", group: "Apps", icon: "󰢹", title: "Connections", custom: "connections",
-          keywords: "ssh rdp vnc remote desktop xfreerdp vncviewer server saved hosts export import backup file",
+        { id: "connections", group: "Apps", icon: "󰢹", title: "Remote connections", custom: "connections",   // "Connections" until 2026-12-26 (mixed up with network connections)
+          keywords: "connections ssh rdp vnc remote desktop xfreerdp vncviewer server saved hosts export import backup file",
           desc: "Saved SSH, RDP and VNC connections for the launcher" },
         { id: "servers", group: "Apps", icon: "󰒋", title: "Servers", custom: "servers",
           keywords: "servers homelab manage-svs ssh sftp updates scan proxmox docker health checks notifications reboot terminal export import",
@@ -367,7 +372,7 @@ Scope {
           desc: "Connectivity, ping, traceroute, port check, speed test" },
         { id: "network", group: "System", icon: "󰛳", title: "Network", custom: "network",
           keywords: "nm-connection-editor networkmanager connection editor",
-          desc: "Interfaces, IP settings, DNS and profiles (NetworkManager)" },
+          desc: "Your network, Wi-Fi, VPN, saved connections, DNS (NetworkManager)" },
 
         { id: "keybinds", group: wmGroup, icon: "󰌌", title: "Keybinds", custom: "keybinds",
           desc: "Search, change, disable and add keybinds" },
@@ -643,7 +648,7 @@ Scope {
         { page: "network", target: "wifi:join-login", label: "Wi-Fi with a login (Enterprise)", desc: "Join a school or work Wi-Fi with username and password (WPA-Enterprise, 802.1X)", keywords: "enterprise wifi wpa enterprise wpa2 802.1x 8021x eap peap ttls eduroam login username school university work radius certificate", icon: "󰍂" },
         { page: "network", target: "vpn", label: "VPN", desc: "Tailscale, NetBird, VPN and WireGuard profiles", keywords: "vpn tailscale netbird wireguard openvpn tunnel", icon: "󰖂" },
         { page: "network", target: "vpn", label: "Split DNS", desc: "Send some domains to a VPN's DNS server: open the profile", keywords: "split dns vpn dns routing domain per-domain dns wireguard resolver tunnel", icon: "󰇖" },
-        { page: "network", label: "Wi-Fi off while wired", desc: "Switch Wi-Fi off while a cable or the dock is connected", keywords: "wifi wlan ethernet cable dock lan auto", icon: "󰈀" },
+        { page: "network", target: "overview", label: "Wi-Fi off while wired", desc: "Switch Wi-Fi off while a cable or the dock is connected", keywords: "wifi wlan ethernet cable dock lan auto", icon: "󰈀" },
         { page: "desktopWidgets", label: "Desktop widgets", desc: "Clock, calendar, media player, stats on the wallpaper", keywords: "widget desktop wallpaper background rainmeter conky clock calendar music player stats", icon: "󰕮" },
         { page: "desktopWidgets", label: "Edit desktop widgets live", desc: "Drag, rotate, resize on the desktop", keywords: "widget move rotate resize place position live editor", icon: "󰏫" },
         { page: "desktopWidgets", label: "Desktop widgets on all monitors", desc: "Which monitors show the widgets", keywords: "widget monitor display screen all every", icon: "󰍹" },
@@ -651,6 +656,7 @@ Scope {
         { page: "pets", label: "Pets: coat colours", desc: "Orange, grey, black, white … per animal", keywords: "pet pets coat colour color fur variant orange grey gray black white brown shiba husky siamese", icon: "󰏘" },
         { page: "pets", label: "Pets: on the bar or at the bottom of the screen", desc: "Where the pets live, on which monitors, how big", keywords: "pet pets bar place position monitor display screen size scale layer top bottom windows", icon: "󰍹" },
         { page: "pets", label: "Pets fall asleep after", desc: "Minutes without input until the pets sleep", keywords: "pet pets idle sleep away zzz minutes", icon: "󰒲" },
+        { page: "pets", label: "Pets travel between screens", desc: "A pet hops to another monitor through a green portal", keywords: "pet pets portal travel jump hop screen monitor other green teleport", icon: "󰍹" },
         { page: "pets", label: "Pets look up at notifications", desc: "React to a new mail or notification", keywords: "pet pets notification mail react alert", icon: "󰂚" },
         { page: "pets", label: "Offline game", desc: "A runner game in the control center while nothing is connected", keywords: "game offline no internet network wifi runner jump play score dino", icon: "󰊴" },
         { page: "lockscreen", label: "Notifications on the lockscreen", desc: "With text, private (app and count) or off", keywords: "lock screen notification private privacy hide content messages", icon: "󰂚" },
@@ -665,13 +671,14 @@ Scope {
         { page: "lockscreen", label: "Lockscreen monitor", desc: "Show the lockscreen on one monitor, the others blurred", keywords: "lock screen monitor display dock external laptop primary", icon: "󰌾" },
         { page: "profile", label: "Profile picture", desc: "Shown on the dashboard and lockscreen", keywords: "avatar photo image face", icon: "󰀄" },
         { page: "profile", label: "Display name", keywords: "username greeting hello name", icon: "󰀄" },
-        { page: "network", target: "interfaces", label: "Interfaces", desc: "State, addresses, MAC", keywords: "ethernet wifi adapter nic ip address mac eno wlan", icon: "󰈀" },
+        { page: "network", target: "overview", label: "Network overview", desc: "The network you are on, and where each network setting lives", keywords: "current connected network status where find start", icon: "󰋜" },
+        { page: "network", target: "interfaces", label: "Devices", desc: "Network interfaces: state, addresses, MAC", keywords: "interfaces interface ethernet wifi adapter nic ip address mac eno wlan cable", icon: "󰈀" },
         { page: "network", target: "interfaces", label: "DHCP or static IP", desc: "Switch an interface between DHCP and a fixed address", keywords: "static ip manual fixed address gateway", icon: "󰩟" },
         { page: "network", target: "interfaces", label: "DHCP lease", desc: "Server, lease time, renew", keywords: "renew expiry lease server", icon: "󰑓" },
         { page: "network", target: "interfaces", label: "Search domain", desc: "Where it comes from (by hand or DHCP)", keywords: "domain suffix dns search", icon: "󰇖" },
         { page: "network", target: "interfaces", label: "Hide virtual interfaces", desc: "Docker, bridges, VMware, …", keywords: "docker veth bridge vmware virtualbox hidden", icon: "󰈉" },
-        { page: "network", target: "interfaces", label: "Safe apply", desc: "Revert network changes after 20s unless kept", keywords: "revert rollback undo countdown", icon: "󰕌" },
-        { page: "network", target: "interfaces", label: "Wi-Fi on / off", keywords: "wireless radio airplane", icon: "󰖩" },
+        { page: "network", target: "overview", label: "Safe apply", desc: "Revert network changes after 20s unless kept", keywords: "revert rollback undo countdown", icon: "󰕌" },
+        { page: "network", target: "overview", label: "Wi-Fi on / off", keywords: "wireless radio airplane", icon: "󰖩" },
         { page: "network", target: "profiles", label: "Network profiles", desc: "Saved connections", keywords: "connections nmcli networkmanager", icon: "󰒓" },
         { page: "network", target: "profiles:new", label: "New network profile", keywords: "create add ethernet wifi bridge bond vlan wireguard", icon: "󰐕" },
         { page: "network", target: "profiles", label: "Import a VPN", desc: "OpenVPN or WireGuard file", keywords: "ovpn wireguard openvpn conf", icon: "󰒃" },
@@ -685,6 +692,7 @@ Scope {
         { page: "network", target: "dns", label: "DNS lookup test", keywords: "nslookup dig resolve query test", icon: "󰍉" },
         { page: "network", target: "dns", label: "Flush DNS cache", keywords: "clear cache resolvectl", icon: "󰃢" },
         { page: "network", target: "dns", label: "Hostname", desc: "This computer's name on the network", keywords: "computer name host", icon: "󰒋" },
+        { page: "network", target: "advanced", label: "Advanced network settings", desc: "The NetworkManager connection editor, every property of a connection", keywords: "nm-connection-editor networkmanager all settings expert raw property", icon: "󰒓" },
         { page: "network", target: "hosts", label: "Hosts file", desc: "Remap a name to an IP on this computer", keywords: "etc hosts redirect remap block domain", icon: "󰒋" },
         { page: "monitors", label: "Resolution & refresh rate", keywords: "hz mode screen display", icon: "󰍹" },
         { page: "monitors", label: "Scale & rotation", keywords: "hidpi zoom portrait transform", icon: "󰍹" },
@@ -1000,7 +1008,7 @@ Scope {
                                     Layout.bottomMargin: Tokens.space.s6
                                     implicitHeight: Properties.buttonHeight + 2
                                     placeholderText: "Search  (Ctrl+F)"
-                                    onTextChanged: win.query = text
+                                    onTextChanged: win.query = text.trim() === "" ? "" : text      // only spaces = no search (the page stays)
                                     Keys.onEscapePressed: { text = ""; focus = false }
                                     Keys.onDownPressed: win.selected = Math.min(win.results.length - 1, win.selected + 1)
                                     Keys.onUpPressed: win.selected = Math.max(0, win.selected - 1)
@@ -1145,8 +1153,8 @@ Scope {
                                                         // in one after another when the group folds out (like the sub-pages)
                                                         opacity: group.open ? 1 : 0
                                                         transform: Translate { x: group.open ? 0 : -10
-                                                            Behavior on x { NumberAnimation { duration: 260 + navEntry.index * 30; easing.type: Anim.standard } } }
-                                                        Behavior on opacity { NumberAnimation { duration: group.open ? 200 + navEntry.index * 30 : Anim.fast; easing.type: Anim.standard } }
+                                                            Behavior on x { NumberAnimation { duration: Anim.ms(260 + navEntry.index * 30); easing.type: Anim.standard } } }
+                                                        Behavior on opacity { NumberAnimation { duration: group.open ? Anim.ms(200 + navEntry.index * 30) : Anim.fast; easing.type: Anim.standard } }
                                                         readonly property var subs: root.subPagesOf(modelData.id)
                                                         // its sub-pages fold out while it or one of them is open
                                                         readonly property bool expanded: subs.length > 0 && win.query === ""
@@ -1208,8 +1216,8 @@ Scope {
                                                                         // in one after another when they fold out
                                                                         opacity: navEntry.expanded ? 1 : 0
                                                                         transform: Translate { x: navEntry.expanded ? 0 : -10
-                                                                            Behavior on x { NumberAnimation { duration: 260 + subItem.index * 30; easing.type: Anim.standard } } }
-                                                                        Behavior on opacity { NumberAnimation { duration: 200 + subItem.index * 30; easing.type: Anim.standard } }
+                                                                            Behavior on x { NumberAnimation { duration: Anim.ms(260 + subItem.index * 30); easing.type: Anim.standard } } }
+                                                                        Behavior on opacity { NumberAnimation { duration: Anim.ms(200 + subItem.index * 30); easing.type: Anim.standard } }
                                                                     }
                                                                 }
                                                             }
@@ -1383,6 +1391,17 @@ Scope {
                                 }
                             }
 
+                            // pages put bars here that must stay visible above the scrolling part: their
+                            // tab bar (Network, Theme, Cleanup, Layouts), the open connection's header.
+                            // A page takes it as `headerHost` and parents the bar there.
+                            ColumnLayout {
+                                id: headerArea
+                                Layout.fillWidth: true
+                                Layout.fillHeight: false
+                                Layout.bottomMargin: children.length > 0 ? Tokens.space.s10 : 0
+                                spacing: Tokens.space.s10
+                            }
+
                             Flickable {
                                 id: flick
                                 // `pad` of room on every side: buttons grow on hover (up to
@@ -1463,6 +1482,7 @@ Scope {
                                         active: file !== ""
                                         visible: active
                                         source: file
+                                        onLoaded: if (item && "headerHost" in item) item.headerHost = headerArea
                                     }
 
 
@@ -1494,6 +1514,7 @@ Scope {
                                         active: win.query === "" && win.page.custom === "cleanup"
                                         visible: active
                                         sourceComponent: CleanupPackagesPage {
+                                            headerHost: headerArea
                                             anchor: root.pendingAnchor
                                             onAnchorConsumed: root.pendingAnchor = ""
                                         }
@@ -1503,6 +1524,7 @@ Scope {
                                         active: win.query === "" && win.page.custom === "layouts"
                                         visible: active
                                         sourceComponent: LayoutsPage {
+                                            headerHost: headerArea
                                             anchor: root.pendingAnchor
                                             onAnchorConsumed: root.pendingAnchor = ""
                                         }
@@ -1515,8 +1537,15 @@ Scope {
                                         visible: active
                                         sourceComponent: NetworkPage {
                                             footerHost: footerArea
+                                            headerHost: headerArea
+                                            onScrollToItem: it => {
+                                                if (!it) { flick.contentY = 0; return }      // null: back to the top
+                                                const y = it.mapToItem(flick.contentItem, 0, 0).y - flick.pad
+                                                flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
+                                            }
                                             anchor: root.pendingAnchor
                                             onAnchorConsumed: root.pendingAnchor = ""
+                                            onOpenPage: id => { root.pageId = id; flick.contentY = 0 }
                                         }
                                     }
 

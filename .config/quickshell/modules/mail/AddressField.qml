@@ -13,7 +13,11 @@ SearchField {
 
     property string label: ""
     property int pick: 0
-    readonly property var hits: activeFocus ? MailUtil.complete(MailStore.book, text, 6) : []
+    readonly property var hits: activeFocus && !dismissed ? MailUtil.complete(MailStore.book, text, 6) : []
+    // Escape closes the suggestions (not the whole composer); typing brings them back
+    property bool dismissed: false
+    onTextChanged: dismissed = false
+    Keys.onEscapePressed: event => { if (hits.length) dismissed = true; else event.accepted = false }
     readonly property var parsed: MailUtil.parseAddresses(text)
 
     icon: ""
@@ -43,8 +47,10 @@ SearchField {
     Keys.onTabPressed: event => { if (!take()) event.accepted = false }
 
     Popup {
+        id: popIn1
         // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
         scale: AppZoom.at(parent)
+        enter: PopIn { rest: AppZoom.at(popIn1.parent) }
         transformOrigin: Popup.TopLeft
         y: root.height + 4
         width: root.width

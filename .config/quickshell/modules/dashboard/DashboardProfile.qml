@@ -79,6 +79,7 @@ ColumnLayout {
         height: 50
 
         ButtonBackground {
+            transform: PressSquash { item: usernameRect; pressed: usernameMouseArea.pressed }
             id: usernameRect
             hovered: usernameMouseArea.containsMouse
             iconText: Settings.profile.name || profileRoot.whoami
@@ -91,7 +92,7 @@ ColumnLayout {
             hoverEnabled: true
             onEntered: usernameRect.scale = 1.1
             onExited: usernameRect.scale = 1.0
-            onPressed: usernameRect.scale = Properties.onPressedButtonScale
+            onPressed: usernameRect.scale = Anim.pressScale
             onReleased: usernameRect.scale = containsMouse ? 1.1 : 1.0
             onCanceled: usernameRect.scale = 1.0
         }
@@ -109,6 +110,7 @@ ColumnLayout {
                     height: 50
                     clip: false  // turn off clip, use layer instead
                     ButtonBackground {
+                        transform: PressSquash { item: kernelRect; pressed: kernelMouseArea.pressed }
                         id: kernelRect
                         hovered: kernelMouseArea.containsMouse
                         iconText: ""
@@ -121,7 +123,7 @@ ColumnLayout {
                         hoverEnabled: true
                         onEntered: kernelRect.scale = 1.1
                         onExited: kernelRect.scale = 1.0
-                        onPressed: kernelRect.scale = Properties.onPressedButtonScale
+                        onPressed: kernelRect.scale = Anim.pressScale
                         onReleased: kernelRect.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: kernelRect.scale = 1.0
                     }
@@ -132,6 +134,7 @@ ColumnLayout {
                     height: 50
                     clip: false  // turn off clip, use layer instead
                     ButtonBackground {
+                        transform: PressSquash { item: pkgRect; pressed: pkgMouseArea.pressed }
                         id: pkgRect
                         hovered: pkgMouseArea.containsMouse
                         iconText: ""
@@ -144,7 +147,7 @@ ColumnLayout {
                         hoverEnabled: true
                         onEntered: pkgRect.scale = 1.1
                         onExited: pkgRect.scale = 1.0
-                        onPressed: pkgRect.scale = Properties.onPressedButtonScale
+                        onPressed: pkgRect.scale = Anim.pressScale
                         onReleased: pkgRect.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: pkgRect.scale = 1.0
                     }

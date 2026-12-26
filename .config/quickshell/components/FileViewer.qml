@@ -185,7 +185,7 @@ Item {
                     padding: Tokens.space.s6
                     height: Math.min(appCol.implicitHeight + 12, 320)
                     background: PopoverBackground {}
-                    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard } }
+                    enter: PopIn { rest: AppZoom.at(appMenu.parent) }
                     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Anim.fast } }
                     Flickable {
                         anchors.fill: parent

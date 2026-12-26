@@ -1,12 +1,17 @@
 import QtQuick
 import qs.components
 import qs.services
+import "lib/FmIcons.js" as FmIcons
 
 // The window's tabs (shown once there are two): equal widths between a minimum
 // and a maximum, a "+" for a new one. More than fit: the strip scrolls (wheel),
 // the current tab stays in view.
 //   TabStrip { tabs: [FolderTab]; current; onPicked: i => …; onCloseRequested: i => …
-//              onMoveRequested: (from, to) => …; onNewRequested }   tabAt(x, y) · dropIndex
+//              onMoveRequested: (from, to) => …; onNewRequested; onMenuRequested: (i, item, x, y) => … }
+//   tabAt(x, y) · dropIndex · close(i)
+// A tab pulled out of the strip (canDetach) goes on as a real drag that carries only
+// `tabMime` with `dragId` (no file, no text: other apps and Files' own drop areas refuse
+// it): detachStarted(tab) → set dragId → … → detachEnded() when it was let go, anywhere.
 Item {
     id: root
 
@@ -15,7 +20,53 @@ Item {
     signal picked(int index)
     signal closeRequested(int index)
     signal moveRequested(int from, int to)
+    signal menuRequested(int index, var item, real x, real y)      // right-click on a tab
     signal newRequested()
+
+    property bool canDetach: false
+    readonly property string tabMime: "application/x-quickshell-files-tab"
+    property string dragId: ""
+    property var dragTab: null           // the tab being dragged out
+    signal detachStarted(var tab)
+    signal detachEnded()
+    function _chipOf(t) {
+        for (let i = 0; i < rep.count; i++) { const chip = rep.itemAt(i); if (chip && chip.tab === t) return chip }
+        return null
+    }
+    function _dragOut(chip) {
+        if (dragTab) return
+        dragTab = chip.tab
+        chip.lift()
+        dragCard.name = chip.label
+        detachStarted(chip.tab)
+        // (the card has its name a frame later)
+        Qt.callLater(() => {
+            const ok = dragCard.grabToImage(res => {
+                // let go meanwhile: no drag (one can't start without a button held)
+                if (!root._chipOf(root.dragTab)?.held) { root._dragOver(); return }
+                dragger.Drag.imageSource = res.url
+                dragger.Drag.hotSpot = Qt.point(Tokens.space.s12, Tokens.space.s12)
+                dragger.Drag.active = true
+            })
+            if (!ok) root._dragOver()
+        })
+    }
+    function _dragOver() {
+        if (!dragTab) return
+        dragger.Drag.active = false
+        dragger.Drag.imageSource = ""
+        // still here (not dropped on the desktop, or not yet moved): back in place
+        _chipOf(dragTab)?.land()
+        dragTab = null
+        detachEnded()
+    }
+    Item {
+        id: dragger
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.MoveAction
+        Drag.mimeData: { const m = {}; m[root.tabMime] = root.dragId; return m }
+        Drag.onDragFinished: root._dragOver()
+    }
 
     // close tab `i` with its leaving animation (then closeRequested; by the tab, in case
     // the list changed meanwhile). No animations: at once.
@@ -76,6 +127,9 @@ Item {
             Behavior on x { NumberAnimation { duration: Anim.slow; easing.type: Anim.emphasized } }
         }
 
+        // drawn out of sight, only for the drag's picture
+        DragCard { id: dragCard; x: -width - Tokens.size.row * 4; y: 0; glyph: FmIcons.g.folder }
+
         Row {
             id: row
             height: parent.height
@@ -84,6 +138,7 @@ Item {
                 id: rep
                 model: root.tabs
                 TabChip {
+                    id: chip
                     anchors.verticalCenter: parent?.verticalCenter
                     required property var modelData
                     required property int index
@@ -95,6 +150,9 @@ Item {
                     current: index === root.current
                     onClicked: root.picked(index)
                     onCloseRequested: root.close(index)
+                    onMenuRequested: (x, y) => root.menuRequested(index, chip, x, y)
+                    canDetach: root.canDetach
+                    onDetachStarted: root._dragOut(chip)
                     onDragged: steps => root.moveRequested(index, Math.max(0, Math.min(root.tabs.length - 1, index + steps)))
                     dropHover: index === root.dropIndex
                 }

@@ -46,7 +46,7 @@ Flickable {
     // the icon theme's picture for a place (Settings.files.iconTheme), "" = the glyph
     readonly property bool themed: Settings.files.iconTheme ?? false
     function themeIcon(name) { return themed ? Quickshell.iconPath(name, true) : "" }
-    readonly property var themeNames: ({ recent: "document-open-recent", starred: "starred", home: "user-home", desktop: "user-desktop",
+    readonly property var themeNames: ({ recent: "document-open-recent", starred: "starred", history: "folder-recent", home: "user-home", desktop: "user-desktop",
         documents: "folder-documents", downloads: "folder-download", music: "folder-music", pictures: "folder-pictures",
         videos: "folder-videos", trash: "user-trash", bookmark: "folder", root: "drive-harddisk", drive: "drive-harddisk",
         usb: "drive-removable-media", network: "network-workgroup", server: "folder-remote" })
@@ -57,6 +57,7 @@ Flickable {
         for (const id of app.sideOrder) {
             if (id === "recent") out.push({ id: id, label: "Recent", icon: "\u{F02DA}", target: "recent:", sideKey: "sideRecent" })
             else if (id === "starred") out.push({ id: id, label: "Starred", icon: "\u{F04CE}", target: "starred:", sideKey: "sideStarred" })
+            else if (id === "history") out.push({ id: id, label: "History", icon: "\u{F0150}", target: "history:", sideKey: "sideHistory" })
             else if (id === "trash") out.push({ id: id, label: "Trash", icon: FmIcons.g.trash, target: "trash:", sideKey: "sideTrash", drop: "trash:" })
             else if (id === "home") { if (pl?.home) out.push({ id: id, label: "Home", icon: Icons.get("files.home"), target: pl.home, path: pl.home, sideKey: "sideHome", drop: pl.home }) }
             else {

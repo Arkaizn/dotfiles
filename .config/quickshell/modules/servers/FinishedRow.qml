@@ -153,11 +153,13 @@ ColumnLayout {
                             color: srow.c; font.pixelSize: Tokens.font.small; font.family: Properties.fontFamily
                         }
                         Pressable {
+                            id: pressFace
                             Layout.preferredWidth: Tokens.size.row * 3
                             implicitHeight: Tokens.size.controlSmall
                             tooltip: "Details of " + srow.name
                             onClicked: root.detailsRequested(srow.name)
-                            scale: pressed ? Properties.onPressedButtonScale : 1
+                            transform: PressSquash { item: pressFace; pressed: pressFace.pressed }
+                            scale: pressed ? Anim.pressScale : 1
                             Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                             Text {
                                 anchors.fill: parent

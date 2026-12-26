@@ -10,7 +10,9 @@ import "lib/FmFormat.js" as FmFormat
 // size is one per view mode for every folder, FilesApp.iconSizes).
 // The window shows the current tab and sends it the keys.
 //
-//   FolderTab { app; win; startPath; startSelect }
+//   FolderTab { app; win; startPath; startSelect; startState }
+//   snapshot()   what goes with the tab into another window (spec 004): path, back / forward,
+//                cursor, selection, a running search — given to the new tab as `startState`
 //   go(path, { select, noHistory, force }) · back() · forward() · up()
 //   activate(i) (Enter / double-click) · open(i) · openAside(i) (middle click: a folder in a new tab)
 //   selectSoon(names)   select these once they show up (what a paste / new folder made)
@@ -25,14 +27,22 @@ Item {
     required property var win
     property string startPath: ""
     property string startSelect: ""
+    property var startState: null         // snapshot() of the tab this one continues (moved out of another window)
 
     // what the view shows: the folder, or the search results while there's a query
     readonly property var folder: special !== "" ? virtualObj : searching && searchObj.query !== "" ? searchObj : folderObj
     readonly property alias dir: folderObj
     // a view that isn't a folder ("recent", "starred", "trash", "network"; go("recent:") …)
     property string special: ""
-    readonly property var specialNames: ({ recent: "Recent", starred: "Starred", trash: "Trash", network: "Network" })
-    FmVirtual { id: virtualObj; backend: tab.app.backend; starred: tab.app.starred }
+    readonly property var specialNames: ({ recent: "Recent", starred: "Starred", history: "History", trash: "Trash", network: "Network" })
+    FmVirtual { id: virtualObj; backend: tab.app.backend; starred: tab.app.starred; visited: tab.app.visited }
+    // a folder stayed in for a moment goes to the History (not the ones only passed through
+    // on the way down, not in another app's dialog)
+    Timer {
+        id: visitTimer
+        interval: 1500
+        onTriggered: if (tab.special === "" && !tab.win.choosing && folderObj.error === "" && !folderObj.loading) tab.app.visit(folderObj.path)
+    }
     readonly property alias view: viewObj
     readonly property string path: special !== "" ? special + ":" : folderObj.path
     readonly property string title: special !== "" ? specialNames[special] : app.folderName(path || startPath)
@@ -85,10 +95,12 @@ Item {
         onLoaded: {
             tab.placeCursor()
             tab._takeWanted()
+            tab._restoreLoaded()
             // a new folder slides in (into it: from the right, out / back: from the left)
             if (folderObj.path !== tab._shown && tab.visible) tab.view.enter(tab._way * Tokens.space.s24)
             else if (tab.view.leaving) tab.view.enter(0)      // (it didn't change after all: back to normal)
             tab._shown = folderObj.path
+            visitTimer.restart()
         }
         // a slow folder: in it goes with what's there so far (the progress bar says it's still coming)
         onStarted: tab._showNow()
@@ -124,6 +136,11 @@ Item {
     Connections {
         target: tab.win
         function onChooseFilterChanged() { if (tab.searching && tab.query !== "") tab.search(tab.query) }
+    }
+    // "Show hidden" switched while results show: searched again (hidden folders are walked into or not)
+    Connections {
+        target: tab.app
+        function onShowHiddenChanged() { if (tab.searching && tab.query !== "") tab.search(tab.query) }
     }
     function search(q, opts) {
         searching = true
@@ -251,6 +268,8 @@ Item {
         if (special === "network") { app.ops.connect(it.uri, res => tab.go(res.path)); return }
         if (special === "trash") { win.toast("“" + FmFormat.shown(it.name) + "” is in the trash — restore it first (right-click)", "info"); return }
         const p = folder.pathOf(it)
+        // History: a server that isn't connected now is connected again first
+        if (special === "history" && it.offline && it.uri) { app.ops.connect(it.uri, res => tab.go(res.path)); return }
         if (it.dir) { go(p); return }
         if (it.broken) { win.toast("“" + FmFormat.shown(it.name) + "” is a link to something that doesn't exist (" + it.target + ")"); return }
         // programs, scripts and launchers ask first (the window's openFile)
@@ -306,6 +325,8 @@ Item {
         id: viewObj
         anchors.fill: parent
         folder: tab.folder
+        // search results: hidden ones are found whatever "Show hidden" says, and faded only while it is off
+        dimHidden: !(tab.folder === searchObj && tab.app.showHidden)
         singleClick: (Settings.files.click ?? "double") === "single"
         caption: Settings.files.captions ?? "none"
         themed: Settings.files.iconTheme ?? false
@@ -341,5 +362,54 @@ Item {
         onColumnMenuRequested: (id, item, x, y) => tab.win.columnMenu(id, item, x, y)
     }
 
-    Component.onCompleted: go(startPath || app.home, { select: startSelect, noHistory: true })
+    // ── Moved to another window: what the tab was showing goes along ──
+    function snapshot() {
+        return { path: path, history: history.slice(), future: future.slice(),
+                 cursor: viewObj.currentIndex >= 0 ? (folder.at(viewObj.currentIndex)?.key ?? "") : "",
+                 selection: Object.keys(viewObj.selection), anchor: viewObj.anchor,
+                 searching: searching && query !== "", query: query, searchOpts: searchOpts }
+    }
+    // once, when the first listing (or the search's first results) is in: selection, cursor.
+    // What isn't there any more is left out
+    property var _restore: null
+    function _applyRestore() {
+        const r = _restore
+        if (!r) return
+        _restore = null
+        const sel = {}
+        for (const k of r.selection ?? []) if (folder.indexOf(k) >= 0) sel[k] = true
+        viewObj.selection = sel
+        viewObj.anchor = sel[r.anchor] ? r.anchor : ""
+        if (r.cursor) viewObj.setCurrent(folder.indexOf(r.cursor))
+    }
+    function _restoreLoaded() {
+        const r = _restore
+        if (!r) return
+        if (r.searching && special === "") {
+            if (searching) return                      // (started already: its results apply it)
+            search(r.query, r.searchOpts)
+            win.syncSearchBar(tab)
+            return
+        }
+        _applyRestore()
+    }
+    Connections {
+        target: virtualObj
+        function onLoaded() { tab._restoreLoaded() }
+    }
+    Connections {
+        target: searchObj
+        function onChanged() { if (tab._restore?.searching && tab.folder === searchObj) tab._applyRestore() }
+        function onLoaded() { if (tab._restore?.searching && tab.folder === searchObj) tab._applyRestore() }
+    }
+
+    Component.onCompleted: {
+        go(startPath || app.home, { select: startSelect, noHistory: true })
+        const s = startState
+        if (!s) return
+        // (a list that came through a window's properties isn't a JS array any more: copied)
+        history = Array.from(s.history ?? [])
+        future = Array.from(s.future ?? [])
+        _restore = s
+    }
 }

@@ -23,20 +23,22 @@ ColumnLayout {
     id: netPage
 
     property Item footerHost: null       // the settings window's footer (apply bars)
+    property Item headerHost: null       // the settings window's header: the tab bar stays there while the page scrolls
     // where to open, from search: a tab ("hosts", "dns", …), "profiles:new", "profile:<uuid>"
     // or "wifi:join-login" (the join form set to Enterprise)
     property string anchor: ""
     signal anchorConsumed()
+    signal openPage(string id)           // another settings page (the network tools)
     onAnchorChanged: applyAnchor()
     function applyAnchor() {
         if (anchor === "") return
-        if (tabOrder.includes(anchor)) setTab(anchor)
+        if (tabOrder.includes(anchor) || anchor === "hosts") setTab(anchor)
         else if (anchor === "profiles:new") { setTab("profiles"); netPage.editing = ""; newPanel.open = true }
         else if (anchor.startsWith("profile:")) openEditor(anchor.slice(8))
         else if (anchor === "wifi:join-login") { netPage.editing = ""; setTab("wifi"); Network.joinRequest = { security: "wpa-eap" } }
         anchorConsumed()
     }
-    property string tab: "interfaces"
+    property string tab: "overview"
     property string editing: ""          // uuid open in the editor
     property string editorFrom: ""       // tab to return to from the editor ("" = the Profiles list)
     property string editorTab: ""        // the editor's first tab ("vpn" for VPN / WireGuard, "login" for Wi-Fi with a login)
@@ -76,9 +78,15 @@ ColumnLayout {
 
     // tabs slide in from the side they sit on: a tab to the right comes in
     // from the right, one to the left from the left
-    readonly property var tabOrder: ["interfaces", "wifi", "profiles", "vpn", "dns", "hosts"]
+    readonly property var tabOrder: ["overview", "wifi", "interfaces", "vpn", "profiles", "dns", "advanced"]
+    // the hosts file sits at the end of "DNS and names" (its own tab until 2026-12-26): "hosts" still
+    // works as a tab name (search, anchors) and scrolls there
+    signal scrollToItem(var item)
+    Timer { id: hostsScroll; interval: 250; onTriggered: netPage.scrollToItem(hostsTab) }
     property int tabDir: 1
     function setTab(t) {
+        if (t === "hosts") { t = "dns"; hostsScroll.restart() }
+        else netPage.scrollToItem(null)          // a tab opens at its top
         if (t === tab) return
         tabDir = tabOrder.indexOf(t) > tabOrder.indexOf(tab) ? 1 : -1
         tab = t
@@ -92,12 +100,14 @@ ColumnLayout {
         netPage.editorFrom = from ?? ""
         setTab("profiles")
         netPage.editing = uuid
+        netPage.scrollToItem(null)
     }
     function closeEditor() {
         const from = netPage.editorFrom
         netPage.editorFrom = ""
         netPage.editing = ""
         if (from !== "") setTab(from)
+        netPage.scrollToItem(null)
     }
 
     // with `device` the change goes live there; safe apply reverts it after 20s
@@ -143,29 +153,50 @@ ColumnLayout {
     onDeviceOrderChanged: sync(deviceModel, deviceOrder, "name")
     onProfileOrderChanged: sync(profileModel, profileOrder, "uuid")
 
-    NativeAppCard {
-        app: "nm-connection-editor"
-        label: "NetworkManager connection editor"
-        desc: "Every connection setting, also the ones this page doesn't show"
-    }
-
-    // ── Top bar ─────────────────────────────────────────────────────────────
+    // ── Top bar (in the window's header: it stays while the page scrolls) ───
     RowLayout {
+        id: topBar
+        parent: netPage.headerHost ?? netPage
         Layout.fillWidth: true
         spacing: Tokens.space.s10
-        Segmented {
-            options: [{ label: "Interfaces", value: "interfaces", icon: "󰈀" },
-                      { label: "Wi-Fi", value: "wifi", icon: "󰖩" },
-                      { label: "Profiles", value: "profiles", icon: "󰒓" },
-                      { label: "VPN", value: "vpn", icon: "󰖂" },
-                      { label: "DNS", value: "dns", icon: "󰇖" },
-                      { label: "Hosts", value: "hosts", icon: "󰒋" }]
-            value: netPage.tab
-            onEdited: v => { netPage.setTab(v); if (v !== "profiles") { netPage.editing = ""; netPage.editorFrom = "" } }
+
+        // the tabs (the values are the old ones: search, the control center and `openPage` anchors use
+        // them). Full names with icons when the row has room, else without icons, else short names:
+        // measured on two hidden copies, so the row never asks for more width than the window has.
+        readonly property var tabsFull: [{ label: "Overview", value: "overview", icon: "󰋜" },
+                                         { label: "Wi-Fi", value: "wifi", icon: "󰖩" },
+                                         { label: "Devices", value: "interfaces", icon: "󰈀" },
+                                         { label: "VPN", value: "vpn", icon: "󰖂" },
+                                         { label: "Saved connections", value: "profiles", icon: "󰒓" },
+                                         { label: "DNS and names", value: "dns", icon: "󰇖" },
+                                         { label: "Advanced", value: "advanced", icon: "󰒓" }]
+        readonly property var tabsPlain: tabsFull.map(o => ({ label: o.label, value: o.value }))
+        readonly property var tabsShort: tabsPlain.map(o => ({ label: ({ profiles: "Saved", dns: "DNS" })[o.value] ?? o.label, value: o.value }))
+        readonly property real rest: connPill.implicitWidth + refreshBtn.implicitWidth + spacing * 2
+        readonly property int level: width >= measureFull.implicitWidth + rest ? 0 : width >= measurePlain.implicitWidth + rest ? 1 : 2
+        Segmented { id: measureFull; visible: false; options: topBar.tabsFull; value: netPage.tab }
+        Segmented { id: measurePlain; visible: false; options: topBar.tabsPlain; value: netPage.tab }
+
+        // in a strip that scrolls sideways when even the short names don't fit (a very narrow window),
+        // so the row never pushes the page wider than the window
+        Flickable {
+            Layout.fillWidth: true
+            implicitHeight: tabSeg.implicitHeight
+            contentWidth: tabSeg.implicitWidth
+            contentHeight: height
+            clip: contentWidth > width
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            Segmented {
+                id: tabSeg
+                options: [topBar.tabsFull, topBar.tabsPlain, topBar.tabsShort][topBar.level]
+                value: netPage.tab
+                onEdited: v => { netPage.setTab(v); if (v !== "profiles") { netPage.editing = ""; netPage.editorFrom = "" } }
+            }
         }
-        Item { Layout.fillWidth: true }
         // connectivity at a glance
         Rectangle {
+            id: connPill
             implicitWidth: connRow.implicitWidth + 18
             implicitHeight: 26
             radius: 13
@@ -261,16 +292,17 @@ ColumnLayout {
     component TabView: ColumnLayout {
         id: tv
         property string key
+        property string showOn: key          // the tab it shows on (the hosts file: "dns")
         Layout.fillWidth: true
         spacing: Tokens.space.s14
-        visible: netPage.tab === key
+        visible: netPage.tab === showOn
         property real slide: 0
         transform: Translate { x: tv.slide }
         // started by the tab change itself: `visible` also flips when a parent
         // shows / hides, which used to start this (and nested slides) twice
         Connections {
             target: netPage
-            function onTabChanged() { if (netPage.tab === tv.key) tvIn.restart() }
+            function onTabChanged() { if (netPage.tab === tv.showOn) tvIn.restart() }
         }
         ParallelAnimation {
             id: tvIn
@@ -293,7 +325,47 @@ ColumnLayout {
         }
     }
 
-    // ── Interfaces ──────────────────────────────────────────────────────────
+    // ── Overview ────────────────────────────────────────────────────────────
+    TabView {
+        key: "overview"
+        OverviewSection {
+            Layout.fillWidth: true
+            page: netPage
+            onOpenTab: t => netPage.setTab(t)
+            onOpenProfile: uuid => netPage.openEditor(uuid, "overview")
+            onOpenTools: netPage.openPage("diagnostics")
+        }
+
+        // the networking switches (on Overview since 2026-12-26, before under Devices)
+        Section {
+            Layout.fillWidth: true
+            title: "Switches"
+            SettingRow {
+                first: true
+                label: "Networking"
+                desc: "Everything NetworkManager handles, off = offline"
+                ToggleSwitch { checked: Network.networking; onToggled: v => Network.setNetworking(v) }
+            }
+            SettingRow {
+                visible: Network.wifiHardware || Network.devices.some(d => d.type === "wifi")
+                label: "Wi-Fi"
+                ToggleSwitch { checked: Network.wifiEnabled; onToggled: v => Network.setWifi(v) }
+            }
+            SettingRow {
+                label: "Wi-Fi off while wired"
+                desc: WiredWifi.turnedOff ? "Wi-Fi is off now because a cable / the dock is connected; it comes back when it's unplugged"
+                    : "Turn Wi-Fi off while a cable or the dock's ethernet is connected, back on when it's unplugged (never a Wi-Fi you switched off yourself)"
+                ToggleSwitch { checked: Settings.network.wifiOffWhenWired ?? false; onToggled: v => Settings.set("network", "wifiOffWhenWired", v) }
+            }
+            SettingRow {
+                label: "Safe apply"
+                desc: "Changes to an active connection revert after 20s unless you keep them"
+                ToggleSwitch { checked: netPage.safeApply; onToggled: v => Settings.set("network", "safeApply", v) }
+            }
+        }
+    }
+
+    // ── Devices (the tab's key stays "interfaces") ──────────────────────────
     TabView {
         key: "interfaces"
 
@@ -357,34 +429,6 @@ ColumnLayout {
             }
         }
 
-        // networking switches
-        Section {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.space.s6
-            title: "Switches"
-            SettingRow {
-                first: true
-                label: "Networking"
-                desc: "Everything NetworkManager handles, off = offline"
-                ToggleSwitch { checked: Network.networking; onToggled: v => Network.setNetworking(v) }
-            }
-            SettingRow {
-                visible: Network.wifiHardware || Network.devices.some(d => d.type === "wifi")
-                label: "Wi-Fi"
-                ToggleSwitch { checked: Network.wifiEnabled; onToggled: v => Network.setWifi(v) }
-            }
-            SettingRow {
-                label: "Wi-Fi off while wired"
-                desc: WiredWifi.turnedOff ? "Wi-Fi is off now because a cable / the dock is connected; it comes back when it's unplugged"
-                    : "Turn Wi-Fi off while a cable or the dock's ethernet is connected, back on when it's unplugged (never a Wi-Fi you switched off yourself)"
-                ToggleSwitch { checked: Settings.network.wifiOffWhenWired ?? false; onToggled: v => Settings.set("network", "wifiOffWhenWired", v) }
-            }
-            SettingRow {
-                label: "Safe apply"
-                desc: "Changes to an active connection revert after 20s unless you keep them"
-                ToggleSwitch { checked: netPage.safeApply; onToggled: v => Settings.set("network", "safeApply", v) }
-            }
-        }
     }
 
     // ── Profiles ────────────────────────────────────────────────────────────
@@ -983,13 +1027,13 @@ ColumnLayout {
                     icon: ""
                     clearable: false
                     text: Network.hostname
-                    onAccepted: if (text !== Network.hostname && Net.domain(text) === "") Network.setHostname(text)
+                    onAccepted: if (text.trim() !== Network.hostname && Net.domain(text.trim()) === "") Network.setHostname(text.trim())
                 }
                 ActionButton {
                     icon: "󰌾"
                     text: "Set"
-                    interactive: hostField.text !== Network.hostname && Net.domain(hostField.text) === ""
-                    onClicked: Network.setHostname(hostField.text)
+                    interactive: hostField.text.trim() !== Network.hostname && Net.domain(hostField.text.trim()) === ""
+                    onClicked: Network.setHostname(hostField.text.trim())
                 }
             }
         }
@@ -999,6 +1043,7 @@ ColumnLayout {
     TabView {
         id: hostsTab
         key: "hosts"
+        showOn: "dns"
 
         // editable copy of Settings.network.hosts until Apply
         property var draft: []
@@ -1186,6 +1231,27 @@ ColumnLayout {
                     label: modelData.names
                     ValueChip { text: modelData.ip }
                 }
+            }
+        }
+    }
+
+    // ── Advanced: what this page doesn't show ───────────────────────────────
+    TabView {
+        key: "advanced"
+        NativeAppCard {
+            app: "nm-connection-editor"
+            label: "NetworkManager connection editor"
+            desc: "Every connection setting, also the ones this page doesn't show"
+        }
+        Section {
+            Layout.fillWidth: true
+            title: "Every setting of one connection"
+            icon: "󰒓"
+            SettingRow {
+                first: true
+                label: "All settings"
+                desc: "Open a saved connection, then its \"All settings\" tab: every NetworkManager property, by name"
+                ActionButton { objectName: "advancedSaved"; icon: "󰒓"; text: "Saved connections"; onClicked: netPage.setTab("profiles") }
             }
         }
     }

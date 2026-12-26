@@ -47,7 +47,8 @@ Rectangle {
     // an off tile on a theme's solid button fill (Spider): dimmed like the kit's (.55), the fill alone wouldn't show it
     opacity: tileGradient.solid && root.expandable && !root.active ? 0.55 : 1
     Behavior on opacity { NumberAnimation { duration: Anim.normal } }
-    scale: mouse.pressed ? Properties.onPressedButtonScale : 1
+    transform: PressSquash { item: root; pressed: mouse.pressed }
+    scale: mouse.pressed ? Anim.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
     Behavior on border.color { ColorAnimation { duration: Anim.fast } }
 

@@ -31,7 +31,7 @@ Pressable {
     implicitHeight: Properties.buttonHeight
 
     // grows at most 4px per side (it can be wide), like ActionButton
-    scale: pressed ? Properties.onPressedButtonScale
+    scale: pressed ? Anim.pressScale
          : hovered ? 1 + Math.min((Properties.onEnteredButtonScale - 1) * 0.4, 8 / Math.max(1, width)) : 1
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
@@ -68,6 +68,7 @@ Pressable {
         id: list
         // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
         scale: AppZoom.at(parent)
+        enter: PopIn { rest: AppZoom.at(list.parent) }
         transformOrigin: Popup.TopLeft
         y: root.height + 4
         // stays inside the window (moved up / left when there's no room below / right)

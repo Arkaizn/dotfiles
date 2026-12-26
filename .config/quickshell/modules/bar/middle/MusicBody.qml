@@ -202,6 +202,7 @@ Item {
                 MouseArea {
                     id: prevHover
                     anchors.fill: parent
+                    anchors.margins: -4      // bare glyphs: the gaps between them and the room above / below count too
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: if (music.player?.canGoPrevious) music.player.previous()
@@ -222,6 +223,7 @@ Item {
                 MouseArea {
                     id: playHover
                     anchors.fill: parent
+                    anchors.margins: -4      // bare glyphs: the gaps between them and the room above / below count too
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     // on click, like the other controls
@@ -246,6 +248,7 @@ Item {
                 MouseArea {
                     id: nextHover
                     anchors.fill: parent
+                    anchors.margins: -4      // bare glyphs: the gaps between them and the room above / below count too
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: if (music.player?.canGoNext) music.player.next()
@@ -259,7 +262,8 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
 
-    scale: tapHandler.pressed ? Properties.onPressedButtonScale
+    transform: PressSquash { item: music; pressed: tapHandler.pressed }
+    scale: tapHandler.pressed ? Anim.pressScale
          : hoverHandler.hovered ? Properties.onEnteredButtonScale
          : Properties.onExitedButtonScale
 

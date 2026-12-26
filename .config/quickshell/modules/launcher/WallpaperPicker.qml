@@ -126,7 +126,7 @@ ColumnLayout {
 
     // Items in one folder matching the current search text (reactive to both)
     function itemsForFolder(relDir, needleRaw) {
-        let needle = needleRaw.toLowerCase()
+        let needle = needleRaw.trim().toLowerCase()
         return root.allWallpapers.filter(w =>
             w.relDir === relDir && (needle === "" || w.name.toLowerCase().indexOf(needle) !== -1))
     }
@@ -140,7 +140,7 @@ ColumnLayout {
     function moveDown() { scrollBy(root.cellH) }
     function moveUp() { scrollBy(-root.cellH) }
     function activateCurrent() {
-        let needle = root.query.toLowerCase()
+        let needle = root.query.trim().toLowerCase()
         if (needle === "") return
         let match = root.allWallpapers.find(w => w.name.toLowerCase().indexOf(needle) !== -1)
         if (match) root.apply(match.path)

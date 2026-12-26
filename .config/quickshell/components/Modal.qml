@@ -103,9 +103,16 @@ Item {
         // the theme's dialog look (ThemeParts.js: dialogs frame)
         PartSlots { anchors.fill: parent; part: "dialogs"; fields: ["frame"]; host: card; except: ["paper"] }
         // a theme's own dialog entrance (SurfaceOpen below) replaces the scale
-        scale: surfaceOpen.custom || root.shown ? 1 : 0.95
+        // (squash and stretch: it starts smaller and springs a little past its size)
+        scale: surfaceOpen.custom || root.shown ? 1 : Anim.squash > 0 ? 1 - 0.22 * Anim.squash : 0.95
         clip: true
-        Behavior on scale { enabled: !surfaceOpen.custom; NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+        Behavior on scale {
+            enabled: !surfaceOpen.custom
+            NumberAnimation {
+                duration: Anim.squash > 0 && root.shown ? Anim.squashRelease : Anim.normal
+                easing.type: Anim.squash > 0 && root.shown ? Anim.pop : Anim.standard
+            }
+        }
         // content that appears / goes (hints, server settings, …) grows the card smoothly
         Behavior on height { enabled: root.opacity === 1; NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
 

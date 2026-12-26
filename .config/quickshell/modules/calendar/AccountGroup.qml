@@ -106,6 +106,7 @@ ColumnLayout {
         model: root.on ? root.account.calendars : []
         Rectangle {
             id: row
+            transform: PressSquash { item: row; pressed: rowMouse.pressed; inside: true }
             required property var modelData
             Layout.fillWidth: true
             implicitHeight: 30
@@ -160,6 +161,7 @@ ColumnLayout {
                         id: colorMenu
                         // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
                         scale: AppZoom.at(parent)
+                        enter: PopIn { rest: AppZoom.at(colorMenu.parent) }
                         transformOrigin: Popup.TopLeft
                         y: swatch.height + 6
                         padding: Tokens.space.s10

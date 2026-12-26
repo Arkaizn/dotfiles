@@ -30,6 +30,7 @@ Pressable {
     Layout.minimumWidth: implicitWidth
     focusRadius: Tokens.radius.md
 
+    squash: false                      // the face squashes (below), not the strip lines
     showFocusRing: !iconBg.edged       // a theme's button edge shows focus itself (ORV v10)
     // inside a theme's icon strip (shape.iconStrip, ORV v10): flat, a divider on the left unless first
     property bool stripped: false
@@ -58,8 +59,9 @@ Pressable {
         iconText: root.busy ? "" : root.icon
         iconSize: root.iconSize
         textColor: root.textColor
+        transform: PressSquash { item: iconBg; pressed: root.pressed }
         scale: !root.interactive ? Properties.onExitedButtonScale
-             : root.pressed ? Properties.onPressedButtonScale
+             : root.pressed ? Anim.pressScale
              : root.hovered ? Properties.onEnteredButtonScale
              : Properties.onExitedButtonScale
         Spinner {

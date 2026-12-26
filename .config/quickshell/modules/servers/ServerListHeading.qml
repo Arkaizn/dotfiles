@@ -33,12 +33,15 @@ Pressable {
     Behavior on shownCount { NumberAnimation { duration: Anim.medium; easing.type: Anim.standard } }
 
     // held: shrinks a little and springs back (capped like ServerCard: the heading is full width)
-    transform: Scale {
-        origin.x: root.width / 2; origin.y: root.height / 2
-        xScale: root.pressed ? 1 - Math.min(1 - Properties.onPressedButtonScale, Tokens.space.s8 / Math.max(1, root.width)) : 1
-        yScale: xScale
-        Behavior on xScale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
-    }
+    transform: [
+        Scale {
+            origin.x: root.width / 2; origin.y: root.height / 2
+            xScale: root.pressed ? 1 - Math.min(1 - Anim.pressScale, Tokens.space.s8 / Math.max(1, root.width)) : 1
+            yScale: xScale
+            Behavior on xScale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
+        },
+        PressSquash { item: root; pressed: root.pressed }
+    ]
 
     Rectangle {
         anchors.fill: parent

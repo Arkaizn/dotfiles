@@ -100,6 +100,10 @@ Reaching (Phase 5; filesd/devices.py has the password "ask" lines):
     unmount  {uri, eject?}                 -> {}                 (a disk image's loop device goes too)
     connect  {uri, cred?, remember?}       -> {path, uri}        smb / sftp / ftp / dav / nfs …: GVfs' FUSE folder
              (cred: a saved login's id — its password answers the server's question, read by the backend itself)
+             {uri, smartcard: true, user, realm?}: a domain share (smb://name, not an IP) with a smartcard
+             (filesd/kerberos.py): asks {kind: password, pin: true} unless that user's ticket is still valid,
+             the answer's password is the PIN (to kinit's stdin, never kept); error codes pin (asked again),
+             locked, nocard, clock, setup, denied, unsupported
     logins                                 -> {logins: [{id, user, domain, server, protocol, share}]}   the keyring's
              saved network logins, attributes only (filesd/creds.py); "answer" takes {cred} the same way
     network                                -> {items: [{name, uri, icon}]}

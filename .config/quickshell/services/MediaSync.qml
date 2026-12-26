@@ -459,7 +459,7 @@ Singleton {
                 root.installState = l[0] ?? ""
                 root.serviceState = l[1] ?? ""
                 if (root.state !== "unavailable") return
-                if (root.installState === "missing") root.problem = "mediasync isn't installed (see MEDIASYNC.md)"
+                if (root.installState === "missing") root.problem = "mediasync isn't installed (see brain/apps/MEDIASYNC.md)"
                 else if (root.serviceState !== "active" && root.serviceState !== "activating")
                     root.problem = "mediasyncd isn't running (" + (root.serviceState || "unknown") + ")"
                 else if (!root.socketPath) root.problem = "XDG_RUNTIME_DIR isn't set, so the socket can't be found"

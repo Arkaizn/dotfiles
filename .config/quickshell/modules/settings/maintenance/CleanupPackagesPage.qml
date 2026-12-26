@@ -29,7 +29,9 @@ ColumnLayout {
     Component.onCompleted: applyAnchor()
     onAnchorChanged: applyAnchor()
 
+    property Item headerHost: null       // the settings window's header: the tab bar stays there while the page scrolls
     Segmented {
+        parent: page.headerHost ?? page
         options: [{ label: "Free space", value: "space", icon: "󰃢" }, { label: "Packages", value: "packages", icon: "󰏗" }]
         value: page.tab
         onEdited: v => page.tab = v

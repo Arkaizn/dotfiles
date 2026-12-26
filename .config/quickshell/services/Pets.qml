@@ -34,7 +34,7 @@ Singleton {
     // every other setting: they'd all be made again and start over)
     readonly property string chosenKey: chosenIds.join(",")
     property var chosen: []
-    onChosenKeyChanged: chosen = animals.filter(a => chosenIds.includes(a.id))
+    onChosenKeyChanged: { chosen = animals.filter(a => chosenIds.includes(a.id)); _homes() }
     Component.onCompleted: chosen = animals.filter(a => chosenIds.includes(a.id))
     readonly property var coats: conf.coats !== null && typeof conf.coats === "object" && !Array.isArray(conf.coats) ? conf.coats : ({})
     function coatOf(def) { return def.coats.some(c => c.id === coats[def.id]) ? coats[def.id] : def.coats[0].id }
@@ -50,6 +50,39 @@ Singleton {
     readonly property bool react: conf.react !== false
 
     readonly property bool active: enabled && chosen.length > 0
+
+    // ── travel (owner's idea, 2026-12-26) ──
+    // With pets on more than one screen, each pet lives on one of them and now and then goes to
+    // another one through a green portal (modules/pets/Pet.qml: leave / arrive). Off, or with one
+    // screen: every screen has its own set, as before. Where a pet is isn't saved.
+    readonly property bool travel: conf.travel !== false
+    property var lanes: []                 // names of the screens that have a pet lane right now
+    readonly property bool travelling: travel && lanes.length > 1
+    property var home: ({})                // animal id → screen name
+    readonly property real travelChance: 0.07     // each time a pet decides what to do next
+    // the portal: bright rim, body top → bottom, swirl (art colours like the animals' coats, not theme roles)
+    readonly property var portalColors: ({ rim: "#d6ff7a", top: "#a8f53a", mid: "#3fd24c", low: "#0c6e2c", swirl: "#efffc0", deep: "#084a1f" })
+    function addLane(name) { if (name && !lanes.includes(name)) { lanes = lanes.concat([name]); _homes() } }
+    function dropLane(name) { if (lanes.includes(name)) { lanes = lanes.filter(n => n !== name); _homes() } }
+    function _homes() {
+        const h = {}
+        // until one has travelled they are spread over the screens in turn (the lanes come one by
+        // one at start-up); after that a pet stays where it went, as long as that screen is there
+        chosenIds.forEach((id, i) => { h[id] = _travelled && lanes.includes(home[id]) ? home[id] : (lanes[i % Math.max(1, lanes.length)] ?? "") })
+        home = h
+    }
+    property bool _travelled: false
+    signal landed(string id, string screen)
+    // the pet `id` on `from` went into its portal: where it comes out. false = nowhere to go
+    function jump(id, from) {
+        const others = lanes.filter(n => n !== from)
+        if (!travelling || others.length === 0) return false
+        const to = others[Math.floor(Math.random() * others.length)]
+        _travelled = true
+        home = Object.assign({}, home, { [id]: to })
+        landed(id, to)
+        return true
+    }
 
     function showsOn(screenName) { return DeskWidgets.showsOn(monitors, screenName, Monitors.outputs) }
     // the same for a ShellScreen. It knows its own model and serial number, so a

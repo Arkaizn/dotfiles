@@ -30,6 +30,14 @@ test("host accepts names and addresses", () => {
 test("host refuses options and junk", () => {
     assert.notEqual(Valid.host("-oProxyCommand=x"), "")
     assert.notEqual(Valid.host(""), "")
+    const hf = s => { const r = Valid.hostFrom(s); return r.host + "|" + r.port }
+    assert.equal(hf(" https://example.com:8443/a/b?x=1 "), "example.com|8443")
+    assert.equal(hf("example.com"), "example.com|")
+    assert.equal(hf("user@server:22"), "server|22")
+    assert.equal(hf("[::1]:22"), "::1|22")
+    assert.equal(hf("fe80::1"), "fe80::1|")
+    assert.equal(hf("192.168.0.1:443"), "192.168.0.1|443")
+    assert.equal(hf("-oProxyCommand=x"), "-oProxyCommand=x|")
     assert.notEqual(Valid.host("256.1.1.1"), "")
     assert.notEqual(Valid.host("a b"), "")
 })
@@ -2124,6 +2132,23 @@ test("agents: order, labels, summary, paths", () => {
     assert.equal(AG.lastTimestamp('{"timestamp":"2031-01-01T00:00:00Z"}', Date.parse("2026-12-18T19:00:00Z")), 0)
     assert.equal(AG.lastTimestamp("", 1), 0)
 })
+test("agents: hiding idle sessions; they come back when they do something", () => {
+    const now = 1797620000000, at = now - 60e3
+    const idle = (k, f) => ({ key: k, status: "idle", times: { finishedAt: f } })
+    const hidden = { a: at, b: at, c: at, d: at, gone: at, old: now - 31 * 86400e3 }
+    assert.equal(AG.isHidden(idle("a", at - 5e3), hidden), true)                    // finished before it was hidden
+    assert.equal(AG.isHidden(idle("b", null), hidden), true)                        // finish not known yet (guess pending)
+    assert.equal(AG.isHidden(idle("c", at + 5e3), hidden), false)                   // finished a turn since
+    assert.equal(AG.isHidden({ key: "d", status: "working", times: {} }, hidden), false)
+    assert.equal(AG.isHidden({ key: "e", status: "unknown", times: {} }, { e: at }), false)  // waiting etc. always shows
+    assert.equal(AG.isHidden(idle("x", 1), hidden), false)                          // never hidden
+    const list = [idle("a", at - 5e3), idle("b", null), idle("c", at + 5e3), { key: "d", status: "working", times: {} }]
+    assert.deepEqual(JSON.parse(JSON.stringify(AG.keepHidden(hidden, list, now))), { a: at, b: at, gone: at })
+    assert.deepEqual(JSON.parse(JSON.stringify(AG.loadHidden({ "ok-1": at, "../x": at, fut: now + 1e9, s: "1", n: null }, now))), { "ok-1": at })
+    assert.equal(Object.keys(AG.loadHidden([], now)).length, 0)
+    assert.equal(AG.hiddenLabel(1), "1 idle session hidden")
+    assert.equal(AG.hiddenLabel(3), "3 idle sessions hidden")
+})
 const NR = load("NotifRules.js")
 const js = v => JSON.parse(JSON.stringify(v))   // arrays from the vm context → this realm
 test("notif rules: matcher", () => {
@@ -2985,6 +3010,24 @@ test("servers: reduce result (ok, failed, held)", () => {
     assert.deepEqual(plain(held.steps), [])
     // the "hold" event itself is the run's, not a server's: the entry stays as it was
     assert.deepEqual(plain(SL.reduce(p, { event: "hold", group: 2, because: ["r-arch1"] })), plain(p))
+})
+
+test("FmHistory: visited folders, newest first, each once", () => {
+    const H = loadFm("FmHistory.js")
+    let l = H.add([], "/a", 1, "")
+    l = H.add(l, "/b", 2, "smb://srv/share/b")
+    l = H.add(l, "/a", 3, "")
+    assert.deepEqual([...l].map(e => e.p), ["/a", "/b"])
+    assert.equal(l[0].t, 3)
+    assert.equal(l[1].u, "smb://srv/share/b")
+    assert.equal(H.add(l, "relative", 4, "").length, 2)                // not a path: unchanged
+    assert.deepEqual([...H.add(l, "/c", 4, "", 2)].map(e => e.p), ["/c", "/a"])   // capped
+    assert.deepEqual([...H.forget(l, ["/a"])].map(e => e.p), ["/b"])
+    assert.equal(H.clean("nope").length, 0)
+    assert.deepEqual([...H.clean([{ p: "/x", t: "bad" }, null, { p: "x" }, { p: "/x", t: 5 }, { p: "/y", t: 7, u: 3 }])].map(e => ({ ...e })),
+                     [{ p: "/x", t: 0, u: "" }, { p: "/y", t: 7, u: "" }])
+    assert.equal(H.clean(Array.from({ length: 500 }, (_, i) => ({ p: "/d" + i, t: i }))).length, 200)
+    assert.ok(H.under("/a/b", "/a") && H.under("/a", "/a") && !H.under("/ab", "/a") && H.under("/x", "/"))
 })
 
 await Promise.all(pending)

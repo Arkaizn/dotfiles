@@ -1,6 +1,7 @@
 pragma Singleton
 
 import Quickshell
+import Quickshell.Io
 import QtQuick
 import qs.services.lib
 
@@ -17,15 +18,21 @@ import qs.services.lib
 // process started (the Claude app resumes its sessions when it starts) gets
 // the time of its transcript's last message instead, marked approximate.
 //
+// Idle sessions can be hidden from the list (hide(key), the row's ✕); one comes back
+// when it works again or finishes a newer turn (AgentsLib.isHidden). Kept in
+// Quickshell.stateDir/agents-hidden.json so a reload keeps them.
+//
 // Polls only while something uses it: acquire() / release() (the chip), every
 // 4 s, every 2 s while a panel shows the list (fast = true).
-//   Agents.agents      [{ key, id, sessionId, name, kind, status, rawStatus, cwd, title, startedAt, times }] in display order
+//   Agents.agents      [{ key, id, sessionId, name, kind, status, rawStatus, cwd, title, startedAt, times }] in display order, hidden ones left out
+//   Agents.hiddenCount how many running sessions are hidden
 //   Agents.state       "loading" | "ok" | "missing" (no sessions folder: Claude Code never ran here) | "error"
 //   Agents.error       one line when state is "error"
 //   Agents.working / blocked / count
-//   Agents.refresh(), Agents.openFolder(cwd)
+//   Agents.refresh(), Agents.openFolder(cwd), Agents.hide(key), Agents.showHidden()
 //
-// Test overrides: QS_AGENTS_SESSIONS_DIR (a folder of <pid>.json files), QS_AGENTS_PROC (a fake /proc).
+// Test overrides: QS_AGENTS_SESSIONS_DIR (a folder of <pid>.json files), QS_AGENTS_PROC (a fake /proc),
+// QS_AGENTS_HIDDEN_FILE.
 Singleton {
     id: root
 
@@ -33,10 +40,12 @@ Singleton {
     readonly property string claudeDir: Quickshell.env("CLAUDE_CONFIG_DIR") || home + "/.claude"
     readonly property string sessionsDir: Quickshell.env("QS_AGENTS_SESSIONS_DIR") || claudeDir + "/sessions"
     readonly property string procDir: Quickshell.env("QS_AGENTS_PROC") || "/proc"
+    readonly property string hiddenFile: Quickshell.env("QS_AGENTS_HIDDEN_FILE") || Quickshell.stateDir + "/agents-hidden.json"
 
     property var agents: []
     property string state: "loading"
     property string error: ""
+    property int hiddenCount: 0
     readonly property int count: agents.length
     readonly property int working: agents.filter(a => a.status === "working").length
     readonly property int blocked: agents.filter(a => a.status === "blocked").length
@@ -56,6 +65,8 @@ Singleton {
     // key → { started, t }: the transcript's last message, looked up once per process
     property var _guesses: ({})
     property var _guessing: ({})
+    // key → when it was hidden (ms)
+    property var _hidden: ({})
 
     Timer {
         interval: root.fast ? 2000 : 4000
@@ -117,7 +128,11 @@ Singleton {
             if (!a.times.guess || !g || g.started !== a.startedAt || !(g.t > 0)) return a
             return Object.assign({}, a, { times: Object.assign({}, a.times, { finishedAt: g.t, approx: true, guess: false }) })
         })
-        const out = AgentsLib.order(withGuess)
+        const kept = AgentsLib.keepHidden(_hidden, withGuess, Date.now())
+        if (JSON.stringify(kept) !== JSON.stringify(_hidden)) { _hidden = kept; _saveHidden() }
+        const shown = withGuess.filter(a => !AgentsLib.isHidden(a, _hidden))
+        hiddenCount = withGuess.length - shown.length
+        const out = AgentsLib.order(shown)
         // don't re-notify the UI when nothing changed (a poll every 2–4 s)
         if (JSON.stringify(out) !== JSON.stringify(agents)) agents = out
         state = "ok"
@@ -149,9 +164,33 @@ Singleton {
         _guesses = n
     }
 
+    // hide an idle session from the list until it does something again
+    function hide(key) {
+        if (typeof key !== "string" || !agents.some(a => a.key === key && a.status === "idle")) return
+        const n = Object.assign({}, _hidden)
+        n[key] = Date.now()
+        _hidden = n
+        _saveHidden()
+        _publish(_last)
+    }
+    // every hidden session back in the list
+    function showHidden() {
+        if (Object.keys(_hidden).length === 0) return
+        _hidden = {}
+        _saveHidden()
+        _publish(_last)
+    }
+    function _saveHidden() { hiddenView.setText(JSON.stringify(_hidden) + "\n") }
+
     // the Files app on a session's folder (only folders of sessions in the list)
     function openFolder(cwd) {
         if (typeof cwd !== "string" || cwd === "" || !agents.some(a => a.cwd === cwd)) return
         FileManager.open(cwd)
+    }
+
+    FileView { id: hiddenView; path: root.hiddenFile; blockLoading: true; printErrors: false }
+    Component.onCompleted: {
+        try { _hidden = AgentsLib.loadHidden(JSON.parse(hiddenView.text() || "{}"), Date.now()) }
+        catch (e) { _hidden = {} }
     }
 }

@@ -135,6 +135,7 @@ Rectangle {
                     id: moveMenu
                     // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
                     scale: AppZoom.at(parent)
+                    enter: PopIn { rest: AppZoom.at(moveMenu.parent) }
                     transformOrigin: Popup.TopLeft
                     y: parent.height + 4
                     padding: Tokens.space.s6
@@ -180,6 +181,7 @@ Rectangle {
                 Popup {
                     id: moreMenu
                     scale: AppZoom.at(parent)
+                    enter: PopIn { rest: AppZoom.at(moreMenu.parent) }
                     transformOrigin: Popup.TopLeft
                     y: parent.height + 4
                     padding: Tokens.space.s6

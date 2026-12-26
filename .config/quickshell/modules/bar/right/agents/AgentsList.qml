@@ -2,13 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.services
+import qs.services.lib
 import qs.components
 
 // The session overview's content (AgentsPanel hangs it from the bar): a header
 // that says what's going on, the loading / empty / error states, and one
 // AgentRow per Claude Code session in a card. Rows are a ListModel synced by
 // key, so they fade in, fade out and slide to their new place instead of being
-// rebuilt.
+// rebuilt. Under the card: how many idle sessions are hidden, with "Show".
 ColumnLayout {
     id: list_
     // the most the card of rows may take before it scrolls
@@ -81,18 +82,21 @@ ColumnLayout {
         Layout.topMargin: Tokens.space.s12
         Layout.bottomMargin: Tokens.space.s16
         visible: Agents.state !== "ok" || Agents.count === 0
+        readonly property bool allHidden: Agents.state === "ok" && Agents.hiddenCount > 0
         loading: Agents.state === "loading"
         icon: Agents.state === "ok" ? Icons.get("agents") : "󰀦"
         tone: Agents.state === "error" ? "error" : "normal"
         text: Agents.state === "loading" ? "Looking for sessions…"
             : Agents.state === "missing" ? "Claude Code hasn't run here yet"
             : Agents.state === "error" ? "Couldn't read the sessions"
+            : allHidden ? "Nothing working right now"
             : "No Claude sessions running"
         hint: Agents.state === "error" ? Agents.error
             : Agents.state === "missing" ? "Sessions show up here once Claude Code runs (in the Claude app or a terminal)"
+            : allHidden ? AgentsLib.hiddenLabel(Agents.hiddenCount) + "; they come back when they work again"
             : "Sessions you open in the Claude app or start with claude in a terminal show up here"
-        actionText: Agents.state === "error" ? "Retry" : ""
-        onAction: Agents.refresh()
+        actionText: Agents.state === "error" ? "Retry" : allHidden ? "Show them" : ""
+        onAction: allHidden ? Agents.showHidden() : Agents.refresh()
     }
 
     // ── the agents ──
@@ -135,6 +139,29 @@ ColumnLayout {
                 NumberAnimation { property: "y"; duration: Anim.medium; easing.type: Anim.emphasized }
                 NumberAnimation { property: "opacity"; to: 1; duration: Anim.fast }
             }
+        }
+    }
+
+    // ── hidden idle sessions: how many, and the way back ──
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: Tokens.space.s6
+        visible: Agents.state === "ok" && Agents.count > 0 && Agents.hiddenCount > 0
+        spacing: Tokens.space.s8
+        Text {
+            Layout.fillWidth: true
+            text: AgentsLib.hiddenLabel(Agents.hiddenCount)
+            color: Colors.textMuted
+            font.pixelSize: Tokens.font.caption
+            font.family: Properties.fontFamily
+            elide: Text.ElideRight
+        }
+        ActionButton {
+            variant: "ghost"
+            icon: "󰈈"
+            text: "Show"
+            tooltip: "Put the hidden sessions back in the list"
+            onClicked: Agents.showHidden()
         }
     }
 }

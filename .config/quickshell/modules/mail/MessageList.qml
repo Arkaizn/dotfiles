@@ -920,6 +920,7 @@ ColumnLayout {
                         id: pickMenu
                         // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
                         scale: AppZoom.at(parent)
+                        enter: PopIn { rest: AppZoom.at(pickMenu.parent) }
                         transformOrigin: Popup.TopLeft
                         // the folder picked: moved once the menu is closed (closing changes the
                         // picks' rows, which rebuilds this list: no work in a row being destroyed)

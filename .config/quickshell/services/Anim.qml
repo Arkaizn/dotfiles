@@ -40,6 +40,19 @@ QtObject {
     // buttons follow the user's "Animation length (ms)" (Settings → Motion → Buttons)
     readonly property int button: ms(Properties.bDuration)
 
+    // ── Squash and stretch ───────────────────────────────────────────────────
+    // 0 … 1 (Settings → Motion → Squash and stretch): pressed controls go flat and spring back
+    // (components/PressSquash.qml), the switch knob and the tab highlight stretch on their way, panels
+    // and dialogs land with a small settle. 0 = off (also with Reduce motion): the plain press shrink.
+    // panels open from this much narrower (0…0.5 of their width; Properties.panelSquash)
+    readonly property real panelNarrow: squash > 0 ? Math.max(0, Math.min(0.5, Properties.panelSquash / 100)) : 0
+    readonly property real squash: Properties.reduceMotion ? 0 : Math.max(0, Math.min(1, Properties.squashAmount / 100))
+    // the `scale` of a pressed control: PressSquash does the press while squash is on
+    readonly property real pressScale: squash > 0 ? 1 : Properties.onPressedButtonScale
+    readonly property int squashPress: ms(110)      // going flat
+    readonly property int squashRelease: ms(380)    // stretch, settle, rest
+    readonly property int squashMove: ms(280)       // a knob / highlight on its way
+
     // hover time before a tooltip shows (not scaled: it's a wait, not a motion)
     readonly property int tooltipDelay: 450
 

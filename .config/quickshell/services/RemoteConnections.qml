@@ -155,7 +155,7 @@ Singleton {
                 cardLogon(c)
             } else if (c.password === "keyring") {
                 Jobs.run(["secret-tool", "lookup", "service", secretService, "id", c.id], (code, out) => {
-                    if (code !== 0 || out === "") return fail(c, "no password in the keyring: set it in Settings → Connections")
+                    if (code !== 0 || out === "") return fail(c, "no password in the keyring: set it in Settings → Remote connections")
                     rdp(c, out.replace(/\n$/, ""))
                 })
             } else if (c.password === "ask") {

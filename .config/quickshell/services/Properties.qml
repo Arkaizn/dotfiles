@@ -33,7 +33,16 @@ Singleton {
     property double onExitedTextScale: 1.0
     property double onEnteredButtonScale: 1.1
     property double onExitedButtonScale: 1.0
-    property double onPressedButtonScale: 0.92   // while a button is held down
+    property double onPressedButtonScale: 0.92   // while a button is held down (with squashAmount at 0)
+    // squash and stretch, in %: how flat a pressed control gets, how far moving things stretch and
+    // settle (services/Anim.qml → squash). 0 = off: the plain press shrink above. The owner picked 70
+    // from the demo page on 2026-12-26 (specs/011).
+    property int squashAmount: 70
+    // how much narrower than its size a panel (dashboard, control centre, launcher) starts when it
+    // opens, in %; it grows to its width while it unrolls and shrinks back when closing. 0 = off.
+    // Only with squashAmount > 0 (Anim.panelNarrow).
+    // 25 = what the launcher did when the owner called it the best of them (12-26).
+    property int panelSquash: 25
 
     // Motion everywhere (Anim.qml): a factor on every duration, and a switch
     // that makes them instant and stops the looping ones
@@ -66,7 +75,7 @@ Singleton {
         "pixelSize", "fontFamily", "fontBold",
         "barMarginLeft", "barMarginRight",
         "onEnteredTextScale", "onEnteredButtonScale", "onPressedButtonScale",
-        "animSpeed", "reduceMotion",
+        "animSpeed", "reduceMotion", "squashAmount", "panelSquash",
         "panelColor", "panelBorder", "panelBorderWidth", "cardBorder",
         "barRadius", "popupRadius", "panelRadius", "flareRadius", "barInset",
         "buttonHeight", "buttonWidth", "buttonradius"

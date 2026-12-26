@@ -6,7 +6,10 @@ import "lib/FmIcons.js" as FmIcons
 
 // One tab in the tab strip: the folder's name, a close button; middle click
 // closes it, dragging it sideways moves it (`dragged(steps)` on release: how
-// many places, by the tabs' width). Files dragged over it: TabStrip's drop area.
+// many places, by the tabs' width); pulled up or down out of the strip
+// (`canDetach`) it says `detachStarted` and the strip carries it on as a real drag
+// (lift / land: dimmed meanwhile, back in place after); a right-click asks for its
+// menu ("Move to new window"). Files dragged over it: TabStrip's drop area.
 Pressable {
     id: c
     property var tab: null               // its FolderTab (grows in only the first time it shows)
@@ -15,6 +18,14 @@ Pressable {
     property bool current: false
     signal closeRequested()
     signal dragged(int steps)
+    property bool canDetach: false       // it may be pulled out of the strip
+    signal detachStarted()
+    readonly property bool held: drag.active
+    function lift() { appear.stop(); opacity = Tokens.alpha.disabled }
+    function land() { if (!leaving) appear.start() }
+    signal menuRequested(real x, real y)
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    onRightClicked: if (!leaving) menuRequested(width / 2, height)
     property bool dropHover: false       // files are dragged over it (TabStrip's drop area)
 
     implicitHeight: Tokens.size.controlSmall + Tokens.space.s4
@@ -30,14 +41,24 @@ Pressable {
     DragHandler {
         id: drag
         target: null
-        yAxis.enabled: false
+        // pulled out: the strip's drag has it from here, this one only waits for the button
+        property bool handed: false
         onActiveChanged: {
             if (active) return
-            const steps = Math.round(c.shift / Math.max(1, c.width))
+            const steps = handed ? 0 : Math.round(c.shift / Math.max(1, c.width))
+            handed = false
             c.shift = 0
             if (steps !== 0) c.dragged(steps)
         }
-        onTranslationChanged: if (active) c.shift = translation.x
+        onTranslationChanged: {
+            if (!active || handed) return
+            c.shift = translation.x
+            if (!c.canDetach || c.leaving || Math.abs(translation.y) <= c.height * 1.5) return
+            handed = true
+            c.shift = 0
+            console.info("files: tab drag start", c.path)
+            c.detachStarted()
+        }
     }
     // a new tab grows in
     Component.onCompleted: {
@@ -110,6 +131,7 @@ Pressable {
             implicitWidth: Tokens.size.controlSmall - Tokens.space.s4
             implicitHeight: Tokens.size.controlSmall - Tokens.space.s4
             iconSize: Tokens.icon.sm
+            hitMargin: Tokens.space.s4       // 22 px drawn, 30 px to hit
             icon: "󰅖"
             tooltip: "Close tab  (Ctrl+W)"
             opacity: c.current || c.hovered || hovered ? 1 : 0.5

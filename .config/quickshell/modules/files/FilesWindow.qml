@@ -70,7 +70,7 @@ FloatingWindow {
     // a tab on `p`: after the current one; `background` keeps the current one shown
     function newTab(p, opt) {
         opt = opt ?? {}
-        const t = tabComp.createObject(tabHost, { app: app, win: win, startPath: p, startSelect: opt.select ?? "",
+        const t = tabComp.createObject(tabHost, { app: app, win: win, startPath: p, startSelect: opt.select ?? "", startState: opt.state ?? null,
                                                   visible: false, width: Qt.binding(() => tabHost.width),
                                                   height: Qt.binding(() => tabHost.height) })
         const at = opt.end ? tabs.length : Math.min(tabs.length, current + 1)
@@ -86,9 +86,20 @@ FloatingWindow {
     function closeTab(i) {
         if (i < 0 || i >= tabs.length) return
         if (tabs.length === 1) { win.visible = false; return }
+        _removeTab(i, true)
+    }
+    // a tab leaves for a window of its own (FilesApp.detach): what it was showing, or null when
+    // it can't (the only tab, another app's dialog). Not a closed tab: Ctrl+Shift+T doesn't bring it back
+    function detachTab(i) {
+        if (choosing || tabs.length < 2 || i < 0 || i >= tabs.length) return null
+        const s = tabs[i].snapshot()
+        _removeTab(i, false)
+        return s
+    }
+    function _removeTab(i, remember) {
         const t = tabs[i]
         const wasCurrent = i === current
-        closedTabs = closedTabs.concat([{ path: t.path }]).slice(-10)
+        if (remember) closedTabs = closedTabs.concat([{ path: t.path }]).slice(-10)
         const list = tabs.slice()
         list.splice(i, 1)
         tabs = list
@@ -136,6 +147,17 @@ FloatingWindow {
         }
         keys.forceActiveFocus()
     }
+    // a tab that came from another window searching: the search field shows its query
+    function syncSearchBar(t) { if (t === tab && t.searching) searchBar.text = t.query }
+    // right-click on a tab
+    function tabMenu(i, item, x, y) {
+        if (i < 0 || i >= tabs.length) return
+        const list = []
+        if (!choosing && tabs.length > 1)
+            list.push({ icon: "\u{F03CC}", label: "Move to new window", run: () => app.detach(win, i, "") })
+        list.push({ icon: "󰅖", label: "Close tab", run: () => tabStrip.close(i) })
+        menu.show(item, x, y, tabs[i].title, list)
+    }
     // a tab went somewhere else: the title follows, the state file remembers it
     function tabMoved(t) { app.saveWindows() }
 
@@ -170,7 +192,9 @@ FloatingWindow {
 
     // what `qs ipc … call files info` reports (tests, scripts): the current tab, plus the tabs
     function info() {
-        return Object.assign({ open: true, title: title, tabs: tabs.map(t => t.path), tab: current }, tab ? tab.info() : {})
+        return Object.assign({ open: true, title: title, tabs: tabs.map(t => t.path), tab: current,
+                               visited: win.app.visited.length, emptyTrash: !emptyTrashButton.wanted ? "" : emptyTrashButton.emptying ? "busy" : emptyTrashButton.hasItems ? "ready" : "empty" },
+                             tab ? tab.info() : {})
     }
 
     // ── Messages ──
@@ -186,7 +210,7 @@ FloatingWindow {
 
     Component.onCompleted: {
         const list = startTabs.length ? startTabs : [{ path: home }]
-        for (const t of list) newTab(t.path, { select: t.select, end: true, background: true })
+        for (const t of list) newTab(t.path, { select: t.select, end: true, background: true, state: t.state ?? null })
         selectTab(Math.max(0, Math.min(startActive, tabs.length - 1)))
         Jobs.which(["nautilus"], have => win.haveNautilus = have.nautilus === true)
         if (choosing) {
@@ -551,6 +575,7 @@ FloatingWindow {
                             onFinished: win.endSearch()
                             onToResults: { keys.forceActiveFocus(); if (win.tab.view.currentIndex < 0) win.tab.view.first(false) }
                             onOpenFirst: win.openFirstResult()
+                            onToggleHidden: win.app.setHidden(!win.app.showHidden)
                         }
                         // Ctrl+L: type a path, with the subfolders offered
                         AddressBar {
@@ -597,6 +622,39 @@ FloatingWindow {
                             value: win.tab?.viewMode ?? "list"
                             onEdited: v => win.tab.setView(v)
                         }
+                        // the trash is open: empty it (asks once; nothing in it = dimmed). Fades in and out
+                        ActionButton {
+                            id: emptyTrashButton
+                            readonly property bool wanted: win.chooser === null && win.tab?.special === "trash"
+                            readonly property bool hasItems: wanted && !win.tab.folder.loading && win.tab.folder.count > 0
+                            readonly property bool emptying: win.app.ops.jobs.some(j => j.op === "trashEmpty" && j.state === "running")
+                            visible: wanted || opacity > 0
+                            opacity: !wanted ? 0 : interactive ? 1 : Tokens.alpha.disabled
+                            Behavior on opacity { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
+                            icon: FmIcons.g.trash
+                            text: "Empty trash"       // (also in a narrow window: the trash's path is one short crumb)
+                            variant: "danger"
+                            interactive: hasItems && !emptying
+                            busy: emptying
+                            accessibleName: "Empty trash"
+                            tooltip: emptying ? "Emptying the trash…" : hasItems ? "Delete everything in the trash for good" : "The trash is empty"
+                            onClicked: win.emptyTrash()
+                        }
+                        // the History is open: forget all of it (asks once). Fades in and out
+                        ActionButton {
+                            id: clearHistoryButton
+                            readonly property bool wanted: win.chooser === null && win.tab?.special === "history"
+                            readonly property bool hasItems: wanted && win.app.visited.length > 0
+                            visible: wanted || opacity > 0
+                            opacity: !wanted ? 0 : interactive ? 1 : Tokens.alpha.disabled
+                            Behavior on opacity { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
+                            icon: "\u{F0150}"
+                            text: "Clear history"
+                            interactive: hasItems
+                            accessibleName: "Clear history"
+                            tooltip: hasItems ? "Forget which folders were visited (the folders themselves stay)" : "The history is empty"
+                            onClicked: win.clearHistory()
+                        }
                         JobsButton { ops: win.app.ops; backdrop: content }
                         IconButton {
                             icon: FmIcons.g.cog
@@ -628,6 +686,11 @@ FloatingWindow {
                         onPicked: i => win.selectTab(i)
                         onCloseRequested: i => win.closeTab(i)
                         onMoveRequested: (from, to) => win.moveTab(from, to)
+                        onMenuRequested: (i, item, x, y) => win.tabMenu(i, item, x, y)
+                        // a tab dragged out onto the empty desktop: a window of its own (FilesApp, TabCatcher)
+                        canDetach: !win.choosing && win.tabs.length > 1
+                        onDetachStarted: t => tabStrip.dragId = win.app.startTabDrag(win, t)
+                        onDetachEnded: win.app.endTabDrag()
                         onNewRequested: win.newTab(win.tab ? win.tab.path : win.home)
                     }
 
@@ -899,7 +962,7 @@ FloatingWindow {
                 { icon: FmIcons.g.link, label: "Make links", run: () => win.makeLinks() },
                 { icon: "\u{F05C4}", label: "Compress…", run: () => win.compress(paths) },
                 { icon: "\u{F04CE}", label: paths.every(q => app.isStarred(q)) ? "Unstar" : "Star", run: () => app.setStarred(paths, !paths.every(q => app.isStarred(q))) }
-            ].concat(app.scripts.length ? [{ icon: "\u{F018D}", label: "Scripts…", run: () => win.scriptsMenu(paths, item, x, y) }] : [], [
+            ].concat(t.special === "history" ? [{ icon: "󰅖", label: "Remove from the history", run: () => app.forgetVisited(paths) }] : [], app.scripts.length ? [{ icon: "\u{F018D}", label: "Scripts…", run: () => win.scriptsMenu(paths, item, x, y) }] : [], [
                 { icon: FmIcons.g.trash, label: "Move to the trash", run: () => win.trashSel() },
                 { icon: FmIcons.g.alert, label: "Delete for good…", danger: true, run: () => win.deleteSel() },
                 { sep: true },
@@ -934,6 +997,7 @@ FloatingWindow {
              { icon: "󰪹", label: "Move to…", run: () => win.copyTo([p], "move") },
              { icon: FmIcons.g.link, label: "Make link", run: () => win.makeLinks() },
              { icon: "\u{F04CE}", label: app.isStarred(p) ? "Unstar" : "Star", run: () => app.setStarred([p], !app.isStarred(p)) }],
+            t.special === "history" ? [{ icon: "󰅖", label: "Remove from the history", run: () => app.forgetVisited([p]) }] : [],
             win.isArchive(it) ? [{ icon: "\u{F05C4}", label: "Extract here", run: () => app.ops.extract(p, FmPath.parent(p), res => win.selectIn(FmPath.parent(p), res.path)) },
                                  { icon: "\u{F05C4}", label: "Extract to…", run: () => picker.start({ title: "Extract “" + FmFormat.shown(it.name) + "” to…",
                                        action: "Extract here", path: FmPath.parent(p), run: d => app.ops.extract(p, d, res => win.selectIn(d, res.path)) }) }]
@@ -1007,12 +1071,14 @@ FloatingWindow {
     // into the address — each user is a connection of its own — and the saved password answers
     function connectTo(uri, keep, login) {
         const a = app
-        if (login && login.user) uri = FmAddress.withUser(uri, login.user, login.domain ?? "")
+        // (a smartcard login: the address stays as it is, the user is the Kerberos ticket's)
+        const card = login?.smartcard === true ? { user: login.user, realm: login.realm ?? "" } : null
+        if (!card && login && login.user) uri = FmAddress.withUser(uri, login.user, login.domain ?? "")
         return a.ops.connect(uri, res => {
             a.addHistory(uri)
             if (keep) a.rememberServer(uri)
             try { if (win.tab) win.tab.go(res.path) } catch (e) {}
-        }, login?.cred ?? "", login?.remember === true)
+        }, login?.cred ?? "", login?.remember === true, card)
     }
     // a result (an archive, an extracted folder) selected where it is, if that's open here
     function selectIn(dir, path) { for (const t of tabs) if (t.path === dir) t.selectSoon([FmPath.base(path)]) }
@@ -1070,23 +1136,24 @@ FloatingWindow {
             { icon: "󰆏", label: "Copy original location", run: () => win.copy(sel.map(x => x.orig).join("\n")) }])
     }
     function restoreTrashed(items) {
-        const t = tab
-        app.ops.run("trashRestore", { items: trashEntries(items) }, "Restoring " + app.ops.names(items.map(x => x.orig)),
-                       () => { if (t.special === "trash") t.folder.reload() })
+        // (the trash views reload when it ends: FilesApp, ops.onFinished)
+        app.ops.run("trashRestore", { items: trashEntries(items) }, "Restoring " + app.ops.names(items.map(x => x.orig)), null)
     }
     function deleteTrashed(items) {
-        const t = tab
         confirm.start({ icon: FmIcons.g.alert, tone: "danger", title: "Delete " + app.ops.names(items.map(x => x.orig)) + " for good?",
                         text: "This can't be undone.",
                         buttons: [{ label: "Delete", variant: "danger", run: () => app.ops.run("trashDelete", { items: trashEntries(items) },
-                            "Deleting " + app.ops.names(items.map(x => x.orig)), () => { if (t.special === "trash") t.folder.reload() }) }] })
+                            "Deleting " + app.ops.names(items.map(x => x.orig)), null) }] })
+    }
+    function clearHistory() {
+        confirm.start({ icon: "\u{F0150}", title: "Clear the history?",
+                        text: "The list of visited folders is forgotten. The folders themselves stay as they are.",
+                        buttons: [{ label: "Clear", run: () => app.clearVisited() }] })
     }
     function emptyTrash() {
-        const t = tab
         confirm.start({ icon: FmIcons.g.alert, tone: "danger", title: "Empty the trash?",
                         text: "Everything in it (also in the trash folders of mounted drives) is deleted for good.",
-                        buttons: [{ label: "Empty", variant: "danger", run: () => app.ops.run("trashEmpty", {}, "Emptying the trash",
-                            () => { for (const x of win.tabs) if (x.special === "trash") x.folder.reload() }) }] })
+                        buttons: [{ label: "Empty", variant: "danger", run: () => app.ops.run("trashEmpty", {}, "Emptying the trash", null) }] })
     }
     function compress(paths) {
         const t = tab

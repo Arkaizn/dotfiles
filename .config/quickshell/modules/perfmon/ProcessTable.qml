@@ -223,6 +223,7 @@ PerfCard {
         id: options
         // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
         scale: AppZoom.at(parent)
+        enter: PopIn { rest: AppZoom.at(options.parent) }
         transformOrigin: Popup.TopLeft
         parent: optionsButton
         x: optionsButton.width - width

@@ -82,7 +82,8 @@ RowLayout {
             }
         }
 
-        scale: swatchMouse.pressed ? Properties.onPressedButtonScale
+        transform: PressSquash { item: swatch; pressed: swatchMouse.pressed }
+        scale: swatchMouse.pressed ? Anim.pressScale
              : swatchMouse.containsMouse ? Properties.onEnteredButtonScale : 1
         Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
@@ -98,6 +99,7 @@ RowLayout {
             id: picker
             // the app window's zoom (Ctrl +/−): popups are drawn above it, not inside
             scale: AppZoom.at(parent)
+            enter: PopIn { rest: AppZoom.at(picker.parent) }
             transformOrigin: Popup.TopLeft
             y: swatch.height + 6
             x: Math.min(0, -(width - swatch.width) / 2)
@@ -201,10 +203,12 @@ RowLayout {
         onActiveFocusChanged: if (activeFocus && root.link !== "") text = root.toHex(root.value)
         onEditingFinished: {
             const hex = root.toHex(root.value)
+            // spaces around it and a missing "#" are fine
+            const typed = text.trim().replace(/^(?=[0-9a-f]+$)/i, "#")
             // leaving a linked color's field untouched keeps the link
-            if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(text)
-                    && !(root.link !== "" && text.toLowerCase() === hex.toLowerCase()))
-                root.edited(text)
+            if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(typed)
+                    && !(root.link !== "" && typed.toLowerCase() === hex.toLowerCase()))
+                root.edited(typed)
             text = Qt.binding(() => field.shown())
         }
     }

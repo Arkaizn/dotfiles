@@ -45,6 +45,7 @@ Rectangle {
     id: root
 
     required property var folder
+    property bool dimHidden: true              // hidden items shown faded (off: search results with "Show hidden" on)
     property string mode: "list"
     property int iconSize: FmZoom.def.list
     property string sortBy: "name"
@@ -581,6 +582,7 @@ Rectangle {
                 current: ListView.isCurrentItem
                 selected: root.selection[key] === true
                 faded: root.cut[root.pathOfKey(key)] === true
+                dimHidden: root.dimHidden
                 dropTarget: root.dropIndex >= 0 && index === root.dropIndex      // (a leaving / pooled row's index is -1 too)
                 count: dir ? (root.folder.counts[name] ?? -1) : -1
                 thumb: { root.thumbVersion; return (root.thumbFor && !dir ? root.thumbFor(root.pathOfKey(key), type, mtime, size, root.iconSize) : "") || root.specialTheme(key, dir) || root.themeIcon(dir, type, exec) }
@@ -624,6 +626,7 @@ Rectangle {
                 current: GridView.isCurrentItem
                 selected: root.selection[key] === true
                 faded: root.cut[root.pathOfKey(key)] === true
+                dimHidden: root.dimHidden
                 dropTarget: root.dropIndex >= 0 && index === root.dropIndex      // (a leaving / pooled row's index is -1 too)
                 count: dir ? (root.folder.counts[name] ?? -1) : -1
                 thumb: { root.thumbVersion; return (root.thumbFor && !dir ? root.thumbFor(root.pathOfKey(key), type, mtime, size, root.iconSize) : "") || root.specialTheme(key, dir) || root.themeIcon(dir, type, exec) }
@@ -698,7 +701,7 @@ Rectangle {
                 : "“" + FmFormat.shown(FmPath.base(root.folder.path)) + "”" + (root.folder.server && root.folder.server !== FmPath.base(root.folder.path) ? " on " + FmFormat.shown(root.folder.server) : "")
                 + " isn't answering")
             : root.folder.error === "" ? (root.searching ? "Nothing found for “" + FmFormat.shown(root.folder.query) + "”"
-                : ({ starred: "Nothing starred yet", recent: "Nothing opened lately", trash: "The trash is empty",
+                : ({ starred: "Nothing starred yet", recent: "Nothing opened lately", history: "No folder visited yet", trash: "The trash is empty",
                      network: "Nothing found on the network" })[root.folder.kind ?? ""] ?? "This folder is empty")
             : ({ denied: "No permission to open this folder", missing: "This folder doesn't exist" })[root.folder.errorCode] ?? root.folder.error
         actionText: offline && !root.folder.loading ? "Try again" : ""

@@ -103,7 +103,7 @@ ColumnLayout {
             visible: page.on && MediaSync.installState === "missing" && !page.up
             wide: true
             label: "Install"
-            desc: "git clone https://github.com/Arkaizn/mediasync ~/git/mediasync && cd ~/git/mediasync && make install\nsystemctl --user daemon-reload && systemctl --user enable --now mediasyncd\n(details: MEDIASYNC.md in the Quickshell folder)"
+            desc: "git clone https://github.com/Arkaizn/mediasync ~/git/mediasync && cd ~/git/mediasync && make install\nsystemctl --user daemon-reload && systemctl --user enable --now mediasyncd\n(details: brain/apps/MEDIASYNC.md in the Quickshell folder)"
         }
         SettingRow {
             visible: page.on

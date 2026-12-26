@@ -76,6 +76,7 @@ Rectangle {
         IconButton {
             visible: root.closable
             Layout.alignment: Qt.AlignTop
+            hitMargin: Tokens.space.s4
             implicitWidth: 24; implicitHeight: 24
             iconSize: Tokens.icon.sm
             icon: "󰅖"

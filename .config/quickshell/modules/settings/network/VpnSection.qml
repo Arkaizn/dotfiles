@@ -88,8 +88,8 @@ ColumnLayout {
             first: true
             visible: Vpn.profiles.length === 0
             label: "None yet"
-            desc: "Import an OpenVPN or WireGuard file under Profiles"
-            ActionButton { icon: "󰋺"; text: "Profiles"; onClicked: sec.openProfiles() }
+            desc: "Import an OpenVPN or WireGuard file under Saved connections"
+            ActionButton { icon: "󰋺"; text: "Saved connections"; onClicked: sec.openProfiles() }
         }
         Repeater {
             model: Vpn.profiles
@@ -104,7 +104,7 @@ ColumnLayout {
                 accessibleName: "Open " + modelData.name
                 onClicked: sec.openProfile(modelData.uuid)
                 // a wide row shrinks at most 8 px per side
-                scale: pressed ? 1 - Math.min(1 - Properties.onPressedButtonScale, 16 / Math.max(1, width)) : 1
+                scale: pressed ? 1 - Math.min(1 - Anim.pressScale, 16 / Math.max(1, width)) : 1
                 Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
                 Rectangle {

@@ -9,6 +9,8 @@ import qs.services
 //       tooltip: "Delete"             // styled tooltip after Anim.tooltipDelay
 //       interactive: true             // false = disabled: no hover / clicks, Tokens.alpha.disabled
 //       busy: false                   // working: no clicks, not dimmed (controls show a Spinner)
+//       hitMargin: 4                  // a small control: clickable 4 px beyond what is drawn
+//       squash: false                 // no squash and stretch on a press (default: on)
 //       onClicked: …
 //   }
 //
@@ -26,6 +28,13 @@ Item {
 
     property bool interactive: true
     property bool busy: false
+    // extra clickable room around a small control (px per side); nothing is drawn there
+    property real hitMargin: 0
+    // squash and stretch on a press (Anim.squash, PressSquash): every control built on this gets it.
+    // false for things that react to a press in their own way (a pet). A control that sets its own
+    // `transform` replaces this one.
+    property bool squash: true
+    transform: PressSquash { item: root; pressed: root.squash && root.pressed }
     property string tooltip: ""
     property string accessibleName: tooltip
     property int accessibleRole: Accessible.Button
@@ -62,6 +71,7 @@ Item {
     MouseArea {
         id: mouse
         anchors.fill: parent
+        anchors.margins: -root.hitMargin
         hoverEnabled: true
         enabled: root.interactive && !root.busy
         acceptedButtons: Qt.LeftButton

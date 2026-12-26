@@ -24,6 +24,9 @@ PanelWindow {
     color: "transparent"
 
     readonly property int px: Pets.px
+    readonly property string screenName: modelData?.name ?? ""
+    Component.onCompleted: Pets.addLane(screenName)
+    Component.onDestruction: Pets.dropLane(screenName)
     // room above the tallest pet for what floats up from it (art pixels)
     readonly property int headroom: 14
     readonly property int tallest: Math.max(1, ...Pets.chosen.map(a => a.h))
@@ -34,7 +37,7 @@ PanelWindow {
     property var petRegions: []
     function collect() {
         const out = []
-        for (let i = 0; i < pets.count; i++) { const p = pets.itemAt(i); if (p) out.push(p.region) }
+        for (let i = 0; i < pets.count; i++) { const p = pets.itemAt(i); if (p && p.visible) out.push(p.region) }
         petRegions = out
     }
 
@@ -47,6 +50,8 @@ PanelWindow {
             def: modelData
             px: win.px
             ground: win.width
+            screenName: win.screenName
+            onVisibleChanged: win.collect()      // (a pet that is on another screen takes no pointer here)
             y: win.height - height
             // spread out at the start, each on its own stretch
             start: (index + 0.5) / Math.max(1, pets.count)

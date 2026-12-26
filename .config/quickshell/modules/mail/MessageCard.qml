@@ -701,6 +701,7 @@ Rectangle {
                         Text { text: Format.bytes(att.modelData.size); color: Colors.fade(0.4); font.pixelSize: Tokens.font.micro; font.family: Properties.fontFamily }
                         IconButton {
                             implicitWidth: 22; implicitHeight: 22; iconSize: 11
+                            hitMargin: Tokens.space.s4
                             icon: I.download
                             tooltip: "Save to " + MailStore.saveDir
                             onClicked: MailStore.saveAttachment(root.msg, att.modelData.index, false, res => {

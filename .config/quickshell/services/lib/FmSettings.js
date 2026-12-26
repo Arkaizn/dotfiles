@@ -60,6 +60,7 @@ var items = [
     // the sidebar: what it shows (right-click an entry → Hide; here to bring it back)
     { key: "sideRecent", type: "bool", def: true, label: "Recent" },
     { key: "sideStarred", type: "bool", def: true, label: "Starred" },
+    { key: "sideHistory", type: "bool", def: true, label: "History" },
     { key: "sideHome", type: "bool", def: true, label: "Home" },
     { key: "sideDesktop", type: "bool", def: true, label: "Desktop" },
     { key: "sideDocuments", type: "bool", def: true, label: "Documents" },
@@ -79,7 +80,7 @@ var pageSections = [
     { title: "Safety", keys: ["executables", "confirmTrash"] },
     { title: "Window", keys: ["solid", "sidebarWidth", "openFrom"] },
     { title: "Other apps", keys: ["fileManager1", "fileChooser"] },
-    { title: "Sidebar", keys: ["sideRecent", "sideStarred", "sideHome", "sideDesktop", "sideDocuments", "sideDownloads", "sideMusic", "sidePictures", "sideVideos", "sideTrash", "sideBookmarks", "sideDrives", "sideNetwork"] }
+    { title: "Sidebar", keys: ["sideRecent", "sideStarred", "sideHistory", "sideHome", "sideDesktop", "sideDocuments", "sideDownloads", "sideMusic", "sidePictures", "sideVideos", "sideTrash", "sideBookmarks", "sideDrives", "sideNetwork"] }
 ]
 // the sections with their items (spec-shaped, for SettingsWindow's `sections`)
 function sections() {

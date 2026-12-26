@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import "CalUtil.js" as U
+import qs.components
 
 // Month view as an endless list of weeks: scroll (wheel / drag) through the
 // year, it settles on a week; six weeks fill the view. `shownMonth` is the
@@ -185,12 +186,14 @@ ColumnLayout {
 
                         // day number (pill on today, "1. Nov" on the first)
                         Rectangle {
+                            id: pressFace
                             x: 6; y: 5
                             width: Math.max(22, num.implicitWidth + 12)
                             height: 20
                             radius: Tokens.radius.lg
                             color: cell.today ? Colors.accent : numHover.hovered ? Colors.fade(0.1) : "transparent"
-                            scale: numHover.pressed ? Properties.onPressedButtonScale : numHover.hovered ? Properties.onEnteredButtonScale : 1
+                            transform: PressSquash { item: pressFace; pressed: numHover.pressed }
+                            scale: numHover.pressed ? Anim.pressScale : numHover.hovered ? Properties.onEnteredButtonScale : 1
                             Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                             Text {
                                 id: num

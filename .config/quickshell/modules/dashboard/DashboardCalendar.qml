@@ -138,7 +138,8 @@ Item {
                 Behavior on scale {
                     NumberAnimation { duration: Anim.fast; easing.type: Anim.standard }
                 }
-                scale: prevTap.pressed ? Properties.onPressedButtonScale : prevHover.hovered ? 1.10 : 1.0
+                transform: PressSquash { item: prevBtn; pressed: prevTap.pressed }
+                scale: prevTap.pressed ? Anim.pressScale : prevHover.hovered ? 1.10 : 1.0
 
                 Rectangle {
                     id: prevBtnBg
@@ -187,7 +188,8 @@ Item {
                 Behavior on scale {
                     NumberAnimation { duration: Anim.fast; easing.type: Anim.standard }
                 }
-                scale: monthTap.pressed ? Properties.onPressedButtonScale : monthPillItem.hovered ? 1.08 : 1.0
+                transform: PressSquash { item: monthPillItem; pressed: monthTap.pressed }
+                scale: monthTap.pressed ? Anim.pressScale : monthPillItem.hovered ? 1.08 : 1.0
 
                 // Gradient background
                 Rectangle {
@@ -242,7 +244,8 @@ Item {
                 height: 26
                 implicitWidth: todayLabel.implicitWidth + 14
                 opacity: away ? 1 : 0.45
-                scale: todayTap.pressed ? Properties.onPressedButtonScale : todayHover.hovered ? 1.08 : 1.0
+                transform: PressSquash { item: todayBtn; pressed: todayTap.pressed }
+                scale: todayTap.pressed ? Anim.pressScale : todayHover.hovered ? 1.08 : 1.0
                 Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
                 Behavior on opacity { NumberAnimation { duration: Anim.normal } }
 
@@ -282,7 +285,8 @@ Item {
                 Behavior on scale {
                     NumberAnimation { duration: Anim.fast; easing.type: Anim.standard }
                 }
-                scale: nextTap.pressed ? Properties.onPressedButtonScale : nextHover.hovered ? 1.10 : 1.0
+                transform: PressSquash { item: nextBtn; pressed: nextTap.pressed }
+                scale: nextTap.pressed ? Anim.pressScale : nextHover.hovered ? 1.10 : 1.0
 
                 Rectangle {
                     id: nextBtnBg
@@ -391,7 +395,8 @@ Item {
                             Behavior on scale {
                                 NumberAnimation { duration: Anim.fast; easing.type: Anim.standard }
                             }
-                            scale: dayTap.pressed ? Properties.onPressedButtonScale
+                            transform: PressSquash { item: dayCell; pressed: dayTap.pressed }
+                            scale: dayTap.pressed ? Anim.pressScale
                                  : (dayHover.hovered && !dayCell.isOther) ? 1.20 : 1.0
 
                             // ── Today — always-visible soft fill (same feel as hover) ──

@@ -104,6 +104,7 @@ Item {
                         model: group.modelData.events
                         Rectangle {
                             id: row
+                            transform: PressSquash { item: row; pressed: rowMouse.pressed; inside: true }
                             required property var modelData
                             required property int index
                             readonly property color calColor: CalendarStore.calendarMap[modelData.calendar]?.color ?? Colors.accent

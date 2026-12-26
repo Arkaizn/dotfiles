@@ -131,14 +131,14 @@ function nearestSpot(x, spots) {
 
 // ── settings.json check ("pets" group) ──────────────────────────────────────
 // { enabled, animals: [ids], coats: { id: coat }, place, monitors: [ids] ([] = all), size, layer,
-//   sleepAfter (minutes), react, game, runner }
+//   sleepAfter (minutes), react, travel, game, runner }
 // animals: [{ id, coats: [{ id }] }] the definitions; err(path, message)
 function validate(v, animals, err) {
     var ids = animals.map(function (a) { return a.id })
     var isBool = function (x) { return typeof x === "boolean" }
     for (var k in v) {
         var x = v[k]
-        if (k === "enabled" || k === "react" || k === "game") { if (!isBool(x)) err([k], k + " must be true or false") }
+        if (k === "enabled" || k === "react" || k === "game" || k === "travel") { if (!isBool(x)) err([k], k + " must be true or false") }
         else if (k === "animals") {
             if (!Array.isArray(x)) err([k], "animals must be a list (" + ids.join(", ") + ")")
             else x.forEach(function (a) { if (ids.indexOf(a) < 0) err([k], "unknown animal " + JSON.stringify(a) + " (" + ids.join(", ") + ")") })

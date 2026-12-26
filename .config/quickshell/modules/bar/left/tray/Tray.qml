@@ -8,6 +8,8 @@ import qs.components
 
 Item {
     id: trayButton
+    // room around an icon up to the bar button's thickness (click areas)
+    readonly property real hitPad: Math.max(0, (PanelGeometry.barButtonHeight - Properties.iconSize) / 2)
     anchors.margins: 0.5
     // a row; on a left / right bar a column (arrow on top, icons below it)
     readonly property bool vertical: PanelGeometry.barVertical
@@ -34,6 +36,7 @@ Item {
 
     // arrow: always there, opens / closes the tray
     Item {
+        transform: PressSquash { item: toggle; pressed: pressArea.pressed }
         id: toggle
         x: trayButton.vertical ? (parent.width - width) / 2 : 4
         y: trayButton.vertical ? 4 : (parent.height - height) / 2
@@ -56,16 +59,24 @@ Item {
         }
 
         MouseArea {
+            id: pressArea
             anchors.fill: parent
+            // clickable over the bar button's whole thickness, not only the icon's 18 px
+            anchors.topMargin: trayButton.vertical ? 0 : -trayButton.hitPad
+            anchors.bottomMargin: trayButton.vertical ? 0 : -trayButton.hitPad
+            anchors.leftMargin: trayButton.vertical ? -trayButton.hitPad : 0
+            anchors.rightMargin: trayButton.vertical ? -trayButton.hitPad : 0
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onEntered: toggle.scale = Properties.onEnteredTextScale
             onExited: toggle.scale = Properties.onExitedTextScale
-            onPressed: toggle.scale = Properties.onPressedButtonScale
+            onPressed: toggle.scale = Anim.pressScale
             onReleased: toggle.scale = containsMouse ? Properties.onEnteredTextScale : Properties.onExitedTextScale
             onCanceled: toggle.scale = Properties.onExitedTextScale
-            onClicked: trayButton.open ? Settings.set("bar", "trayOpen", false) : Settings.reset("bar", "trayOpen")
+            onClicked: toggle.flip()
         }
+        function flip() { trayButton.open ? Settings.set("bar", "trayOpen", false) : Settings.reset("bar", "trayOpen") }
+        LostClick { area: pressArea; onClicked: toggle.flip() }
         Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
     }
 
@@ -74,14 +85,18 @@ Item {
         id: itemsClip
         x: trayButton.vertical ? (parent.width - width) / 2 : toggle.x + toggle.width
         y: trayButton.vertical ? toggle.y + toggle.height : (parent.height - height) / 2
-        height: trayButton.vertical ? (trayButton.open ? trayRow.height : 0) : trayRow.height
-        width: trayButton.vertical ? trayRow.width : (trayButton.open ? trayRow.width : 0)
+        // (across the bar it is `hitPad` bigger on both sides: the icons' click areas reach that far
+        // and this item clips)
+        height: trayButton.vertical ? (trayButton.open ? trayRow.height : 0) : trayRow.height + trayButton.hitPad * 2
+        width: trayButton.vertical ? trayRow.width + trayButton.hitPad * 2 : (trayButton.open ? trayRow.width : 0)
         clip: true
         Behavior on width { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
         Behavior on height { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
         GridLayout {
             id: trayRow
+            x: trayButton.vertical ? trayButton.hitPad : 0
+            y: trayButton.vertical ? 0 : trayButton.hitPad
             flow: trayButton.vertical ? GridLayout.TopToBottom : GridLayout.LeftToRight
             columnSpacing: 0
             rowSpacing: 0
@@ -92,6 +107,7 @@ Item {
                 id:repeater
                 model: SystemTray.items
                 delegate: Item {
+                    transform: PressSquash { item: delegateItem; pressed: ma.pressed }
                     id: delegateItem
                     implicitHeight: trayButton.vertical ? Properties.iconSize + 10 : Properties.iconSize
                     implicitWidth: trayButton.vertical ? Properties.iconSize : Properties.iconSize + 10
@@ -111,17 +127,23 @@ Item {
                     MouseArea {
                         id: ma
                         anchors.fill: parent
+                        // clickable over the bar button's whole thickness, not only the icon's 18 px
+                        anchors.topMargin: trayButton.vertical ? 0 : -trayButton.hitPad
+                        anchors.bottomMargin: trayButton.vertical ? 0 : -trayButton.hitPad
+                        anchors.leftMargin: trayButton.vertical ? -trayButton.hitPad : 0
+                        anchors.rightMargin: trayButton.vertical ? -trayButton.hitPad : 0
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
                         onEntered: delegateItem.scale = Properties.onEnteredTextScale
                         onExited: delegateItem.scale = Properties.onExitedTextScale
-                        onPressed: delegateItem.scale = Properties.onPressedButtonScale
+                        onPressed: delegateItem.scale = Anim.pressScale
                         onReleased: delegateItem.scale = containsMouse ? Properties.onEnteredTextScale : Properties.onExitedTextScale
                         onCanceled: delegateItem.scale = Properties.onExitedTextScale
 
-                        onClicked: function(mouse) {
+                        onClicked: mouse => ma.act(mouse)
+                        function act(mouse) {
                             // centre of this icon along the bar, in screen coordinates (the bar spans the screen)
                             const c = delegateItem.mapToItem(null, delegateItem.width / 2, delegateItem.height / 2)
                             const centerX = PanelGeometry.barVertical ? c.y : c.x
@@ -144,6 +166,7 @@ Item {
                                 modelData.scroll(wheel.angleDelta.y, false)
                         }
                     }
+                    LostClick { area: ma; onClicked: m => ma.act(m) }
 
                     // needs to be here for the individial tray icon
                     Behavior on scale {

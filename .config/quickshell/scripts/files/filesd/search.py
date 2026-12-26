@@ -1,19 +1,24 @@
 """Search by name, like Nautilus' search bar: the open folder and the folders
 below it (breadth first, so near results come first), every word of the query
-must match the name — whole, at its start, at a word's start, inside, or
-loosely (its letters in order, for typos like "dcmnt") — and the better the
-match and the shallower, the higher it ranks. Never follows links to folders.
+must match the name. Ranked in steps, the kind of match first: the whole name,
+then a name that starts with the word, then the word at a word's start inside
+("VM lab VMware"), then anywhere inside, and last a loose match (its letters in
+order and close together, for typos like "dcmnt"; letters scattered over a long
+name are no match). Within a step the one nearest to the searched folder wins,
+then a normal name before a hidden one. Never follows links to folders.
 
 Hidden names (dot names, "x~", the folder's .hidden) are always matched, but
 hidden folders are walked into only when hidden items are wanted. A query with
 no word starting with a dot ignores a name's leading dot (".vmware" matches
-"vm" like "vmware") and ranks every hidden match (or one inside a hidden
-folder) below every other one; a dotted query (".vm") matches names as written
-and ranks hidden ones normally. The order is all in `score`, so the file
-manager and the launcher sort the same way.
+"vmware" as the whole name) and ranks hidden matches by the same steps as the
+others (they only carry `hidden`, for the look); a dotted query (".vm") matches
+names as written, so the dot names come first. The order is all in the item's
+`score` (rank), so the file manager and the launcher sort the same way.
 
-    run(base, query, opts, cancelled, emit)   emit(items) gets batches; returns {count, more, scanned}
-    score(name, words)                        0 = no match (tested on its own)
+    run(base, query, opts, cancelled, emit)   emit(items) gets batches (a folder's matches always
+                                              together, never one alone ahead of the rest); returns {count, more, scanned}
+    score(name, words)                        how well the name matches, 0 = no match (tested on its own)
+    rank(sc, depth, hidden, words)            an item's `score`: the match first, then near, then not hidden
     kind_of(item)                             the filter kind of an item: folder, document, image, …
 """
 import collections
@@ -63,7 +68,9 @@ def words_of(query):
 
 
 def _loose(word, name):
-    """the word's letters in order in name: a small score, more when they bunch up"""
+    """the word's letters in order in name: a small score, more when they bunch up. More
+    letters between them than the word is long is no match ("vmware" is not in
+    "multi-view no layer compact vk virt")"""
     i, gaps, last = 0, 0, -1
     for ch in word:
         j = name.find(ch, i)
@@ -72,6 +79,8 @@ def _loose(word, name):
         if last >= 0:
             gaps += j - last - 1
         last, i = j, j + 1
+    if gaps > len(word):
+        return 0
     return max(1, 10 - gaps // 2)
 
 
@@ -80,10 +89,11 @@ def dotted(words):
     return any(w.startswith(".") for w in words)
 
 
-def hidden_penalty(words):
-    # more than any score span (100 a word at most, depth costs 3 a level, ≤ 64 levels):
-    # every hidden match ends up below every other one
-    return 100 * len(words) + 200
+def rank(sc, depth, hidden, words):
+    """an item's `score`: the kind of match decides (score(), in steps of at least 20 between
+    the kinds), then the nearest to the searched folder (≤ 64 levels), then a normal name
+    before a hidden one (not for a dotted query: there the dot names are what's asked for)"""
+    return sc * 1000 - min(depth, 99) * 10 - (1 if hidden and not dotted(words) else 0)
 
 
 def score(name, words):
@@ -130,20 +140,22 @@ def run(base, query, opts, cancelled, emit):
     skip = opts.get("skip") or frozenset()
     shares = opts.get("shares") or frozenset()
     via = opts.get("via")
-    penalty = 0 if dotted(words) else hidden_penalty(words)
     found, batch, scanned = 0, [], 0
+    sent = False
     last = time.monotonic()
     dead = []
 
     def flush(force=False):
         # what's found goes out on the clock, not only when the next match turns up: the
-        # first match at once, then every BATCH_EVERY (a match found early used to wait for
-        # the end of the whole search when nothing else matched)
-        nonlocal batch, last
+        # first folder with matches at once, then every BATCH_EVERY (a match found early used
+        # to wait for the end of the whole search when nothing else matched). Always a whole
+        # folder's matches: its first one alone, ahead of the others, showed for a moment as
+        # the only result (a dot folder for "v" in home)
+        nonlocal batch, last, sent
         now = time.monotonic()
         if batch and (force or now - last >= BATCH_EVERY):
             emit(batch)
-            batch, last = [], now
+            batch, last, sent = [], now, True
 
     def visit(folder, depth, in_hidden, share):
         """one folder: (matches, subfolders to walk, entries seen); None when cancelled"""
@@ -184,7 +196,7 @@ def run(base, query, opts, cancelled, emit):
             rel = os.path.relpath(folder, base)
             item["loc"] = "" if rel == "." else rel
             item["path"] = e.path
-            item["score"] = sc - depth * 3 - (penalty if is_hidden else 0)
+            item["score"] = rank(sc, depth, is_hidden, words)
             if is_hidden:
                 item["hidden"] = True       # inside a hidden folder counts as hidden too
             matches.append(item)
@@ -222,7 +234,8 @@ def run(base, query, opts, cancelled, emit):
             if found >= MAX_RESULTS:
                 emit(batch)
                 return {"count": found, "more": True, "scanned": scanned, "offline": [os.path.basename(d) or d for d in dead]}
-            flush(found == 1)
+        if matches:
+            flush(not sent)
     flush(True)
     return {"count": found, "more": False, "scanned": scanned, "offline": [os.path.basename(d) or d for d in dead]}
 

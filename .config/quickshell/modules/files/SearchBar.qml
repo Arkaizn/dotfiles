@@ -24,6 +24,7 @@ RowLayout {
     signal search(string query, var opts)
     signal finished()
     signal toResults()
+    signal toggleHidden()                // Ctrl+H while typing
     signal openFirst()                   // Enter: the first result (or the one picked) opens
 
     property var kinds: []
@@ -85,6 +86,7 @@ RowLayout {
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Escape) { root.finish(); event.accepted = true }
             else if (event.key === Qt.Key_Down) { root.toResults(); event.accepted = true }
+            else if (event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier)) { root.toggleHidden(); event.accepted = true }
         }
     }
     // where: this folder and below (off) or the whole computer (on; the placeholder says which)
@@ -111,10 +113,7 @@ RowLayout {
             background: PopoverBackground { backdrop: root.backdrop }
         // a press on its own button doesn't close it: the click then closes it (toggle, no reopen)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-            enter: Transition {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard }
-                NumberAnimation { property: "scale"; from: 0.96 * AppZoom.at(filterButton); to: AppZoom.at(filterButton); duration: Anim.fast; easing.type: Anim.standard }
-            }
+            enter: PopIn { rest: AppZoom.at(filterButton) }
             exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.instant } }
             onClosed: field.forceActiveFocus()
             contentItem: ColumnLayout {

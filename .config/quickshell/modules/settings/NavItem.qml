@@ -24,8 +24,9 @@ Item {
     signal clicked()
 
     implicitHeight: Properties.buttonHeight + 4
-    // with the sliding highlight only the content reacts to a press (the highlight stays put)
-    scale: slideHighlight ? 1 : mouse.pressed ? Properties.onPressedButtonScale : mouse.containsMouse ? 1.02 : 1
+    // (with the sliding highlight the item squashes too; the highlight itself stays put)
+    transform: PressSquash { item: root; pressed: mouse.pressed; inside: true }
+    scale: slideHighlight ? 1 : mouse.pressed ? Anim.pressScale : mouse.containsMouse ? 1.02 : 1
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
     Rectangle {
@@ -45,7 +46,7 @@ Item {
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: Tokens.space.s10
-        scale: root.slideHighlight && mouse.pressed ? 0.96 : 1
+        scale: root.slideHighlight && mouse.pressed && Anim.squash <= 0 ? 0.96 : 1
         Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
         anchors.rightMargin: Tokens.space.s10
         spacing: Tokens.space.s10

@@ -46,6 +46,8 @@ PanelWindow {
     property int maxHeight: Math.ceil(panelHeight) // most it grows to (height; along a vertical bar)
     property int padding: Tokens.space.s10
     property bool autoClose: true      // close shortly after the pointer leaves
+    // Escape and a click beside the panel close it (not while it is edited in place: `fullscreen`)
+    property bool dismissable: true
     property string ipcName: ""
     // its place along the bar from Settings.panels.<placeId> (PanelGeometry,
     // the panel editor): "start" | "center" | "end" | fraction; "" = `side` decides
@@ -104,7 +106,9 @@ PanelWindow {
     readonly property int flareR: floating || placeSide === "right" ? 0 : Properties.flareRadius
 
     // Current geometry — corners shrink with the panel so it never folds over itself
-    readonly property real h: floating ? depthLen : depthLen * reveal   // depth unrolled now
+    // 1 at rest; dips for a moment when the panel lands (squash and stretch, see openAnim)
+    property real settle: 1
+    readonly property real h: floating ? depthLen : depthLen * reveal * settle   // depth unrolled now
     readonly property real r: Math.min(Properties.panelRadius, h / 2)
     // floating: where (its centre as a fraction of the screen, kept on it)
     readonly property real _sw: screen?.width ?? 2560
@@ -133,7 +137,7 @@ PanelWindow {
     }
     // cut corners out of the blur region as stairs (Region has no diagonals), surface coordinates
     readonly property var _stairs: _themed && _cut > 0 && root.blurOn
-        ? Outline.cutStairs(alongLen, Math.ceil(h), _corners, 4).map(s => _m(ox + flareL + s.x, gap + s.y, s.w, s.h)) : []
+        ? Outline.cutStairs(alongD, Math.ceil(h), _corners, 4).map(s => _m(oxD + flareL + s.x, gap + s.y, s.w, s.h)) : []
     // always blurred behind (TH-D9); a theme without blur gets a nearly opaque fill instead
     readonly property bool blurOn: true
     // the theme's rails go on a closed theme outline only (a panel floating below the bar)
@@ -148,6 +152,22 @@ PanelWindow {
     visible: false
     color: "transparent"
     exclusiveZone: 0
+    // takes the keyboard while open, so Escape reaches it (a popup with fields sets the same)
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    // a click beside the panel closes it; shows before the panel does (`shown` is set first), so it lies under it
+    // (it leaves the panel out: its stacking against this surface isn't ours to decide, see ClickAway)
+    ClickAway {
+        id: away
+        screen: root.screen
+        // (not while `autoClose` is off: a password is being typed, the layout edited, a game played)
+        active: root.shown && root.dismissable && root.autoClose && !root.fullscreen
+        // this surface's corner in the layer's coordinates: both start beside the bar; a floating panel's
+        // surface covers the bar too
+        readonly property real dx: root.floating ? -originX : root.edge === "right" ? width - root.width : 0
+        readonly property real dy: root.floating ? -originY : root.edge === "bottom" ? height - root.height : 0
+        hole: Qt.rect(dx + frame.x, dy + frame.y, frame.width, frame.height)
+        onClicked: root.close()
+    }
     exclusionMode: floating ? ExclusionMode.Ignore : ExclusionMode.Normal
     // The surface spans the whole edge (floating: the screen); the panel moves
     // inside it (`ox`), so moving to a new spot is an animation, not a surface resize.
@@ -202,6 +222,8 @@ PanelWindow {
         if (!shown) return
         shown = false
         openAnim.stop()
+        settle = 1
+        bulge = 0
         autoCloseTimer.stop()
         if (surfaceOpen.custom && !floating) surfaceOpen.play(false)
         else closeAnim.start()
@@ -213,10 +235,12 @@ PanelWindow {
         BarState.detach(root._id)
         root.popupClosed()
         root.reveal = 0
+        root.settle = 1
+        root.bulge = 0
     }
 
     // the panel (without flares) in frameItem, real coordinates: for grips
-    function panelRect() { return EdgeMap.mapRect(edge, h, flareL, 0, alongLen, h) }
+    function panelRect() { return EdgeMap.mapRect(edge, h, flareL, 0, alongD, h) }
 
     // ── Internals ─────────────────────────────────────────────
     readonly property string _id: "barpopup:" + (ipcName || String(root))
@@ -239,31 +263,69 @@ PanelWindow {
         enabled: root.shown && (root.side === "at" || root.placeId !== "")
         NumberAnimation { duration: Anim.medium; easing.type: Anim.standard }
     }
-    onOxChanged: if (shown) _attach()
+
+    // squash and stretch (Anim.squash; owner 12-26: squash only WHILE it opens; no bounce at the
+    // end, that looked goofy): while the depth gives (`settle`), the free sides
+    // give a few pixels too: not the side at a screen edge, and never past the screen. The content is
+    // scaled with it (`body`), so the whole panel moves as one piece.
+    // (owner, 12-26: not wide while it opens but narrow, "closed and getting bigger"; the same back)
+    readonly property real narrow: 1
+    property real bulge: 0             // -1 … 1, animated by openAnim
+    readonly property real _bulgePx: floating ? 0 : -alongLen * Anim.panelNarrow / 2 * bulge
+    // (a panel at a screen edge moves only its free side, by the whole amount)
+    readonly property real bL: placeSide === "left" ? 0 : Math.min(_bulgePx * (placeSide === "right" ? 2 : 1), ox)
+    readonly property real bR: placeSide === "right" ? 0 : Math.min(_bulgePx * (placeSide === "left" ? 2 : 1), Math.max(0, screenAlong - ox - implicitAlong))
+    readonly property real oxD: ox - bL
+    readonly property real alongD: alongLen + bL + bR
+    readonly property real implicitAlongD: alongD + flareL + flareR
+    onOxDChanged: if (shown) _attach()
 
     function _attach() {
         const s = screen
         if (!s) return
         // floating, or a theme whose panels don't merge into the bar: the bar keeps its whole outline
         if (floating || !_joined) { BarState.detach(_id); return }
-        BarState.attach(_id, s.name, ox, ox + implicitAlong, placeSide)
+        BarState.attach(_id, s.name, oxD, oxD + implicitAlongD, placeSide)
     }
 
-    onImplicitAlongChanged: if (shown) _attach()
+    onImplicitAlongDChanged: if (shown) _attach()
     onFloatingChanged: if (shown) _attach()
     on_JoinedChanged: if (shown) _attach()
 
-    NumberAnimation {
+    // unrolls, then (squash and stretch, Anim.squash) lands: gives a little and comes back. `settle`
+    // shortens the unrolled depth, so the surface, its mask, blur and outline all move together and
+    // nothing grows past the surface; `reveal` stays at 1 (things wait for `reveal === 1`).
+    // with the squash the unrolling is a little shorter: the light landing after it adds its own time
+    // (owner 12-26: the opening felt too slow)
+    readonly property int _inMs: Anim.squash > 0 ? Math.round(Anim.panelIn * 0.8) : Anim.panelIn
+    SequentialAnimation {
         id: openAnim
-        target: root; property: "reveal"; to: 1
-        duration: Anim.panelIn; easing.type: Anim.standard
+        // it comes out narrow and grows to its width while it unrolls
+        ScriptAction { script: root.bulge = Anim.squash > 0 && root.reveal < 0.5 ? root.narrow : root.bulge }
+        ParallelAnimation {
+            NumberAnimation {
+                target: root; property: "reveal"; to: 1
+                duration: root._inMs; easing.type: Anim.standard
+            }
+            NumberAnimation {
+                target: root; property: "bulge"; to: 0
+                duration: root._inMs; easing.type: Anim.standard
+            }
+        }
     }
 
-    NumberAnimation {
+    // rolls back; with the squash it gets narrow again on the way (the opening the other way round)
+    ParallelAnimation {
         id: closeAnim
-        target: root; property: "reveal"; to: 0
-        duration: Anim.panelOut; easing.type: Anim.exit
         onFinished: root._closed()
+        NumberAnimation {
+            target: root; property: "reveal"; to: 0
+            duration: Anim.panelOut; easing.type: Anim.exit
+        }
+        NumberAnimation {
+            target: root; property: "bulge"; to: Anim.squash > 0 ? root.narrow : 0
+            duration: Anim.panelOut; easing.type: Anim.exit
+        }
     }
 
     Timer {
@@ -286,7 +348,7 @@ PanelWindow {
     Component.onDestruction: { Panels.unregister(ipcName, _panel); if (ipcName !== "") Panels.setOpen(ipcName, null) }
     // where it is while open (Panels.openState): others make room for it
     readonly property var _openInfo: shown && !floating && ipcName !== ""
-        ? { screen: screen?.name ?? "", edge: edge, x0: ox + flareL, x1: ox + flareL + alongLen } : null
+        ? { screen: screen?.name ?? "", edge: edge, x0: oxD + flareL, x1: oxD + flareL + alongD } : null
     on_OpenInfoChanged: if (ipcName !== "") Panels.setOpen(ipcName, _openInfo)
 
     // ── Regions ───────────────────────────────────────────────
@@ -294,15 +356,15 @@ PanelWindow {
 
     // canonical rectangle → surface rectangle (for the regions below)
     function _m(u, v, w, d) { return EdgeMap.mapRect(edge, surfDepth, u, v, w, d) }
-    readonly property var _body: floating ? _floatRect : _m(ox + flareL, gap, alongLen, Math.ceil(h))
+    readonly property var _body: floating ? _floatRect : _m(oxD + flareL, gap, alongD, Math.ceil(h))
     readonly property var _bodyR: floating ? { tl: r, tr: r, br: r, bl: r }
                                 : _themed ? EdgeMap.corners(edge, { outerStart: typeof _corners.tl === "number" ? _corners.tl : 0, outerEnd: typeof _corners.tr === "number" ? _corners.tr : 0,
                                                                     innerEnd: typeof _corners.br === "number" ? _corners.br : 0, innerStart: typeof _corners.bl === "number" ? _corners.bl : 0 })
                                 : EdgeMap.corners(edge, { outerStart: 0, outerEnd: 0, innerEnd: r, innerStart: r })
-    readonly property var _flL: _m(ox + flareL - fl, 0, fl, fl)
-    readonly property var _flLc: _m(ox + flareL - fl * 2, 0, fl * 2, fl * 2)
-    readonly property var _flR: _m(ox + flareL + alongLen, 0, fr, fr)
-    readonly property var _flRc: _m(ox + flareL + alongLen, 0, fr * 2, fr * 2)
+    readonly property var _flL: _m(oxD + flareL - fl, 0, fl, fl)
+    readonly property var _flLc: _m(oxD + flareL - fl * 2, 0, fl * 2, fl * 2)
+    readonly property var _flR: _m(oxD + flareL + alongD, 0, fr, fr)
+    readonly property var _flRc: _m(oxD + flareL + alongD, 0, fr * 2, fr * 2)
 
     // Body (rounded far corners) + each flare = its square minus a circle,
     // so the inverted corners are blurred too. A theme without blur: none.
@@ -379,7 +441,7 @@ PanelWindow {
         opacity: frame.opacity
         scale: frame.scale
         Item {
-            width: root.implicitAlong
+            width: root.implicitAlongD
             height: root.h
             transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(root.edge, root.h)) }
             Item {
@@ -389,7 +451,7 @@ PanelWindow {
                 height: parent.height + root.shadowRoom * (root.floating ? 2 : 1)
                 SurfaceShadow {
                     x: root.shadowRoom; y: root.floating ? root.shadowRoom : 0
-                    width: root.implicitAlong; height: root.h
+                    width: root.implicitAlongD; height: root.h
                     surface: root.floating ? "dialog" : "panel"
                     path: shape.closed ? shape.outline : shape.outline + "Z"
                     settled: root.reveal >= 1 && !surfaceOpen.playing
@@ -401,15 +463,23 @@ PanelWindow {
     // the unrolled part (panel + flares), real coordinates; clips the content
     Item {
         id: frame
-        readonly property var g: root.floating ? root._floatRect : root._m(root.ox, root.gap, root.implicitAlong, Math.ceil(root.h))
+        readonly property var g: root.floating ? root._floatRect : root._m(root.oxD, root.gap, root.implicitAlongD, Math.ceil(root.h))
         x: g.x
         y: g.y
         width: g.w
         height: g.h
         clip: true
+        // Escape closes the popup, unless something inside took it (a password field, an open sheet)
+        focus: true
+        // (while a layout is being edited Escape ends the editing, like Done)
+        Keys.onEscapePressed: event => {
+            if (EditMode.target !== "") EditMode.stop()
+            else if (root.dismissable && !root.fullscreen) root.close()
+            else event.accepted = false
+        }
         // floating: fades and grows in instead of unrolling
         opacity: root.floating ? root.reveal : 1
-        scale: root.floating ? 0.96 + 0.04 * root.reveal : 1
+        scale: root.floating ? (0.96 + 0.04 * root.reveal) * root.settle : 1
 
         HoverHandler {
             id: popupHover
@@ -422,7 +492,7 @@ PanelWindow {
 
         // the outline, drawn canonically and mapped to the edge
         Item {
-            width: root.implicitAlong
+            width: root.implicitAlongD
             height: root.h
             transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(root.edge, root.h)) }
 
@@ -434,8 +504,8 @@ PanelWindow {
                 readonly property string outline: root.floating
                     ? Outline.rounded(root.panelWidth, root.h, root.r, Properties.panelBorderWidth / 2)
                     : root._themed
-                    ? Outline.shaped(root.alongLen, root.h, root._corners, Properties.panelBorderWidth / 2, !root._floatsBelow, 0)
-                    : Outline.panel(root.flareL, root.flareL + root.alongLen, root.h,
+                    ? Outline.shaped(root.alongD, root.h, root._corners, Properties.panelBorderWidth / 2, !root._floatsBelow, 0)
+                    : Outline.panel(root.flareL, root.flareL + root.alongD, root.h,
                                     root.fl, root.fr, root.r, Properties.panelBorderWidth / 2)
                 // closed already: rounded() and a floating theme outline end in Z
                 readonly property bool closed: root.floating || (root._themed && root._floatsBelow)
@@ -461,14 +531,14 @@ PanelWindow {
         // a theme's double rail + ornaments (ORV v10), above the content
         Item {
             z: 2
-            width: root.implicitAlong
+            width: root.implicitAlongD
             height: root.h
             transform: Matrix4x4 { matrix: EdgeMap.qmatrix(EdgeMap.matrix(root.edge, root.h)) }
             RailFrame {
                 id: popupRails
                 visible: on && root._railed
                 x: root.flareL
-                width: root.alongLen
+                width: root.alongD
                 height: root.h
                 corners: root._corners
                 readonly property var deco: Looks.parts.decorations ?? {}
@@ -491,6 +561,16 @@ PanelWindow {
             width: g.w
             height: g.h
             opacity: Math.min(1, root.reveal * 1.5)
+            // squash and stretch: the content gives with the panel as one piece (same factors as the
+            // drawn panel, from the panel's own corner at the bar)
+            transform: Scale {
+                readonly property real along: root.alongLen > 0 ? root.alongD / root.alongLen : 1
+                readonly property real depth: root.floating ? 1 : root.settle
+                xScale: root.vertical ? depth : along
+                yScale: root.vertical ? along : depth
+                origin.x: root.edge === "right" ? body.width + root.padding : -root.padding
+                origin.y: root.edge === "bottom" ? body.height + root.padding : -root.padding
+            }
         }
     }
 

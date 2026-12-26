@@ -53,7 +53,9 @@ ColumnLayout {
         const i = glyphs.findIndex(x => x.g === Icons.get(editing))
         return i < 0 ? glyphs.slice(0, 120) : glyphs.slice(Math.max(0, i - 60), i + 60)
     }
-    function nameOf(g) { return glyphs.find(x => x.g === g)?.name ?? "" }
+    // glyph → name, built once per font (a search through all glyphs per row was slow)
+    readonly property var names: { const m = {}; for (const x of glyphs) m[x.g] = x.name; return m }
+    function nameOf(g) { return names[g] ?? "" }
 
     // pasted glyph, or a hex code (f08c7 / U+F08C7 / 0xf08c7)
     function parseInput(t) {
@@ -173,85 +175,88 @@ ColumnLayout {
                             }
                         }
 
-                        // ── picker ──
-                        ColumnLayout {
+                        // ── picker ── (built only while open: 60 closed pickers made the page slow to appear)
+                        Loader {
                             Layout.fillWidth: true
-                            visible: row.open
-                            spacing: Tokens.space.s8
-
-                            RowLayout {
-                                Layout.fillWidth: true
+                            active: row.open
+                            visible: active
+                            sourceComponent: ColumnLayout {
                                 spacing: Tokens.space.s8
-                                SearchField {
-                                    id: search
+
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    placeholderText: "Search icons by name (e.g. arch, wifi, music)"
-                                    text: page.query
-                                    onTextEdited: page.query = text
-                                    Component.onCompleted: if (row.open) forceActiveFocus()
-                                }
-                                SearchField {
-                                    Layout.preferredWidth: 170
-                                    icon: "󰆒"
-                                    placeholderText: "paste / code (f08c7)"
-                                    onAccepted: { const g = page.parseInput(text); if (g) { Icons.set(row.modelData.id, g); text = "" } }
-                                }
-                                ActionButton {
-                                    icon: "󰖟"
-                                    text: "Cheat sheet"
-                                    onClicked: Qt.openUrlExternally("https://www.nerdfonts.com/cheat-sheet")
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: page.glyphError !== "" ? "󰀦 " + page.glyphError
-                                    : page.query.trim() !== "" ? page.results.length + (page.results.length === 240 ? "+" : "") + " found"
-                                    : "Icons next to the current one (similar ones are grouped in the font) · search to find others"
-                                color: page.glyphError !== "" ? Colors.red : Colors.fade(0.45)
-                                font.pixelSize: Tokens.font.caption
-                                font.family: Properties.fontFamily
-                            }
-
-                            GridView {
-                                id: grid
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(4, Math.ceil(count / Math.max(1, Math.floor(width / cellWidth)))) * cellHeight
-                                cellWidth: 46
-                                cellHeight: 46
-                                clip: true
-                                model: row.open ? page.results : []
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: SlimScrollBar {}
-                                SmoothWheel { flick: grid; step: 92 }
-
-                                delegate: Item {
-                                    id: cell
-                                    required property var modelData
-                                    readonly property bool current: modelData.g === row.glyph
-                                    width: grid.cellWidth
-                                    height: grid.cellHeight
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.margins: 3
-                                        radius: Tokens.radius.md
-                                        color: cell.current ? Colors.alpha(Colors.accent, 0.22)
-                                             : cellHover.hovered ? Colors.fade(0.1) : "transparent"
-                                        border.width: cell.current ? 1 : 0
-                                        border.color: Colors.accent
-                                        scale: cellHover.hovered ? 1.12 : 1
-                                        Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: cell.modelData.g
-                                            color: Colors.ink
-                                            font.pixelSize: Tokens.font.titleLarge
-                                            font.family: Properties.fontFamily
-                                        }
+                                    spacing: Tokens.space.s8
+                                    SearchField {
+                                        id: search
+                                        Layout.fillWidth: true
+                                        placeholderText: "Search icons by name (e.g. arch, wifi, music)"
+                                        text: page.query
+                                        onTextEdited: page.query = text
+                                        Component.onCompleted: if (row.open) forceActiveFocus()
                                     }
-                                    HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: Icons.set(row.modelData.id, cell.modelData.g) }
-                                    HoverTip { shown: cellHover.hovered; text: cell.modelData.name }
+                                    SearchField {
+                                        Layout.preferredWidth: 170
+                                        icon: "󰆒"
+                                        placeholderText: "paste / code (f08c7)"
+                                        onAccepted: { const g = page.parseInput(text); if (g) { Icons.set(row.modelData.id, g); text = "" } }
+                                    }
+                                    ActionButton {
+                                        icon: "󰖟"
+                                        text: "Cheat sheet"
+                                        onClicked: Qt.openUrlExternally("https://www.nerdfonts.com/cheat-sheet")
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: page.glyphError !== "" ? "󰀦 " + page.glyphError
+                                        : page.query.trim() !== "" ? page.results.length + (page.results.length === 240 ? "+" : "") + " found"
+                                        : "Icons next to the current one (similar ones are grouped in the font) · search to find others"
+                                    color: page.glyphError !== "" ? Colors.red : Colors.fade(0.45)
+                                    font.pixelSize: Tokens.font.caption
+                                    font.family: Properties.fontFamily
+                                }
+
+                                GridView {
+                                    id: grid
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(4, Math.ceil(count / Math.max(1, Math.floor(width / cellWidth)))) * cellHeight
+                                    cellWidth: 46
+                                    cellHeight: 46
+                                    clip: true
+                                    model: row.open ? page.results : []
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: SlimScrollBar {}
+                                    SmoothWheel { flick: grid; step: 92 }
+
+                                    delegate: Item {
+                                        id: cell
+                                        required property var modelData
+                                        readonly property bool current: modelData.g === row.glyph
+                                        width: grid.cellWidth
+                                        height: grid.cellHeight
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            anchors.margins: 3
+                                            radius: Tokens.radius.md
+                                            color: cell.current ? Colors.alpha(Colors.accent, 0.22)
+                                                 : cellHover.hovered ? Colors.fade(0.1) : "transparent"
+                                            border.width: cell.current ? 1 : 0
+                                            border.color: Colors.accent
+                                            scale: cellHover.hovered ? 1.12 : 1
+                                            Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: cell.modelData.g
+                                                color: Colors.ink
+                                                font.pixelSize: Tokens.font.titleLarge
+                                                font.family: Properties.fontFamily
+                                            }
+                                        }
+                                        HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: Icons.set(row.modelData.id, cell.modelData.g) }
+                                        HoverTip { shown: cellHover.hovered; text: cell.modelData.name }
+                                    }
                                 }
                             }
                         }

@@ -160,7 +160,7 @@ ColumnLayout {
             font.family: Properties.fontFamily
             anchors.centerIn: parent
             visible: root.shown.length === 0
-            text: RemoteConnections.all.length === 0 ? "No saved connections: add or import them in Settings → Connections"
+            text: RemoteConnections.all.length === 0 ? "No saved connections: add or import them in Settings → Remote connections"
                                                 : "No matching connections"
             color: Colors.fade(0.35)
             font.pixelSize: Tokens.font.body

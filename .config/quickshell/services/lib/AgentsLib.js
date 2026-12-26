@@ -180,6 +180,46 @@ function folderLabel(p, home) {
     return shortPath(p, home)
 }
 
+// Sessions the owner hid from the list: { "<key>": hiddenAt (ms) }. Only an idle session
+// can be hidden, and it stays hidden only while it is idle and hasn't finished a turn
+// since: working again, waiting, or a newer finish time brings it back.
+const HIDDEN_DAYS = 30
+const MAX_HIDDEN = 200
+function isHidden(a, hidden) {
+    const at = hidden ? hidden[a.key] : undefined
+    if (!(at > 0) || a.status !== "idle") return false
+    const f = (a.times || {}).finishedAt
+    return !(f > at)
+}
+// the hidden map after a look at the sessions (a new object): entries of sessions that
+// came back are dropped, so are entries of sessions gone for HIDDEN_DAYS
+function keepHidden(hidden, agents, now) {
+    const out = {}
+    let n = 0
+    for (const k of Object.keys(hidden || {})) {
+        const at = hidden[k]
+        const a = agents.find(x => x.key === k)
+        if (a ? !isHidden(a, hidden) : now - at > HIDDEN_DAYS * 86400000) continue
+        if (++n > MAX_HIDDEN) break
+        out[k] = at
+    }
+    return out
+}
+// the hidden map read back from its state file (anything odd is dropped)
+function loadHidden(o, now) {
+    const out = {}
+    if (!o || typeof o !== "object" || Array.isArray(o)) return out
+    let n = 0
+    for (const k of Object.keys(o)) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(k) || !okTime(o[k], now)) continue
+        if (++n > MAX_HIDDEN) break
+        out[k] = o[k]
+    }
+    return out
+}
+// "2 idle sessions hidden"
+function hiddenLabel(n) { return n + (n === 1 ? " idle session hidden" : " idle sessions hidden") }
+
 // Claude Code keeps a session's transcript in <claude dir>/projects/<its folder, every
 // character that isn't a letter or digit as "-">/<session id>.jsonl
 function transcriptFile(cwd, sessionId, claudeDir) {

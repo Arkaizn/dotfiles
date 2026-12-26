@@ -59,7 +59,22 @@ Item {
 
     // the sliding highlight (segmented)
     Rectangle {
+        id: hl
         readonly property Item target: root.current >= 0 && rep.count > root.current ? rep.itemAt(root.current) : null
+        // squash and stretch: it stretches on its way to the next option and settles there
+        transform: Scale { id: hlStretch; origin.x: hl.width / 2; origin.y: hl.height / 2 }
+        onTargetChanged: if (Anim.squash > 0 && visible && root.visible) hlMove.restart()
+        SequentialAnimation {
+            id: hlMove
+            ParallelAnimation {
+                NumberAnimation { target: hlStretch; property: "xScale"; to: 1 + 0.3 * Anim.squash; duration: Anim.squashMove * 0.5; easing.type: Anim.standard }
+                NumberAnimation { target: hlStretch; property: "yScale"; to: 1 - 0.12 * Anim.squash; duration: Anim.squashMove * 0.5; easing.type: Anim.standard }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: hlStretch; property: "xScale"; to: 1; duration: Anim.squashMove * 0.5; easing.type: Anim.pop }
+                NumberAnimation { target: hlStretch; property: "yScale"; to: 1; duration: Anim.squashMove * 0.5; easing.type: Anim.pop }
+            }
+        }
         visible: !root.tabs && target !== null
         x: (target?.x ?? 0) + 3
         y: 3
@@ -142,6 +157,13 @@ Item {
         readonly property Item target: root.current >= 0 && rep.count > root.current ? rep.itemAt(root.current) : null
         readonly property real lineW: target ? Math.max(12, target.implicitWidth - 18) : 0
         visible: root.tabs && target !== null
+        transform: Scale { id: lineStretch; origin.x: line.width / 2 }
+        onTargetChanged: if (Anim.squash > 0 && visible && root.visible) lineMove.restart()
+        SequentialAnimation {
+            id: lineMove
+            NumberAnimation { target: lineStretch; property: "xScale"; to: 1 + 0.6 * Anim.squash; duration: Anim.squashMove * 0.5; easing.type: Anim.standard }
+            NumberAnimation { target: lineStretch; property: "xScale"; to: 1; duration: Anim.squashMove * 0.5; easing.type: Anim.pop }
+        }
         x: target ? row.x + target.x + (target.width - lineW) / 2 : 0
         width: lineW
         y: root.height - 4

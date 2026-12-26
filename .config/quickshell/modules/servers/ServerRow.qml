@@ -174,11 +174,12 @@ Pressable {
     transform: [
         Scale {
             origin.x: root.width / 2; origin.y: root.height / 2
-            xScale: root.pressed ? 1 - Math.min(1 - Properties.onPressedButtonScale, Tokens.space.s8 / Math.max(1, root.width)) : 1
+            xScale: root.pressed ? 1 - Math.min(1 - Anim.pressScale, Tokens.space.s8 / Math.max(1, root.width)) : 1
             yScale: xScale
             Behavior on xScale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
         },
-        Translate { id: shakeT }
+        Translate { id: shakeT },
+        PressSquash { item: root; pressed: root.pressed }
     ]
 
     Rectangle {

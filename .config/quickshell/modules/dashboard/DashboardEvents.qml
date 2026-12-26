@@ -144,7 +144,8 @@ Item {
                 color: mouse.containsMouse ? Colors.fade(0.07)
                      : live ? Qt.rgba(calColor.r, calColor.g, calColor.b, 0.14) : Colors.fade(0.03)
                 opacity: past ? 0.45 : 1
-                scale: mouse.pressed ? Properties.onPressedButtonScale : mouse.containsMouse ? 1.02 : 1
+                transform: PressSquash { item: row; pressed: mouse.pressed }
+                scale: mouse.pressed ? Anim.pressScale : mouse.containsMouse ? 1.02 : 1
                 Behavior on color { ColorAnimation { duration: Anim.fast } }
                 Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 

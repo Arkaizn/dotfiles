@@ -97,10 +97,7 @@ IconButton {
         background: PopoverBackground { backdrop: root.backdrop }
         // a press on its own button doesn't close it: the click then closes it (toggle, no reopen)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard }
-            NumberAnimation { property: "scale"; from: 0.96 * AppZoom.at(root); to: AppZoom.at(root); duration: Anim.fast; easing.type: Anim.standard }
-        }
+        enter: PopIn { rest: AppZoom.at(root) }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.instant } }
 
         contentItem: ColumnLayout {

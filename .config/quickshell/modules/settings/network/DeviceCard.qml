@@ -314,7 +314,7 @@ Rectangle {
                                     placeholderText: "192.168.1.10/24"
                                     text: card.draftMethod === "manual" ? card.draftAddress : (card.d.ip4[0] ?? "")
                                     error: card.addressError !== ""
-                                    onTextEdited: { if (card.draftMethod !== "manual") card.pickMethod("manual"); card.draftAddress = text }
+                                    onTextEdited: { if (card.draftMethod !== "manual") card.pickMethod("manual"); card.draftAddress = text.trim() }
                                 }
                             }
                             ColumnLayout {
@@ -329,7 +329,7 @@ Rectangle {
                                     placeholderText: "192.168.1.1 (optional)"
                                     text: card.draftMethod === "manual" ? card.draftGateway : card.d.gw4
                                     error: card.gatewayError !== ""
-                                    onTextEdited: { if (card.draftMethod !== "manual") card.pickMethod("manual"); card.draftGateway = text }
+                                    onTextEdited: { if (card.draftMethod !== "manual") card.pickMethod("manual"); card.draftGateway = text.trim() }
                                 }
                             }
                         }

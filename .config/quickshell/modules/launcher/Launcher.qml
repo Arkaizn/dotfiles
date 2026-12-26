@@ -122,6 +122,19 @@ PanelWindow {
         x: root._card.x; y: root._card.y
         width: root._card.w; height: root._card.h
     }
+    // a click beside the launcher closes it. The layer leaves the card out (`hole`): niri stacks it
+    // above the launcher, so without the hole a click on the launcher closed it.
+    property bool awayOn: false
+    // this surface's corner on the screen (it hangs on `edge`, with `margins` when it sits on the bar)
+    readonly property real _originX: edge === "right" ? (screen?.width ?? 0) - width - barOffset : edge === "left" ? barOffset : 0
+    readonly property real _originY: edge === "bottom" ? (screen?.height ?? 0) - height - barOffset : edge === "top" ? barOffset : 0
+    ClickAway {
+        id: away
+        screen: root.screen
+        active: root.awayOn
+        hole: Qt.rect(root._originX + root._card.x - originX, root._originY + root._card.y - originY, root._card.w, root._card.h)
+        onClicked: anim.exit()
+    }
 
     IpcHandler {
         target: "Launcher"
@@ -260,6 +273,7 @@ PanelWindow {
         enterDuration: Anim.panelIn
         exitDuration: Anim.panelOut
         surfaceOpen: launcherOpen
+        onExitStarted: card.leave()
         onExitFinished: { root.visible = false; unloadTimer.restart() }
     }
     // the theme's surface-open animation (Looks.parts.surfaceOpen; not with Blur): over
@@ -293,6 +307,7 @@ PanelWindow {
     // query like "steam" over into clipboard search would just be
     // confusing. Delete this if you'd rather the query persist across modes.
     onModeChanged: {
+        if (mode === "wallpapers") card.unland()
         searchField.text = ""
         // Slide the new view in from the side its icon sits on, relative
         // to the previous mode (apps | clipboard | wallpapers, left → right).
@@ -320,7 +335,7 @@ PanelWindow {
     // Reset to the small collapsed state whenever the launcher goes away
     // (Esc, launching an app, …), so the next open always grows up from
     // the bottom instead of starting at the last view's size.
-    onVisibleChanged: { _attachBar(); if (!visible) _reset() }
+    onVisibleChanged: { _attachBar(); if (!visible) { awayOn = false; _reset() } }
     function _reset() {
         // closing without the exit animation (launching an app) left the panel
         // in place; park it off-screen so the next open slides in cleanly
@@ -329,6 +344,7 @@ PanelWindow {
         const views = [appSearchView, clipboardView, connectionsView, filesView, wallpaperView, keybindsView]
         views.forEach(v => { v.slideX = 0; v.opacity = 1 })
         card.skipHeightAnim = true
+        card.unland()
         card.collapsed = true
         appSearchView.showAll = false
     }
@@ -365,10 +381,12 @@ PanelWindow {
         interval: 50
         repeat: false
         onTriggered: {
+            root.awayOn = true
             anim.enter()
             searchField.forceActiveFocus()
             card.skipHeightAnim = false
             card.collapsed = false
+            card.land()
         }
     }
 
@@ -397,6 +415,8 @@ PanelWindow {
         id: rect
         width: parent.width
         height: parent.height
+        // Escape closes from anywhere in the launcher, not only from the search field
+        Keys.onEscapePressed: anim.exit()
 
         // ── The visible card ──
         // This is the piece that actually grows/shrinks on screen, nested
@@ -467,8 +487,31 @@ PanelWindow {
             readonly property real collapsedHeight: Properties.buttonHeight + root.modeBarHeight + root.contentSpacing + root.contentMargins
             clip: true
             // on its edge, centred along it; wider in wallpaper mode
-            width: root.shownCardWidth
-            height: collapsed ? collapsedHeight : content.implicitHeight + root.contentMargins
+            // squash and stretch (Anim.squash): it opens wide and flat, is pulled narrow while it grows, then lands: gives a little in
+            // depth while its free sides give a few pixels (the place keeps it on the screen), then back
+            property real dip: 0
+            property real bulge: 0
+            property bool landing: false
+            property bool opening: false
+            readonly property real bulgePx: root.vertical ? 0 : -root.shownCardWidth * Anim.panelNarrow / 2 * bulge
+            width: root.shownCardWidth + bulgePx * 2
+            height: (collapsed ? collapsedHeight : content.implicitHeight + root.contentMargins) * (1 - (root.vertical ? 0 : 0.06 * Anim.squash * dip))
+            // (not the wallpaper picker: every thumbnail would be resized on each frame, which lags)
+            function land() { if (Anim.squash > 0 && !root.vertical && root.mode !== "wallpapers") { leaveAnim.stop(); dip = 0; landing = false; opening = true; bulge = 1; landAnim.restart() } }
+            // closing: the opening the other way round, it goes wide and flat as it leaves
+            function leave() { if (Anim.squash > 0 && !root.vertical && root.mode !== "wallpapers") { landAnim.stop(); opening = true; landing = true; leaveAnim.restart() } }
+            ParallelAnimation {
+                id: leaveAnim
+                NumberAnimation { target: card; property: "bulge"; to: 1; duration: Anim.panelOut; easing.type: Anim.exit }
+                NumberAnimation { target: card; property: "dip"; to: 0; duration: Anim.panelOut; easing.type: Anim.exit }
+            }
+            function unland() { leaveAnim.stop(); landAnim.stop(); dip = 0; bulge = 0; landing = false; opening = false }
+            SequentialAnimation {
+                id: landAnim
+                // it comes out squashed: wide while it is still flat, pulled narrow while it grows
+                NumberAnimation { target: card; property: "bulge"; to: 0; duration: Anim.medium; easing.type: Anim.standard }
+                ScriptAction { script: card.opening = false }
+            }
             // along the edge: its place (inverted corners included), clear of the screen ends
             readonly property int alongPos: EdgeMap.place(PanelGeometry.launcher.along, (root.vertical ? height : width) + root.flare * 2,
                                                           root.vertical ? parent.height : parent.width, Properties.barInset) + root.flare
@@ -479,13 +522,13 @@ PanelWindow {
             color: "transparent"
 
             Behavior on height {
-                enabled: !card.skipHeightAnim
+                enabled: !card.skipHeightAnim && !card.landing
                 NumberAnimation { duration: Anim.medium; easing.type: Anim.standard }
             }
             // switching to / from wallpapers while open: the card widens / narrows
             // (opening straight into a mode starts at its width)
             Behavior on width {
-                enabled: !card.skipHeightAnim
+                enabled: !card.skipHeightAnim && !card.landing && !card.opening
                 NumberAnimation { duration: Anim.medium; easing.type: Anim.standard }
             }
 

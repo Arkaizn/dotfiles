@@ -266,6 +266,7 @@ PanelWindow {
                 item.sections = [leftSection, middle.centerLeftSection, middle.centerSection, middle.centerRightSection, rightSection]
                 item.barX = Qt.binding(() => barHover.point.position.x - petLane.x)
                 item.barHovered = Qt.binding(() => barHover.hovered)
+                item.screenName = Qt.binding(() => bar.screen?.name ?? "")
             }
         }
 

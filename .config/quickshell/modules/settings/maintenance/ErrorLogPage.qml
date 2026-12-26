@@ -114,7 +114,7 @@ ColumnLayout {
                 icon: ""
                 placeholderText: "service name"
                 text: page.unit
-                onTextEdited: page.unit = text
+                onTextEdited: page.unit = text.trim()
                 onAccepted: page.load()
             }
         }

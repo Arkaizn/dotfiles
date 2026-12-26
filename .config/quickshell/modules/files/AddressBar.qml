@@ -320,10 +320,7 @@ SearchField {
         visible: root.visible && root.activeFocus && root.offers.length > 0
         closePolicy: Popup.NoAutoClose
         background: PopoverBackground { backdrop: root.backdrop }
-        enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard }
-            NumberAnimation { property: "scale"; from: 0.96 * AppZoom.at(root); to: AppZoom.at(root); duration: Anim.fast; easing.type: Anim.standard }
-        }
+        enter: PopIn { rest: AppZoom.at(root) }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.instant } }
         contentItem: Column {
             spacing: Tokens.space.s1

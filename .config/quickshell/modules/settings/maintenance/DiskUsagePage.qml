@@ -105,7 +105,11 @@ ColumnLayout {
                     clearable: false
                     text: page.pathInput
                     onTextEdited: page.pathInput = text
-                    onAccepted: if (page.pathInput.startsWith("/")) page.scan(page.pathInput)
+                    onAccepted: {
+                        // spaces around it and a leading ~ are fine
+                        const p = page.pathInput.trim().replace(/^~(?=\/|$)/, page.home)
+                        if (p.startsWith("/")) page.scan(p)
+                    }
                 }
                 ActionButton {
                     icon: page.scanning ? "󰜺" : "󰑓"

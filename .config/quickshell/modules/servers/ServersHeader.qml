@@ -209,7 +209,7 @@ Item {
                     dimDisabled: false
                     opacity: wanted ? 1 : 0
                     visible: opacity > 0
-                    scale: pressed ? Properties.onPressedButtonScale : hovered ? Properties.onEnteredButtonScale : 1
+                    scale: pressed ? Anim.pressScale : hovered ? Properties.onEnteredButtonScale : 1
                     Behavior on opacity { enabled: root.ready; NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     onClicked: root.closeSearch()

@@ -120,7 +120,8 @@ Item {
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: rowTap; onTapped: root.launched(row.modelData.entry) }
 
-                    scale: rowTap.pressed ? Properties.onPressedButtonScale : 1
+                    transform: PressSquash { item: appRow; pressed: rowTap.pressed }
+                    scale: rowTap.pressed ? Anim.pressScale : 1
                     Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
 
                     Rectangle {

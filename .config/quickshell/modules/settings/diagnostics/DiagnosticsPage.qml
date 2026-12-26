@@ -72,7 +72,9 @@ ColumnLayout {
     function run(id) {
         const e = {}
         let argv = null, opts = { timeout: 60000 }
+        // a pasted URL or "host:port" is taken apart first (Valid.hostFrom)
         if (id === "diag-ping" || id === "diag-trace") {
+            host = Valid.hostFrom(host).host
             const h = Valid.host(host); if (h) e.host = h
             if (id === "diag-ping") { const c = Valid.intRange(count, 1, 50); if (c) e.count = c }
             if (Object.keys(e).length === 0) {
@@ -82,6 +84,9 @@ ColumnLayout {
                 opts.timeout = id === "diag-ping" ? (Number(count) + 5) * 1000 * 2 : 120000
             }
         } else if (id === "diag-port") {
+            const hp = Valid.hostFrom(portHost)
+            portHost = hp.host
+            if (hp.port !== "") port = hp.port
             const h = Valid.host(portHost); if (h) e.portHost = h
             const p = Valid.port(port); if (p) e.port = p
             if (Object.keys(e).length === 0) {

@@ -534,6 +534,7 @@ Item {
                 spacing: Tokens.space.s6
 
             Rectangle {
+                transform: PressSquash { item: sourcePill; pressed: root.canSwitch && sourceHover.pressed }
                 id: sourcePill
                 Layout.alignment: Qt.AlignLeft
                 // implicit size: the row lays it out to fit the icon + player name
@@ -657,7 +658,7 @@ Item {
                     cursorShape: root.canSwitch ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onEntered: if (root.canSwitch) sourcePill.scale = 1.05
                     onExited:  sourcePill.scale = 1.0
-                    onPressed: if (root.canSwitch) sourcePill.scale = Properties.onPressedButtonScale
+                    onPressed: if (root.canSwitch) sourcePill.scale = Anim.pressScale
                     onReleased: sourcePill.scale = containsMouse && root.canSwitch ? 1.05 : 1.0
                     onCanceled: sourcePill.scale = 1.0
                     onClicked: m => {
@@ -669,6 +670,7 @@ Item {
 
             // jump to the player: its window (and in a browser the playing tab)
             Rectangle {
+                transform: PressSquash { item: jumpBtn; pressed: jumpHover.pressed }
                 id: jumpBtn
                 visible: root.player !== null && !root.player.remote
                 implicitWidth: 26; implicitHeight: 26
@@ -697,7 +699,7 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onEntered: jumpBtn.scale = 1.1
                     onExited:  jumpBtn.scale = 1.0
-                    onPressed: jumpBtn.scale = Properties.onPressedButtonScale
+                    onPressed: jumpBtn.scale = Anim.pressScale
                     onReleased: jumpBtn.scale = containsMouse ? 1.1 : 1.0
                     onCanceled: jumpBtn.scale = 1.0
                     onClicked: root.jumpToPlayer()
@@ -745,6 +747,8 @@ Item {
 
                 // ── Shuffle ──────────────────────────────────────────────────
                 Rectangle {
+                    id: pressFace
+                    transform: PressSquash { item: pressFace; pressed: shuffleHover.pressed }
                     visible: root.showShuffle
                     width: 34
                     height: 34
@@ -775,7 +779,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: {
@@ -786,6 +790,8 @@ Item {
 
                 // ── Previous ─────────────────────────────────────────────────
                 Rectangle {
+                    id: pressFace2
+                    transform: PressSquash { item: pressFace2; pressed: prevHover.pressed }
                     visible: root.showPrev
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(prevHover.containsMouse ? 0.28 : 0.18)
@@ -813,7 +819,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: if (root.player && root.player.canGoPrevious) root.player.previous()
@@ -822,6 +828,7 @@ Item {
 
                 // ── Back 10 s (no previous) ──────────────────────────────────
                 Rectangle {
+                    transform: PressSquash { item: skipBack; pressed: skipBackHover.pressed }
                     id: skipBack
                     visible: root.showBack
                     width: 34; height: 34; radius: Tokens.radius.md
@@ -849,7 +856,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: root.skipBy(-10)
@@ -859,6 +866,8 @@ Item {
 
                 // ── Play / Pause ─────────────────────────────────────────────
                 Rectangle {
+                    id: pressFace3
+                    transform: PressSquash { item: pressFace3; pressed: playHover.pressed }
                     visible: root.showPlay
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(playHover.containsMouse ? 0.28 : 0.18)
@@ -889,7 +898,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: {
@@ -902,6 +911,8 @@ Item {
 
                 // ── Next ─────────────────────────────────────────────────────
                 Rectangle {
+                    id: pressFace4
+                    transform: PressSquash { item: pressFace4; pressed: nextHover.pressed }
                     visible: root.showNext
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(nextHover.containsMouse ? 0.28 : 0.18)
@@ -929,7 +940,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: if (root.player && root.player.canGoNext) root.player.next()
@@ -938,6 +949,7 @@ Item {
 
                 // ── Forward 10 s (no next) ───────────────────────────────────
                 Rectangle {
+                    transform: PressSquash { item: skipFwd; pressed: skipFwdHover.pressed }
                     id: skipFwd
                     visible: root.showFwd
                     width: 34; height: 34; radius: Tokens.radius.md
@@ -965,7 +977,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: root.skipBy(10)
@@ -976,6 +988,8 @@ Item {
                 // ── Repeat ───────────────────────────────────────────────────
                 // Cycles: MprisLoopState.None → All → Track → None
                 Rectangle {
+                    id: pressFace5
+                    transform: PressSquash { item: pressFace5; pressed: repeatHover.pressed }
                     visible: root.showLoop
                     width: 34; height: 34; radius: Tokens.radius.md
                     border.color: Colors.line(repeatHover.containsMouse ? 0.28 : 0.18)
@@ -1014,7 +1028,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onEntered: parent.scale = 1.1
                         onExited:  parent.scale = 1.0
-                        onPressed: parent.scale = Properties.onPressedButtonScale
+                        onPressed: parent.scale = Anim.pressScale
                         onReleased: parent.scale = containsMouse ? 1.1 : 1.0
                         onCanceled: parent.scale = 1.0
                         onClicked: {

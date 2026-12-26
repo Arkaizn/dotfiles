@@ -9,7 +9,7 @@ import "lib/FmProgress.js" as FmProgress
 // the backend (progress, pause, cancel), the questions they ask (conflicts,
 // errors — the window used last shows them), undo / redo, the clipboard.
 //
-//   run(op, args, label, then) · mount(volume, name, then) · unmount(uri, name, eject) · connect(uri, then, cred, remember)
+//   run(op, args, label, then) · mount(volume, name, then) · unmount(uri, name, eject) · connect(uri, then, cred, remember, card)
 //   extract(path, dest, then) · compress(paths, dest, name, format, password, then)
 //   copy(sources, dest, mode)   mode: copy | move | link | auto (a move on the same drive)       trash(paths) · remove(paths) (for good)
 //   rename(path, name, cb) · mkdir(dir, name, cb) · newfile(dir, name, template, cb)
@@ -182,9 +182,11 @@ Scope {
     function mount(volume, name, then) { _start("mount", { volume: volume }, "Opening " + name, then) }
     function unmount(uri, name, eject) { _start("unmount", { uri: uri, eject: eject === true }, (eject ? "Ejecting " : "Unmounting ") + name, null) }
     // cred: a saved login's id (FilesApp.logins) — the backend answers the server with it
-    function connect(uri, then, cred, remember) {
+    // card: { user, realm } signs in to a domain share with the smartcard (the PIN is asked for: PasswordDialog)
+    function connect(uri, then, cred, remember, card) {
         const args = { uri: uri }
-        if (cred) { args.cred = cred; args.remember = remember === true }
+        if (card) { args.smartcard = true; args.user = card.user ?? ""; args.realm = card.realm ?? "" }
+        else if (cred) { args.cred = cred; args.remember = remember === true }
         return _start("connect", args, "Connecting to " + uri.replace(/^[a-z]+:\/\//, ""), then)
     }
     function extract(path, dest, then) {

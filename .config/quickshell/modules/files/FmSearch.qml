@@ -7,7 +7,8 @@ import "lib/FmPath.js" as FmPath
 // "search" streams them in, each one put in its place as it comes, so the rows are
 // in order also while it runs (a better match found later goes above; the view's
 // cursor and the selection stay on their item): best match first (relevance; the
-// backend ranks hidden matches last) unless sorted by a column. An item's `key` is
+// backend's rank: the kind of match, then the nearest, hidden ones mixed in) unless
+// sorted by a column. An item's `key` is
 // its path (names repeat across folders), `loc` the folder it's in, relative to the
 // searched one.
 //

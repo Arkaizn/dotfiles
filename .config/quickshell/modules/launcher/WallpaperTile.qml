@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Widgets
 import qs.services
+import qs.components
 
 // A single wallpaper thumbnail tile: disk-cached preview image, hover
 // zoom/overlay with filename, selection border, and an "Applying…" state.
@@ -45,7 +46,8 @@ Item {
         height: parent.height - 8
         radius: Tokens.radius.lg
         color: Colors.surfaceWell
-        scale: tileArea.pressed ? Properties.onPressedButtonScale : tileArea.containsMouse ? 1.06 : 1.0
+        transform: PressSquash { item: tile; pressed: tileArea.pressed }
+        scale: tileArea.pressed ? Anim.pressScale : tileArea.containsMouse ? 1.06 : 1.0
         Behavior on scale { NumberAnimation { duration: Anim.fast; easing.type: Anim.standard } }
 
         Image {

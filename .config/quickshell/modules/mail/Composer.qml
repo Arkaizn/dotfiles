@@ -414,7 +414,7 @@ Modal {
                         Text { text: I.clip; color: Colors.fade(0.5); font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily }
                         Text { Layout.maximumWidth: 220; text: modelData.split("/").pop(); color: Colors.fade(0.85)
                                font.pixelSize: Tokens.font.caption; font.family: Properties.fontFamily; elide: Text.ElideMiddle }
-                        IconButton { implicitWidth: 20; implicitHeight: 20; iconSize: 10; icon: I.close; tooltip: "Remove"
+                        IconButton { implicitWidth: 20; implicitHeight: 20; hitMargin: Tokens.space.s4; iconSize: 10; icon: I.close; tooltip: "Remove"
                                      onClicked: root.attachments = root.attachments.filter((_, i) => i !== index) }
                     }
                 }

@@ -67,7 +67,7 @@ Pressable {
 
     // the whole button answers the pointer, capped for wide buttons (as ActionButton)
     scale: !interactive || busy ? 1
-         : pressed ? Properties.onPressedButtonScale
+         : pressed ? Anim.pressScale
          : hovered ? 1 + Math.min((Properties.onEnteredButtonScale - 1) * 0.4, 8 / Math.max(1, width)) : 1
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 

@@ -76,7 +76,7 @@ Item {
             NumberAnimation { target: flashRect; property: "opacity"; to: 0.35; duration: Anim.medium }
             NumberAnimation { target: flashRect; property: "opacity"; to: 1; duration: Anim.medium }
             PauseAnimation { duration: 500 }
-            NumberAnimation { target: flashRect; property: "opacity"; to: 0; duration: 900; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: flashRect; property: "opacity"; to: 0; duration: Anim.ms(900); easing.type: Anim.loop }
         }
     }
 

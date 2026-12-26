@@ -6,7 +6,8 @@ import qs.components
 
 // One Claude Code session in the overview: state mark, name, where it runs
 // (Claude app / Terminal / …), folder; on the right its state and when it
-// started / finished, and "Open folder".
+// started / finished, "Open folder", and for an idle one "Hide" (it comes
+// back when it works again; Agents.hide).
 Item {
     id: row
     property var agent: ({})
@@ -121,6 +122,21 @@ Item {
                    : "Open " + AgentsLib.shortPath(row.agent.cwd, Agents.home) + " in Files"
             interactive: (row.agent.cwd ?? "") !== ""
             onClicked: Agents.openFolder(row.agent.cwd)
+        }
+
+        // the slot stays on every row, so the buttons line up; the ✕ only on idle ones
+        Item {
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: hideButton.implicitWidth
+            implicitHeight: hideButton.implicitHeight
+            Layout.minimumWidth: implicitWidth
+            IconButton {
+                id: hideButton
+                visible: row.status === "idle"
+                icon: "󰅖"
+                tooltip: "Hide from the list (back when it works again)"
+                onClicked: Agents.hide(row.agent.key ?? "")
+            }
         }
     }
 }

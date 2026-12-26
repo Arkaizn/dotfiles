@@ -14,6 +14,7 @@ Item {
     required property bool dir
     required property string type
     required property bool hidden
+    property bool dimHidden: true         // false: hidden ones look like the rest (search results with "Show hidden" on)
     required property bool link
     required property bool exec
     required property bool broken
@@ -61,7 +62,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 2 * Tokens.space.s6
         spacing: Tokens.space.s4
-        opacity: tile.faded ? Tokens.alpha.dragged : tile.offline ? 0.45 : tile.hidden ? 0.6 : 1
+        opacity: tile.faded ? Tokens.alpha.dragged : tile.offline ? 0.45 : tile.hidden && tile.dimHidden ? 0.6 : 1
         Behavior on opacity { NumberAnimation { duration: Anim.normal } }
 
         Item {

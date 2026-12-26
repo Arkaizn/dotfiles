@@ -177,7 +177,7 @@ ColumnLayout {
                  : page.attention === 0 ? Colors.green : page.levels.includes("error") ? Colors.red : Colors.yellow
             font.pixelSize: Tokens.font.title
             font.family: Properties.fontFamily
-            Behavior on color { ColorAnimation { duration: 250 } }
+            Behavior on color { ColorAnimation { duration: Anim.medium } }
             // spin while checking, back upright when done
             RotationAnimation on rotation {
                 running: page.busy && page.attention === 0
@@ -244,14 +244,14 @@ ColumnLayout {
                 color: alert ? Qt.tint(Colors.card, Qt.rgba(accent.r, accent.g, accent.b, 0.06)) : Colors.card
                 border.width: Properties.panelBorderWidth
                 border.color: hover.hovered ? Colors.fade(0.2) : alert ? Qt.rgba(accent.r, accent.g, accent.b, 0.3) : Properties.cardBorder
-                scale: tap.pressed ? Properties.onPressedButtonScale : hover.hovered ? 1.015 : 1
+                scale: tap.pressed ? Anim.pressScale : hover.hovered ? 1.015 : 1
                 Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                 Behavior on color { ColorAnimation { duration: Anim.slow } }
                 Behavior on border.color { ColorAnimation { duration: Anim.normal } }
 
                 // entrance: fade + rise, staggered by position
                 opacity: 0
-                transform: Translate { id: rise; y: 16 }
+                transform: [ Translate { id: rise; y: 16 }, PressSquash { item: tile; pressed: tap.pressed } ]
                 function enter() { entrance.restart() }
                 Component.onCompleted: enter()
                 Connections { target: page; function onWaveChanged() { tile.enter() } }
@@ -307,7 +307,7 @@ ColumnLayout {
                             implicitWidth: 8; implicitHeight: 8; radius: Tokens.radius.sm
                             color: tile.accent
                             visible: tile.st.level !== "info"
-                            Behavior on color { ColorAnimation { duration: 300 } }
+                            Behavior on color { ColorAnimation { duration: Anim.medium } }
                             SequentialAnimation on opacity {
                                 running: tile.st.level === "busy" && Anim.ambient
                                 loops: Animation.Infinite

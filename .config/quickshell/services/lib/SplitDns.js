@@ -280,7 +280,7 @@ function warnings(ctx) {
     if (on && ctx.dnsMode && ctx.dnsMode !== "systemd-resolved")
         out.push({ id: "mode", tone: "warn", text: "Routed domains need systemd-resolved; NetworkManager uses \"" + ctx.dnsMode + "\". Split DNS won't work." })
     if (on && ctx.globalDnsOn)
-        out.push({ id: "global", tone: "warn", text: "Global DNS is on (DNS tab): it overrides every connection's DNS, so this has no effect until it's off." })
+        out.push({ id: "global", tone: "warn", text: "Global DNS is on (DNS and names tab): it overrides every connection's DNS, so this has no effect until it's off." })
     if (!on && st.servers.length > 0 && st.neverDefault)
         out.push({ id: "unused", tone: "warn", text: "The tunnel's DNS isn't used for anything: add a domain, or choose All lookups." })
     if (on && st.servers.length === 0 && (ctx.peerDns ?? []).length === 0)

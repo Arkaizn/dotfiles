@@ -17,6 +17,18 @@ function ipv6(s) {
 }
 
 // a host name (RFC 1123 labels), IPv4 or IPv6
+// What someone pasted into a host field: "https://example.com:8443/path" → { host: "example.com",
+// port: "8443" }. Takes off spaces, a scheme, "user@", a path and a port (also "[::1]:22"); a bare
+// IPv6 address keeps its colons. Checking the result is still `host()`'s job.
+function hostFrom(s) {
+    s = String(s ?? "").trim().replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").replace(/[\/?#].*$/, "").replace(/^[^@\[\]]*@/, "")
+    let port = ""
+    let m = /^\[([^\]]*)\](?::(\d+))?$/.exec(s)
+    if (m) { s = m[1]; port = m[2] ?? "" }
+    else if ((m = /^([^:]*):(\d+)$/.exec(s))) { s = m[1]; port = m[2] }
+    return { host: s, port: port }
+}
+
 function host(s) {
     s = String(s ?? "").trim()
     if (s === "") return "enter a host"

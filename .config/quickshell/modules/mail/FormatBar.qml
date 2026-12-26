@@ -275,7 +275,7 @@ RowLayout {
             y: colorButton.height + 4
             padding: Tokens.space.s8
             background: PopoverBackground {}
-            enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard } }
+            enter: PopIn { rest: AppZoom.at(colorPopup.parent) }
             contentItem: Row {
                 spacing: Tokens.space.s6
                 Repeater {
@@ -317,7 +317,7 @@ RowLayout {
             width: 320
             padding: Tokens.space.s8
             background: PopoverBackground {}
-            enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard } }
+            enter: PopIn { rest: AppZoom.at(linkPopup.parent) }
             onClosed: root.editor.forceActiveFocus()
             contentItem: RowLayout {
                 spacing: Tokens.space.s6

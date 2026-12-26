@@ -1,12 +1,14 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.services
+import qs.components
 import "CalUtil.js" as U
 
 // One-line event: tinted pill with the calendar color, time + title.
 // `filled` = solid background (all-day / multi-day events).
 Rectangle {
     id: root
+    transform: PressSquash { item: root; pressed: hover.pressed; inside: true }
 
     required property var ev
     property var day: null

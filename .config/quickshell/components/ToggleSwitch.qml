@@ -16,6 +16,7 @@ Pressable {
     property bool checked: false
     signal toggled(bool value)
 
+    squash: false          // the knob stretches on its way, the track holds still
     implicitWidth: 44
     implicitHeight: 24
     accessibleRole: Accessible.CheckBox
@@ -69,6 +70,7 @@ Pressable {
     }
 
     Rectangle {
+        id: knob
         width: root.diamond ? 10 : parent.height - 8
         height: width
         radius: root.diamond || root.boxy ? 0 : width / 2
@@ -77,7 +79,28 @@ Pressable {
         x: root.diamond ? (root.checked ? root.width - width - 8 : 8) : root.checked ? root.width - width - 4 : 4
         color: root.boxy && root.checked ? Colors.accentText : root.checked ? Colors.ink : Colors.fade(root.diamond ? 0.42 : 0.55)
         scale: root.pressed ? 0.85 : 1
-        Behavior on x { NumberAnimation { duration: Anim.normal; easing.type: Anim.standard } }
+        // squash and stretch: the knob stretches on its way across and settles (not the turned diamond)
+        transform: Scale { id: knobStretch; origin.x: knob.width / 2; origin.y: knob.height / 2 }
+        Connections {
+            target: root
+            function onCheckedChanged() { if (Anim.squash > 0 && !root.diamond && root.visible) knobMove.restart() }
+        }
+        SequentialAnimation {
+            id: knobMove
+            ParallelAnimation {
+                NumberAnimation { target: knobStretch; property: "xScale"; to: 1 + 0.6 * Anim.squash; duration: Anim.squashMove * 0.45; easing.type: Anim.standard }
+                NumberAnimation { target: knobStretch; property: "yScale"; to: 1 - 0.3 * Anim.squash; duration: Anim.squashMove * 0.45; easing.type: Anim.standard }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: knobStretch; property: "xScale"; to: 1 - 0.1 * Anim.squash; duration: Anim.squashMove * 0.35; easing.type: Anim.loop }
+                NumberAnimation { target: knobStretch; property: "yScale"; to: 1 + 0.1 * Anim.squash; duration: Anim.squashMove * 0.35; easing.type: Anim.loop }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: knobStretch; property: "xScale"; to: 1; duration: Anim.squashMove * 0.2; easing.type: Anim.loop }
+                NumberAnimation { target: knobStretch; property: "yScale"; to: 1; duration: Anim.squashMove * 0.2; easing.type: Anim.loop }
+            }
+        }
+        Behavior on x { NumberAnimation { duration: Anim.squash > 0 ? Anim.squashMove : Anim.normal; easing.type: Anim.standard } }
         Behavior on color { ColorAnimation { duration: Anim.normal } }
         Behavior on scale { NumberAnimation { duration: Anim.fast } }
     }

@@ -49,7 +49,7 @@ Item {
                            : "Sorted by " + cell.modelData.label.toLowerCase() + ", turned round: click for the cards' order"
                     focusRadius: Tokens.radius.sm
                     onClicked: root.sortRequested(cell.modelData.key)
-                    scale: pressed ? Properties.onPressedButtonScale : 1
+                    scale: pressed ? Anim.pressScale : 1
                     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
                     Row {
                         id: row

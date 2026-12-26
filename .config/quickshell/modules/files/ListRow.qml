@@ -20,6 +20,7 @@ Rectangle {
     required property real mtime
     required property string type
     required property bool hidden
+    property bool dimHidden: true         // false: hidden ones look like the rest (search results with "Show hidden" on)
     required property bool link
     required property bool exec
     required property bool broken
@@ -82,7 +83,7 @@ Rectangle {
         anchors.leftMargin: Tokens.space.s10
         anchors.rightMargin: Tokens.space.s10
         spacing: Tokens.space.s10
-        opacity: row.faded ? Tokens.alpha.dragged : row.offline ? 0.45 : row.hidden ? 0.6 : 1
+        opacity: row.faded ? Tokens.alpha.dragged : row.offline ? 0.45 : row.hidden && row.dimHidden ? 0.6 : 1
         Behavior on opacity { NumberAnimation { duration: Anim.normal } }
 
         Item {

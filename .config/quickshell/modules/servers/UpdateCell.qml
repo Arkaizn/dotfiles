@@ -24,7 +24,7 @@ Pressable {
     Accessible.checkable: true
     Accessible.checked: checked
     tooltip: notesText.truncated || summaryText.truncated ? name + "\n" + summary + (notes ? "\n" + notes : "") : ""
-    scale: pressed ? Properties.onPressedButtonScale : 1
+    scale: pressed ? Anim.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
 
     Rectangle {

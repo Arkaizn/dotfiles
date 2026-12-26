@@ -138,6 +138,7 @@ Flickable {
                 // the account: its color, name, new mail; click folds it, right-click: its menu
                 Rectangle {
                     id: head
+                    transform: PressSquash { item: head; pressed: headMouse.pressed; inside: true }
                     Layout.fillWidth: true
                     Layout.topMargin: Tokens.space.s4
                     implicitHeight: 38
@@ -330,6 +331,7 @@ Flickable {
 
     component Entry: Rectangle {
         id: e
+        transform: PressSquash { item: e; pressed: eMouse.pressed; inside: true }
         property string v
         property string icon
         property string label

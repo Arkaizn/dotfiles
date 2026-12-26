@@ -73,10 +73,7 @@ Popup {
     readonly property real _room: parent ? parent.width / Math.max(scale, 0.01) - 8 : 460
     width: Math.max(210, Math.min(Math.ceil(_widest + _chrome), 460, _room))
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
-    enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast; easing.type: Anim.standard }
-        NumberAnimation { property: "scale"; from: 0.96 * AppZoom.at(root.parent); to: AppZoom.at(root.parent); duration: Anim.fast; easing.type: Anim.standard }
-    }
+    enter: PopIn { rest: AppZoom.at(root.parent) }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.instant } }
     // an item of the window to show blurred behind the menu (see PopoverBackground)
     property Item backdrop: null
@@ -107,6 +104,7 @@ Popup {
             model: root.entries
             Item {
                 id: entry
+                transform: PressSquash { item: entry; pressed: mouse.pressed && !entry.modelData.sep; inside: true }
                 required property var modelData
                 required property int index
                 readonly property bool lit: mouse.containsMouse || root.current === index

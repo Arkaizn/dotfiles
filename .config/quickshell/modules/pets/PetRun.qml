@@ -13,6 +13,11 @@ import qs.services.lib
 Item {
     id: lane
 
+    // this bar's screen (set by the Bar): where the pets are at home matters when they travel (Pets.home)
+    property string screenName: ""
+    onScreenNameChanged: Pets.addLane(screenName)
+    Component.onDestruction: Pets.dropLane(screenName)
+
     // the bar's groups of buttons (BarSection items), set by the Bar
     property var sections: []
     // as high as a button: whole screen pixels per art pixel
@@ -55,6 +60,7 @@ Item {
             def: modelData
             px: lane.px
             run: lane
+            screenName: lane.screenName
             ground: lane.width
             // feet on the buttons' bottom edge
             y: Math.round((lane.height + PanelGeometry.barButtonHeight) / 2) - height

@@ -86,7 +86,7 @@ Item {
         padding: Tokens.space.s12
         closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
         background: PopoverBackground {}
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast } NumberAnimation { property: "scale"; from: 0.95 * AppZoom.at(root); to: AppZoom.at(root); duration: Anim.normal; easing.type: Anim.standard } }
+        enter: PopIn { rest: AppZoom.at(pop.parent) }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.fast } }
         contentItem: MiniMonth {
             selected: root.day

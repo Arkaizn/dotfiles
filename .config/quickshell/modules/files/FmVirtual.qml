@@ -5,6 +5,8 @@ import "lib/FmSort.js" as FmSort
 // indexOf, pathOf, count, loading, error, signals loaded / changed):
 //   recent:   GTK's recently-used.xbel (newest first)
 //   starred:  the starred paths (FilesApp.starred), as they are now
+//   history:  the folders visited lately (FilesApp.visited), newest first; one on a
+//             server that isn't connected now comes dimmed, with its address (`uri`)
 //   trash:    every trash folder; `orig` / `deleted` per item, `loc` = where it was
 //   network:  what GVfs sees on the network (items carry `uri`; opening one connects)
 // An item's `key` is its path (its URI on the network). An item on a share that
@@ -16,6 +18,7 @@ Item {
 
     required property var backend
     property var starred: []              // paths (FilesApp.starred)
+    property var visited: []              // [{ p, t, u }] (FilesApp.visited)
     property string kind: ""
     readonly property string path: kind + ":"
     readonly property bool showHidden: true
@@ -57,7 +60,7 @@ Item {
     }
     function _fill(items) {
         // recent: newest first (as they come); the rest: like a folder
-        if (kind !== "recent") items.sort((a, b) => FmSort.compare(a, b, { by: sortBy, reverse: reverse, dirsFirst: dirsFirst }))
+        if (kind !== "recent" && kind !== "history") items.sort((a, b) => FmSort.compare(a, b, { by: sortBy, reverse: reverse, dirsFirst: dirsFirst }))
         _items = items
         list.clear()
         for (let i = 0; i < items.length; i += 1000) list.append(items.slice(i, i + 1000))
@@ -96,6 +99,22 @@ Item {
             backend.request("info", { paths: starred.slice(0, 1000) }, {
                 done: res => cb.done({ items: res.items.map((it, i) => it ? Object.assign(it, { path: root.starred[i],
                                                                                                loc: root.starred[i].replace(/\/[^/]*$/, "") || "/" }) : null) }),
+                error: cb.error
+            })
+        }
+        else if (kind === "history") {
+            // (the list as it is now: a visit while it loads doesn't shift the answers)
+            const vs = visited.slice(0, 200)
+            if (vs.length === 0) { cb.done({ items: [] }); return }
+            backend.request("info", { paths: vs.map(v => v.p) }, {
+                done: res => cb.done({ items: res.items.map((it, i) => {
+                    // where: the folder it is in (on a server: as its address)
+                    const v = vs[i], loc = (v.u ? v.u.replace(/\/+$/, "") : v.p).replace(/\/[^/]*$/, "") || "/"
+                    // (on a share that isn't answering it comes as {name, offline}: kept, dimmed)
+                    if (it) return it.dir || it.offline ? Object.assign(it, { path: v.p, loc: loc, dir: true }) : null
+                    // gone: kept only when it was on a server (connect again from here)
+                    return v.u ? { name: v.p.replace(/^.*\//, ""), path: v.p, uri: v.u, loc: loc, dir: true, offline: true } : null
+                }) }),
                 error: cb.error
             })
         }

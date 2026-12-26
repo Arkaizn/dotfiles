@@ -15,11 +15,13 @@ import "lib/FmAddress.js" as FmAddress
 // the top: just what's typed); × forgets one.
 // "Sign in as": the keyring's login for that server (or the server asks) — or another user,
 // or one of the logins saved in the keyring, also one saved for a different server (its
-// password is read by the backend, never here).
+// password is read by the backend, never here) — or, for a Windows domain share (smb://), a
+// smartcard: Kerberos gets a ticket from the card (its PIN is asked for next, unless a ticket
+// is still valid) and the share opens with that. Needs the server's name, not its IP.
 //   ConnectDialog { known: [{ uri, name }]; history: [uri]; logins: [{ id, user, domain, server, protocol }]
 //                   onConnect: (uri, keep, login) => …; onForget: uri => … }
 //   start(uri)   open it, the address filled in ("": empty) — "Connect as…" on a saved server
-//   login: null · { user, domain } · { cred, user, domain, remember }
+//   login: null · { user, domain } · { cred, user, domain, remember } · { smartcard: true, user, realm }
 Modal {
     id: root
 
@@ -31,7 +33,12 @@ Modal {
     property var logins: []
 
     // ── Sign in as ──
-    property string who: "auto"          // "auto" · "user" · a saved login's id
+    property string who: "auto"          // "auto" · "user" · "card" (smartcard) · a saved login's id
+    // a smartcard signs in to smb:// by the server's name; the realm is the server's domain unless typed
+    readonly property bool cardFits: scheme === "smb" || scheme === ""
+    readonly property bool hostIsIp: /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[")
+    readonly property string realmGuess: host.indexOf(".") > 0 && !hostIsIp ? host.slice(host.indexOf(".") + 1).toUpperCase() : ""
+    onCardFitsChanged: if (who === "card" && !cardFits) who = "auto"
     readonly property string scheme: (/^([a-z][a-z0-9+.-]*):\/\//i.exec(field.text.trim()) ?? ["", ""])[1].toLowerCase()
     readonly property string host: (/^[a-z][a-z0-9+.-]*:\/\/(?:[^@\/]*@)?([^\/:]+)/i.exec(field.text.trim()) ?? ["", ""])[1].toLowerCase()
     // the saved logins that fit the address: its kind of server (none typed yet: all), this server's first
@@ -42,7 +49,7 @@ Modal {
         return mine.concat(rest).slice(0, 8)
     }
     readonly property var chosen: logins.find(l => l.id === who) ?? null
-    onFittingChanged: if (who !== "auto" && who !== "user" && !fitting.some(l => l.id === who)) who = "auto"
+    onFittingChanged: if (who !== "auto" && who !== "user" && who !== "card" && !fitting.some(l => l.id === who)) who = "auto"
     function loginText(l) { return l.user + (l.domain ? "  ·  " + l.domain : "") + "  —  " + l.server }
 
     // the history first (newest first), then saved servers not in it
@@ -60,6 +67,7 @@ Modal {
 
     readonly property bool valid: /^(smb|sftp|ssh|ftp|ftps|dav|davs|nfs|afp):\/\/[^\s]+$/i.test(field.text.trim())
     readonly property bool ready: (valid || picked >= 0) && (who !== "user" || userField.text.trim() !== "")
+                                  && (who !== "card" || (cardUser.text.trim() !== "" && !hostIsIp))
     function start(uri) {
         open()
         field.text = uri ?? ""
@@ -69,14 +77,21 @@ Modal {
         who = field.text !== "" ? "user" : "auto"
         userField.text = u.user
         domainField.text = u.domain
+        cardUser.text = ""
+        cardRealm.text = ""
         remember.checked = true
         Qt.callLater(() => (field.text === "" ? field : userField).forceActiveFocus())
     }
     function go() {
         if (picked >= 0 && offers[picked]) field.text = offers[picked]
-        if (!ready || !valid) { if (who === "user" && userField.text.trim() === "") userField.forceActiveFocus(); return }
+        if (!ready || !valid) {
+            if (who === "user" && userField.text.trim() === "") userField.forceActiveFocus()
+            else if (who === "card" && cardUser.text.trim() === "") cardUser.forceActiveFocus()
+            return
+        }
         const l = chosen
-        const login = who === "user" ? { user: userField.text.trim(), domain: domainField.text.trim() }
+        const login = who === "card" ? { smartcard: true, user: cardUser.text.trim(), realm: cardRealm.text.trim() || realmGuess }
+                    : who === "user" ? { user: userField.text.trim(), domain: domainField.text.trim() }
                     : l ? { cred: l.id, user: l.user, domain: l.domain, remember: remember.checked } : null
         close()
         connect(field.text.trim(), keep.checked, login)
@@ -188,6 +203,11 @@ Modal {
                     icon: "󰀄"; text: "Another user"; checked: root.who === "user"
                     onClicked: { root.who = "user"; userField.forceActiveFocus() }
                 }
+                FilterChip {
+                    visible: root.cardFits
+                    icon: "\u{F10BD}"; text: "Smartcard"; checked: root.who === "card"
+                    onClicked: { root.who = "card"; cardUser.forceActiveFocus() }
+                }
                 Repeater {
                     model: root.fitting
                     FilterChip {
@@ -212,9 +232,29 @@ Modal {
                     onAccepted: root.go()
                 }
             }
+            RowLayout {
+                visible: root.who === "card"
+                Layout.fillWidth: true
+                spacing: Tokens.space.s8
+                SearchField { id: cardUser; Layout.fillWidth: true; icon: "󰀄"; placeholderText: "Domain user"; onAccepted: root.go() }
+                SearchField {
+                    id: cardRealm
+                    Layout.fillWidth: true
+                    icon: "󰒍"; placeholderText: root.realmGuess !== "" ? root.realmGuess : "Domain (DOMAIN.LOCAL)"
+                    onAccepted: root.go()
+                }
+            }
+            Banner {
+                visible: root.who === "card" && root.hostIsIp
+                Layout.fillWidth: true
+                tone: "warn"
+                text: "Use the server's name, not its IP address: with an IP the server falls back to NTLM, which can't use a smartcard."
+            }
             Text {
                 Layout.fillWidth: true
-                text: root.who === "auto" ? "The login your keyring has for this server is used; without one the server asks."
+                text: root.who === "card" ? "Signs in with the smartcard in the reader (Kerberos). The card's PIN is asked for next, unless a ticket is still valid; it is never saved."
+                                            + (cardRealm.text.trim() === "" && root.realmGuess !== "" ? " Domain: " + root.realmGuess + " (from the server's name)." : "")
+                    : root.who === "auto" ? "The login your keyring has for this server is used; without one the server asks."
                     : root.who === "user" ? "Connects as this user, next to any other connection to the server. The password is asked for unless the keyring has this user's."
                     : root.chosen && root.chosen.server.toLowerCase() === root.host ? "This server's saved login."
                     : "Signs in with the user and password saved for " + (root.chosen?.server ?? "another server") + ". The password stays in the keyring."

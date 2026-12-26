@@ -16,6 +16,7 @@ Item {
     readonly property bool _custom: surfaceOpen !== null && surfaceOpen.custom
 
     signal exitFinished()
+    signal exitStarted()      // the exit begins (for a squash that goes with it)
 
     function _offset() {
         var d = root.distance > 0
@@ -52,6 +53,7 @@ Item {
     }
 
     function exit() {
+        exitStarted()
         enterGroup.stop()
         target.clip = true
         if (root._custom) { surfaceOpen.play(false); return }   // → exitFinished from its finished()

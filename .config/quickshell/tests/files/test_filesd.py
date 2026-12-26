@@ -478,6 +478,7 @@ class FilesdTest(unittest.TestCase):
         by = {i["name"]: i for i in items}
         self.assertGreater(by["docu.txt"]["score"], by["my documents.md"]["score"])        # whole name beats inside
         self.assertGreater(by["Documents.txt"]["score"], by["documents"]["score"])         # nearer beats deeper
+        self.assertGreater(by["documents"]["score"], by["my documents.md"]["score"])       # the kind of match beats nearer
         self.assertEqual(by["documents"]["loc"], "Projects/deep")
         self.assertEqual(by["docu.txt"]["loc"], "")
         items, _ = self.b.call("search", path=self.d, query="docu", hidden=True)
@@ -494,8 +495,8 @@ class FilesdTest(unittest.TestCase):
         self.assertEqual(items, [])
 
     def test_search_hidden(self):
-        # spec 002: hidden names always match, hidden folders are walked into only with hidden,
-        # and an undotted query ranks every hidden match below the rest
+        # spec 002: hidden names always match, hidden folders are walked into only with hidden;
+        # spec 012: hidden matches rank by the same steps as the rest (after a normal one on a tie)
         for d in ("VM", "vmware", ".vmware", os.path.join(".cache", "vmware")):
             os.makedirs(os.path.join(self.d, d))
 
@@ -509,8 +510,11 @@ class FilesdTest(unittest.TestCase):
         items, _ = self.b.call("search", path=self.d, query="vm", hidden=True)
         self.assertEqual(ranked(items), ["VM", "vmware", ".vmware", ".cache/vmware"])
         self.assertTrue(all(i["hidden"] for i in items if i["path"].startswith(os.path.join(self.d, "."))))
-        hid = [i["score"] for i in items if i["hidden"]]
-        self.assertLess(max(hid), min(i["score"] for i in items if not i["hidden"]))
+        # hidden ones are mixed in: a hidden whole-name match is above a normal name that only starts with it
+        os.makedirs(os.path.join(self.d, ".vm"))
+        items, _ = self.b.call("search", path=self.d, query="vm")
+        self.assertEqual(ranked(items), ["VM", ".vm", "vmware", ".vmware"])
+        os.rmdir(os.path.join(self.d, ".vm"))
         items, _ = self.b.call("search", path=self.d, query=".vm")
         self.assertEqual(ranked(items)[0], ".vmware")
         self.assertNotIn("VM", [i["name"] for i in items])
@@ -961,6 +965,59 @@ class SearchStreamTest(unittest.TestCase):
             shutil.rmtree(home)
 
 
+class SearchRankTest(unittest.TestCase):
+    """spec 012: the kind of match first, then the nearest, then normal before hidden"""
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="filesd-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.home)
+
+    def ranked(self, query, **opts):
+        from filesd import search
+        got = []
+        search.run(self.home, query, dict({"depth": 64}, **opts), lambda: False, got.extend)
+        got.sort(key=lambda i: (-i["score"], i["name"]))
+        return [os.path.relpath(i["path"], self.home) for i in got]
+
+    def test_vmware_example(self):
+        # the owner's case (home, "vmware"): VMware, then .vmware; scattered letters never above it
+        for d in ("VMware", ".vmware", "multi-view no layer compact vk virt", "VM lab VMware", "xvmwarex",
+                  os.path.join("sub", "vmware-tools"), os.path.join("a", "b", "c", "vmware"),
+                  os.path.join(".cache", "x", "vmware"), "vm_wa_re"):
+            os.makedirs(os.path.join(self.home, d))
+        self.assertEqual(self.ranked("vmware"),
+                         ["VMware", ".vmware", "a/b/c/vmware", "sub/vmware-tools", "VM lab VMware", "xvmwarex", "vm_wa_re"])
+        # with hidden folders walked: the hidden whole-name match deep down ranks with the whole names
+        self.assertEqual(self.ranked("vmware", hidden=True),
+                         ["VMware", ".vmware", ".cache/x/vmware", "a/b/c/vmware", "sub/vmware-tools", "VM lab VMware",
+                          "xvmwarex", "vm_wa_re"])
+        # the dot typed: dot names as written, first
+        self.assertEqual(self.ranked(".vm")[0], ".vmware")
+        self.assertNotIn("VMware", self.ranked(".vm"))
+
+    def test_loose_needs_letters_close_together(self):
+        from filesd import search
+        w = search.words_of("vmware")
+        self.assertEqual(search.score("multi-view no layer compact vk virt", w), 0)
+        self.assertGreater(search.score("vm_wa_re", w), 0)
+        self.assertGreater(search.score("Documents.txt", search.words_of("dcmnts")), 0)
+        self.assertLess(search.score("vm_wa_re", w), search.score("xvmwarex", w))
+
+    def test_a_folder_is_never_split(self):
+        # the first match alone, ahead of the rest of its folder, showed for a moment as the only result
+        from filesd import search
+        for n in (".vscode", ".var", "Videos", "VM", "vault"):
+            os.makedirs(os.path.join(self.home, n))
+        for i in range(20):
+            os.makedirs(os.path.join(self.home, "sub%02d" % i, "v%d" % i))
+        got = []
+        search.run(self.home, "v", {"depth": 64}, lambda: False, got.append)
+        self.assertEqual(sorted(i["name"] for i in got[0]), [".var", ".vscode", "VM", "Videos", "vault"])
+        first = sorted(got[0], key=lambda i: (-i["score"], i["name"]))
+        self.assertFalse(first[0]["name"].startswith("."))
+
+
 class SearchScoreTest(unittest.TestCase):
     def test_leading_dot(self):
         from filesd import search
@@ -973,6 +1030,176 @@ class SearchScoreTest(unittest.TestCase):
         self.assertEqual(search.score("VM", dot), 0)
         self.assertGreater(search.score("disk.vmdk", dot), 0)
         self.assertEqual(search.score(".", search.words_of(".")), 100)
+
+
+class SmartcardTest(unittest.TestCase):
+    """spec 013: a domain share with a smartcard. kinit and klist are stand-ins on a closed PATH
+    (the real ones, a real card or a real domain are never touched): the PIN reaches kinit on
+    its stdin only, a valid ticket is used without asking, a wrong PIN is never tried twice"""
+    PIN = "4711-test-pin"
+    URI = "smb://fileserver.domain.test/share"
+    tearDown = FilesdTest.tearDown
+    run_job = FilesdTest.run_job
+    read = FilesdTest.read
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="filesd-test-")
+        self.d = os.path.join(self.home, "d")
+        os.makedirs(self.d)
+        self.bin = os.path.join(self.home, "bin")
+        self.k = os.path.join(self.home, "krb")
+        os.makedirs(self.bin)
+        os.makedirs(self.k)
+        self.script("kinit", """#!/bin/sh
+K='%s'
+printf '%%s\\n' "$*" >> "$K/argv"
+IFS= read -r pin
+printf '%%s' "$pin" > "$K/stdin"
+if IFS= read -r more; then echo second >> "$K/argv"; fi
+tr '\\0' '\\n' < /proc/$$/environ > "$K/environ"
+case "$(cat "$K/mode" 2>/dev/null)" in
+  ok) for last; do :; done; printf '%%s' "$last" > "$K/ticket"; exit 0 ;;
+  wrongpin) echo "kinit: Preauthentication failed: PKCS11 error: CKR_PIN_INCORRECT while getting initial credentials" >&2; exit 1 ;;
+  nocard) echo "kinit: Pre-authentication failed: No pkinit_identities supplied or token not present while getting initial credentials" >&2; exit 1 ;;
+  clock) echo "kinit: Clock skew too great while getting initial credentials" >&2; exit 1 ;;
+  nokdc) echo "kinit: Cannot find KDC for realm \\"DOMAIN.TEST\\" while getting initial credentials" >&2; exit 1 ;;
+  *) echo "kinit: something else" >&2; exit 1 ;;
+esac
+""" % self.k)
+        self.script("klist", """#!/bin/sh
+K='%s'
+[ -f "$K/ticket" ] || { echo "klist: No credentials cache found" >&2; exit 1; }
+[ "$1" = -s ] && exit 0
+echo "Ticket cache: FILE:/nowhere"
+echo "Default principal: $(cat "$K/ticket")"
+""" % self.k)
+        self.module = os.path.join(self.home, "opensc-pkcs11.so")
+        open(self.module, "w").close()
+        Backend.later = []
+        self.b = Backend(self.home, {"PATH": self.bin + ":/usr/bin:/bin", "FILESD_TEST_PKCS11": self.module})
+
+    def script(self, name, text):
+        with open(os.path.join(self.bin, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(self.bin, name), 0o755)
+
+    def mode(self, m):
+        with open(os.path.join(self.k, "mode"), "w") as f:
+            f.write(m)
+
+    def kfile(self, name):
+        try:
+            return self.read(self.k, name)
+        except OSError:
+            return ""
+
+    def connect(self, answers=(), **more):
+        args = dict({"uri": self.URI, "smartcard": True, "user": "admin", "realm": "domain.test"}, **more)
+        return self.run_job("connect", answers, **args)
+
+    def test_pin_goes_to_kinit_on_stdin_only(self):
+        self.mode("ok")
+        _, asks, r = self.connect([{"action": "ok", "password": self.PIN}])
+        self.assertEqual(len(asks), 1, asks)
+        self.assertEqual((asks[0]["kind"], asks[0]["pin"], asks[0]["canSave"], asks[0]["needUser"]), ("password", True, False, False))
+        self.assertIn("admin@DOMAIN.TEST", asks[0]["message"])
+        self.assertEqual(self.kfile("stdin"), self.PIN)
+        argv = self.kfile("argv")
+        self.assertEqual(argv.strip(), "-X X509_user_identity=PKCS11:%s -- admin@DOMAIN.TEST" % self.module)
+        self.assertNotIn(self.PIN, argv)
+        self.assertNotIn(self.PIN, self.kfile("environ"))
+        self.assertNotIn(self.PIN, json.dumps(asks) + json.dumps(r))
+        # the ticket is there; the mount itself can't work here (no GVfs in the test backend)
+        self.assertEqual(self.kfile("ticket"), "admin@DOMAIN.TEST")
+        self.assertEqual(r["type"], "error", r)
+        # nothing of the PIN on disk in the backend's folders
+        for root, _, files in os.walk(self.home):
+            for n in files:
+                if os.path.join(root, n) != os.path.join(self.k, "stdin"):
+                    with open(os.path.join(root, n), "rb") as f:
+                        self.assertNotIn(self.PIN.encode(), f.read(), n)
+
+    def test_valid_ticket_is_used_without_asking(self):
+        with open(os.path.join(self.k, "ticket"), "w") as f:
+            f.write("Admin@DOMAIN.TEST")
+        _, asks, r = self.connect()
+        self.assertEqual(asks, [])
+        self.assertEqual(self.kfile("argv"), "")            # kinit never ran
+        self.assertEqual(r["type"], "error", r)             # (only the mount, which can't work here)
+        # another user's ticket doesn't count: the PIN is asked for
+        with open(os.path.join(self.k, "ticket"), "w") as f:
+            f.write("someone@DOMAIN.TEST")
+        _, asks, r = self.connect()
+        self.assertEqual(len(asks), 1)
+        self.assertEqual(r["code"], "cancelled", r)
+
+    def test_wrong_pin_is_asked_again_never_retried(self):
+        self.mode("wrongpin")
+        _, asks, r = self.connect([{"action": "ok", "password": "0000"}])       # the second ask is cancelled
+        self.assertEqual(len(asks), 2, asks)
+        self.assertIn("Wrong PIN", asks[1]["message"])
+        self.assertEqual(r["code"], "cancelled", r)
+        self.assertEqual(len(self.kfile("argv").splitlines()), 1)               # one PIN, one try
+        self.assertEqual(self.kfile("ticket"), "")
+
+    def test_errors_are_said_plainly(self):
+        for mode, code, word in (("nocard", "nocard", "No smartcard"), ("clock", "clock", "clock"), ("nokdc", "setup", "krb5.conf"),
+                                 ("other", "io", "something else")):
+            self.mode(mode)
+            _, asks, r = self.connect([{"action": "ok", "password": self.PIN}])
+            self.assertEqual((len(asks), r["type"], r["code"]), (1, "error", code), r)
+            self.assertIn(word, r["error"])
+            self.assertNotIn(self.PIN, r["error"])
+        # an empty PIN is asked for again without running kinit
+        n = len(self.kfile("argv").splitlines())
+        _, asks, r = self.connect([{"action": "ok", "password": ""}])
+        self.assertEqual((len(asks), r["code"]), (2, "cancelled"))
+        self.assertEqual(len(self.kfile("argv").splitlines()), n)
+
+    def test_needs_the_name_not_the_ip(self):
+        for uri in ("smb://192.168.1.20/share", "smb://[fe80::1]/share", "smb://admin@10.0.0.5/share"):
+            _, asks, r = self.connect(uri=uri)
+            self.assertEqual((asks, r["type"], r["code"]), ([], "error", "invalid"), r)
+            self.assertIn("name, not its IP", r["error"])
+        _, asks, r = self.connect(uri="sftp://fileserver.domain.test/x")
+        self.assertEqual((asks, r["code"]), ([], "invalid"))
+        _, asks, r = self.connect(user="-X evil")
+        self.assertEqual((asks, r["code"]), ([], "invalid"))
+        self.assertEqual(self.kfile("argv"), "")
+
+    def test_without_opensc(self):
+        os.remove(self.module)
+        self.mode("ok")
+        _, asks, r = self.connect([{"action": "ok", "password": self.PIN}])
+        self.assertEqual((r["type"], r["code"]), ("error", "unsupported"), r)
+        self.assertIn("OpenSC", r["error"])
+        self.assertEqual(self.kfile("argv"), "")
+
+    def test_password_login_is_untouched(self):
+        # without smartcard: true nothing of this runs
+        _, asks, r = self.run_job("connect", uri=self.URI)
+        self.assertEqual(self.kfile("argv"), "")
+        self.assertFalse(any(a.get("pin") for a in asks))
+
+
+class KerberosTest(unittest.TestCase):
+    def test_pieces(self):
+        from filesd import kerberos
+        from filesd.proto import Fail
+        self.assertEqual(kerberos.principal_of("admin", "domain.local"), "admin@DOMAIN.LOCAL")
+        self.assertEqual(kerberos.principal_of("admin@domain.local"), "admin@DOMAIN.LOCAL")
+        self.assertEqual(kerberos.principal_of(" admin "), "admin")
+        for bad in ("", "-x", "a b", "a@b@c", "a;rm", "x" * 300):
+            with self.assertRaises(Fail):
+                kerberos.principal_of(bad)
+        self.assertTrue(kerberos.covers("Admin@DOMAIN.LOCAL", "admin@DOMAIN.LOCAL"))
+        self.assertTrue(kerberos.covers("admin@DOMAIN.LOCAL", "admin"))
+        self.assertFalse(kerberos.covers("admin@OTHER.LOCAL", "admin@DOMAIN.LOCAL"))
+        self.assertFalse(kerberos.covers("", "admin"))
+        self.assertEqual(kerberos.check_uri("smb://fs.domain.local/share"), "fs.domain.local")
+        self.assertEqual(kerberos.explain("kinit: Preauthentication failed while getting initial credentials")[1], "denied")
+        self.assertEqual(kerberos.explain("PKCS11 error: CKR_PIN_LOCKED")[1], "locked")
+        self.assertEqual(kerberos.explain("")[1], "io")
 
 
 class LoginsTest(unittest.TestCase):

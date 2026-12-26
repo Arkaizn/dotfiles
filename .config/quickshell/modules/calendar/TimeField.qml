@@ -74,7 +74,7 @@ Item {
         closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
         onOpened: view.positionViewAtIndex(Math.round(root.minutes / 15), ListView.Center)
         background: PopoverBackground {}
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Anim.fast } }
+        enter: PopIn { rest: AppZoom.at(list.parent) }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Anim.fast } }
 
         ListView {

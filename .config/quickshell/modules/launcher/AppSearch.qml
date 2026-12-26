@@ -319,7 +319,9 @@ ColumnLayout {
             Item {
                 id: recCell
                 required property var modelData
-                width: 96
+                // always four beside each other (two rows of four): a few pixels more or less width
+                // (the card's squash) must not move an app to the other row
+                width: Math.max(72, Math.floor((recommendedFlow.width - recommendedFlow.spacing * 3) / 4))
                 height: 72
 
                 HoverHandler {
@@ -335,7 +337,8 @@ ColumnLayout {
                 Behavior on scale {
                     NumberAnimation { duration: Anim.fast; easing.type: Anim.standard }
                 }
-                scale: recTap.pressed ? Properties.onPressedButtonScale : recHover.hovered ? 1.20 : 1.0
+                transform: PressSquash { item: recCell; pressed: recTap.pressed }
+                scale: recTap.pressed ? Anim.pressScale : recHover.hovered ? 1.20 : 1.0
 
                 // ── Hover highlight — soft fill only, no border/gradient ──
                 Rectangle {

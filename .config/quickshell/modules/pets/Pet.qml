@@ -26,6 +26,12 @@ Item {
     property bool idle: false              // the user is away
     // on the bar: PetRun (the pointer, the free places between the buttons); else null
     property var run: null
+    // travel (Pets.travelling): the screen this copy is on; it is shown only where the pet is at home
+    property string screenName: ""
+    readonly property bool here: !Pets.travelling || Pets.home[def.id] === screenName
+    property real gate: 0                  // the portal: 0 closed … 1 open
+    property real through: 0               // the pet: 0 here … 1 gone into the portal
+    visible: here || leaveAnim.running
     readonly property var spots: run ? run.spots : []
     readonly property var nature: PetBrain.natureOf(def.nature)
 
@@ -70,7 +76,47 @@ Item {
         frame = PixelArt.frameAt(def, anim, 0)
     }
     function inSpot() { return spots.length === 0 || spots.some(s => x >= s[0] - px && x <= s[1] + px) }
-    function advance() { settle(PetBrain.next(doing, { idle: idle, dir: dir, nature: def.nature }, Math.random)) }
+    function advance() {
+        if (Pets.travelling && here && canMove && !idle && doing !== "follow" && Math.random() < Pets.travelChance) { leave(); return }
+        settle(PetBrain.next(doing, { idle: idle, dir: dir, nature: def.nature }, Math.random))
+    }
+    // ── through the portal to another screen ──
+    // leave: a portal opens behind it, it is pulled in, the portal closes; then the copy on the
+    // other screen arrives the same way round (Pets.jump → landed)
+    function leave() { enter("portal", 0, dir); leaveAnim.restart() }
+    function arrive() {
+        if (arriveAnim.running) return
+        leaveAnim.stop()
+        walked = true
+        const free = spots.length > 0 ? spots[Math.floor(Math.random() * spots.length)] : [0, maxX]
+        x = snap(Math.max(0, Math.min(maxX, free[0] + Math.random() * Math.max(0, free[1] - free[0]))))
+        enter("portal", 0, Math.random() < 0.5 ? 1 : -1)
+        through = 1
+        gate = 0
+        arriveAnim.restart()
+    }
+    onHereChanged: if (here && through > 0 && !arriveAnim.running && !leaveAnim.running) arrive()
+    Connections {
+        target: Pets
+        function onLanded(id, screen) { if (id === root.def.id && screen === root.screenName) root.arrive() }
+    }
+    SequentialAnimation {
+        id: leaveAnim
+        NumberAnimation { target: root; property: "gate"; to: 1; duration: Anim.ms(260); easing.type: Easing.OutBack }
+        PauseAnimation { duration: Anim.ms(140) }
+        NumberAnimation { target: root; property: "through"; to: 1; duration: Anim.ms(340); easing.type: Easing.InQuad }
+        NumberAnimation { target: root; property: "gate"; to: 0; duration: Anim.ms(200); easing.type: Easing.InQuad }
+        // nowhere to go after all (the other screen went away meanwhile): it comes back out
+        ScriptAction { script: if (!Pets.jump(root.def.id, root.screenName)) root.arrive() }
+    }
+    SequentialAnimation {
+        id: arriveAnim
+        NumberAnimation { target: root; property: "gate"; to: 1; duration: Anim.ms(260); easing.type: Easing.OutBack }
+        PauseAnimation { duration: Anim.ms(140) }
+        NumberAnimation { target: root; property: "through"; to: 0; duration: Anim.ms(340); easing.type: Easing.OutBack }
+        NumberAnimation { target: root; property: "gate"; to: 0; duration: Anim.ms(200); easing.type: Easing.InQuad }
+        ScriptAction { script: root.enter(root.def.anims.happy ? "happy" : "stand", 1600, root.dir) }
+    }
     // start what comes next. On the bar it doesn't lie down on a button: it walks
     // to the nearest free place first
     function settle(n) {
@@ -83,6 +129,7 @@ Item {
 
     // called: clicked or dragged. Whether it comes is its nature.
     function called() {
+        if (doing === "portal") return
         const r = PetBrain.called(def.nature, def.anims, Math.random)
         floatUp("heart", width / 2)
         if (r.state === "follow" && !run) { enter("happy", 2400, dir); return }      // nowhere to follow to (the strip)
@@ -90,6 +137,7 @@ Item {
     }
     // a notification: look up for a moment
     function perk() {
+        if (doing === "portal" || !here) return
         if (doing === "follow" || doing === "happy") return
         enter("alert", 1500, dir)
         floatUp("bang", width / 2)
@@ -167,9 +215,48 @@ Item {
     }
     Component { id: floaty; PetFloaty {} }
 
+    // the portal (own drawing: a green swirl), behind the pet, only while one is open
+    Item {
+        id: portal
+        visible: root.gate > 0
+        z: -1
+        anchors.centerIn: parent
+        width: Math.round(root.height * 0.72)
+        height: Math.round(root.height * 1.08)
+        scale: root.gate
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            border.width: Math.max(1, Math.round(root.px / 2))
+            border.color: Pets.portalColors.rim
+            gradient: Gradient {
+                GradientStop { position: 0; color: Pets.portalColors.top }
+                GradientStop { position: 0.5; color: Pets.portalColors.mid }
+                GradientStop { position: 1; color: Pets.portalColors.low }
+            }
+        }
+        Item {
+            anchors.centerIn: parent
+            width: parent.width * 0.62
+            height: width
+            RotationAnimator on rotation { running: portal.visible && Anim.ambient; from: 0; to: 360; duration: Math.max(1, Anim.ms(900)); loops: Animation.Infinite }
+            Rectangle {
+                width: parent.width; height: width * 0.7; radius: height / 2
+                x: parent.width * 0.14; y: parent.height * 0.05
+                color: "transparent"; border.width: Math.max(1, Math.round(root.px / 2)); border.color: Pets.portalColors.swirl; opacity: 0.75
+            }
+            Rectangle {
+                width: parent.width * 0.5; height: width; radius: width / 2
+                x: -parent.width * 0.05; y: parent.height * 0.45
+                color: Pets.portalColors.deep; opacity: 0.55
+            }
+        }
+    }
+
     // the press you can feel: it squashes a little while held
     Pressable {
         id: touch
+        squash: false      // the pet reacts to a press in its own way
         anchors.fill: parent
         showFocusRing: false
         activeFocusOnTab: false
@@ -183,7 +270,10 @@ Item {
             px: root.px
             flipped: root.dir < 0
             transformOrigin: Item.Bottom
-            scale: touch.pressed || drag.active ? Properties.onPressedButtonScale : 1
+            opacity: 1 - root.through
+            // (pulled into the portal: smaller and up to its middle)
+            y: -root.through * root.height * 0.25
+            scale: (touch.pressed || drag.active ? Properties.onPressedButtonScale : 1) * (1 - 0.8 * root.through)
             Behavior on scale { NumberAnimation { duration: Anim.button; easing.type: Anim.standard } }
         }
     }

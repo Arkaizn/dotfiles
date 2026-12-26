@@ -73,10 +73,12 @@ Item {
                 property bool hovered: workspaceMouse.containsMouse
 
                 Rectangle {
+                    id: pressFace
                     anchors.fill: parent
                     color: "transparent" // for testing -> Qt.rgba(0, 0, 0, modelData.id === Hyprland.focusedWorkspace?.id ? 0 : 0)
                     // one binding for every state (active / hover / pressed)
-                    scale: workspaceMouse.pressed ? Properties.onPressedButtonScale
+                    transform: PressSquash { item: pressFace; pressed: workspaceMouse.pressed }
+                    scale: workspaceMouse.pressed ? Anim.pressScale
                          : (ws.isActive || workspaceMouse.containsMouse) ? Properties.onEnteredTextScale
                          : Properties.onExitedTextScale
                     Behavior on scale {
@@ -100,11 +102,15 @@ Item {
                 MouseArea {
                     id: workspaceMouse
                     anchors.fill: parent
+                    // a one-digit number is about 18 px wide: a little room beside it counts too
+                    anchors.leftMargin: root.vertical ? 0 : -3
+                    anchors.rightMargin: root.vertical ? 0 : -3
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: modelData.activate()
 
                 }
+                LostClick { area: workspaceMouse; onClicked: modelData.activate() }
                 // needs to be here for the individual workspace hover
                 Behavior on scale {
                     NumberAnimation {

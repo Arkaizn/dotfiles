@@ -26,7 +26,7 @@ gi.require_version("Gio", "2.0")
 gi.require_version("GLibUnix", "2.0")
 from gi.repository import Gio, GLib, GLibUnix  # noqa: E402
 
-from . import archives, creds, devices, info, listing, ops, places, portal, reach, search, views, watch  # noqa: E402
+from . import archives, creds, devices, info, kerberos, listing, ops, places, portal, reach, search, views, watch  # noqa: E402
 from . import thumbs  # noqa: E402
 from .proto import VERSION, Fail, choice_arg, error_reply, from_os, path_arg, send  # noqa: E402
 
@@ -834,9 +834,107 @@ class Server:
         uri = args.get("uri")
         if not isinstance(uri, str):
             raise Fail("uri: a server address", "invalid")
+        if args.get("smartcard") is True:
+            self._connect_card(rid, uri.strip(), args.get("user"), args.get("realm"))
+            return
         cred = args.get("cred")
         login = self._login(cred, args.get("remember") is True) if isinstance(cred, str) else None
         devices.connect(uri.strip(), rid, self.mount_asks, self._finish(rid), login)
+
+    def _connect_card(self, rid, uri, user, realm):
+        """a domain share signed in to with a smartcard (kerberos.py): a valid ticket of that user
+        is used as it is; else the PIN is asked for (an "ask" of kind password with pin: true),
+        kinit gets the ticket, and GVfs mounts with it. The server asking for a password after
+        that means it didn't take the ticket: said so, never answered with anything"""
+        kerberos.check_uri(uri)
+        want = kerberos.principal_of(user if isinstance(user, str) else "", realm if isinstance(realm, str) else "")
+        finish = self._finish(rid)
+        server = self
+
+        class CardAsk:
+            """what `answer` / `cancel` reach while the PIN is asked for or kinit runs"""
+            over = False
+            busy = False
+
+            def give(self, a):
+                if self.over:
+                    return
+                if a.get("action") != "ok":
+                    self.over = True
+                    if not self.busy:
+                        server.mount_asks.pop(rid, None)
+                        finish(None, Fail("cancelled", "cancelled"))
+                    return
+                if self.busy:
+                    return
+                pin = a.get("password")
+                if not isinstance(pin, str) or pin == "":
+                    ask("Type the card's PIN.")
+                    return
+                self.busy = True
+
+                def work():
+                    err = None
+                    try:
+                        kerberos.kinit(want, pin)
+                    except Fail as e:
+                        err = e
+                    except Exception:  # noqa: BLE001
+                        err = Fail("The smartcard sign-in didn't work", "io")
+                    GLib.idle_add(lambda: after(err) and False)
+                server.pool.submit(work)
+
+        card = CardAsk()
+
+        def after(err):
+            card.busy = False
+            if card.over:
+                self.mount_asks.pop(rid, None)
+                finish(None, Fail("cancelled", "cancelled"))
+            elif err is None:
+                mount()
+            elif err.code == "pin":
+                ask(str(err))             # typed again by the user, never tried again by itself
+            else:
+                card.over = True
+                self.mount_asks.pop(rid, None)
+                finish(None, err)
+
+        def ask(why=""):
+            self.mount_asks[rid] = card
+            send({"id": rid, "type": "ask", "kind": "password", "pin": True, "user": want, "domain": "",
+                  "message": (why + "\n" if why else "") + "The smartcard's PIN for " + want
+                             + ". It goes to the card only and isn't saved.",
+                  "needUser": False, "needDomain": False, "needPassword": True, "anonymous": False, "canSave": False})
+
+        def mount():
+            card.over = True
+            self.mount_asks.pop(rid, None)
+            refused = [False]
+
+            def refuse(asker):
+                refused[0] = True
+                asker.give({"action": "cancel"})
+
+            def done(res, err=None):
+                if err is not None and refused[0]:
+                    err = Fail("The server didn't take the smartcard's Kerberos ticket and asked for a password instead. "
+                               "Is it the server's full name (as the domain knows it), is it in the domain, and can it be reached?", "denied")
+                finish(res, err)
+            try:
+                devices.connect(uri, rid, self.mount_asks, done, refuse)
+            except Fail as e:
+                finish(None, e)
+
+        def look():
+            have = ""
+            try:
+                have = kerberos.ticket()
+            except Exception:  # noqa: BLE001
+                pass
+            ok = kerberos.covers(have, want)
+            GLib.idle_add(lambda: (mount() if ok else ask()) and False)
+        self.pool.submit(look)
 
     def _login(self, cred, remember):
         """answers a mount's password question with a saved login (keyring item `cred`): read in

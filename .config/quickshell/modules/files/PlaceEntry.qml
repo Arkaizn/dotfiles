@@ -170,6 +170,7 @@ Pressable {
         }
         IconButton {
             visible: e.actionIcon !== ""
+            hitMargin: Tokens.space.s4
             implicitWidth: Tokens.size.controlSmall - Tokens.space.s4
             implicitHeight: Tokens.size.controlSmall - Tokens.space.s4
             iconSize: Tokens.icon.sm

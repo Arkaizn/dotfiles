@@ -1,5 +1,8 @@
 module qs.components
 PopupAnimation PopupAnimation.qml
+PressSquash PressSquash.qml
+PopIn PopIn.qml
+LostClick LostClick.qml
 ButtonBackground ButtonBackground.qml
 ButtonGradient ButtonGradient.qml
 BarPopup BarPopup.qml
@@ -41,6 +44,7 @@ PagedModal PagedModal.qml
 SlimScrollBar SlimScrollBar.qml
 Segmented Segmented.qml
 Chevron Chevron.qml
+ClickAway ClickAway.qml
 PopoverBackground PopoverBackground.qml
 Dropdown Dropdown.qml
 NumberField NumberField.qml

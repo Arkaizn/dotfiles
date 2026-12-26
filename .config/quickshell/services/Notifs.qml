@@ -26,7 +26,7 @@ Singleton {
     readonly property int popupTimeout: (cfg.timeout ?? 5) * 1000   // used when the app doesn't specify one
     readonly property int maxPopups: cfg.maxPopups ?? 5             // oldest popup gets hidden beyond this
     readonly property string position: cfg.position ?? "top-right"
-    readonly property int exitDuration: Anim.ms(420)    // must cover the delegates' exit animations (scaled like them)
+    readonly property int exitDuration: Anim.ms(Anim.squash > 0 ? 640 : 420)   // (with the squash the popup gathers itself first: 150 + 230 + the slot)    // must cover the delegates' exit animations (scaled like them)
     readonly property int clearStagger: 45     // delay between groups on "clear all"
 
     // ── Models ────────────────────────────────────────────────
