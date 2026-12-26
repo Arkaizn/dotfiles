@@ -285,4 +285,11 @@ binds {
     // Powers off the monitors. To turn them back on, do any input like
     // moving the mouse or pressing any other key.
     Mod+Shift+P { power-off-monitors; }
+
+    // desktop-control-mcp: emergency stop and resume for AI agents on the desktop, and private
+    // marks (the agent cannot see or touch private windows and workspaces).
+    Mod+Shift+Escape hotkey-overlay-title="Agent: emergency stop" { spawn "desktop-control-mcp" "stop"; }
+    Mod+Shift+Return hotkey-overlay-title="Agent: resume" { spawn "desktop-control-mcp" "resume"; }
+    Mod+P hotkey-overlay-title="Agent: toggle private window" { spawn "desktop-control-mcp" "private" "toggle" "--focused-window"; }
+    Mod+Ctrl+P hotkey-overlay-title="Agent: toggle private workspace" { spawn "desktop-control-mcp" "private" "toggle" "--focused-workspace"; }
 }

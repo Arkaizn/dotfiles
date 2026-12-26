@@ -17,6 +17,8 @@ spawn-sh-at-startup "cliphist wipe"
 spawn-sh-at-startup "wl-paste --watch cliphist store"
 spawn-sh-at-startup "tailscale systray"
 spawn-sh-at-startup "swayidle -w timeout 300 'bash ~/.config/quickshell/scripts/lock.sh' timeout 1800 'niri msg action power-off-monitors' before-sleep 'bash ~/.config/quickshell/scripts/lock.sh'"
+// desktop-control-mcp: one daemon per session; MCP clients start the thin client, which connects to it
+spawn-sh-at-startup "~/.local/bin/desktop-control-mcp daemon"
 
 hotkey-overlay {
     // Uncomment this line to disable the "Important Hotkeys" pop-up at startup.
